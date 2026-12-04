@@ -472,6 +472,8 @@ function vInicio() {
   <p class="pista" id="rapido-pista">Gastos, ingresos, préstamos y abonos en una sola línea.</p>
 
   ${nuevo ? `<section class="card bienvenida"><h3>Empecemos</h3>
+    <label class="btn primario ancho">${ic('subir')} Cargar mis datos<input type="file" accept=".json,application/json" data-cargar-datos hidden></label>
+    <p class="muted chico">Si tienes tu archivo de Nexo (nómina, tarjetas, gastos fijos y deudas), cárgalo aquí. Si no:</p>
     <ol><li><a href="#tarjetas">Agrega tus tarjetas</a> con su día de corte y de pago.</li>
     <li><a href="#nomina">Sube tu último desprendible</a> para saber tu sueldo, y <a href="#plan">pon tus gastos fijos</a> (arriendo, celular, suscripciones…).</li>
     <li>Anota lo que gastes con la línea de arriba o el botón <b>+</b>.</li></ol></section>` : ''}
@@ -977,19 +979,30 @@ montar.nomina = () => {
   }));
 };
 
+// Archivo de datos de Nexo (nómina, tarjetas, fijos, deudas): se suma a lo que hay, sin borrar
+async function cargarDatos(texto) {
+  try {
+    const r = S.importarNomina(texto);
+    const partes = [`${r.nuevos} ${r.nuevos === 1 ? 'pago' : 'pagos'}${r.repetidos ? ` (${r.repetidos} ya estaban)` : ''}`];
+    if (r.deudas) partes.push(`${r.deudas} ${r.deudas === 1 ? 'cobro pendiente' : 'cobros pendientes'}`);
+    if (r.tarjetas) partes.push(`datos de ${r.tarjetas} ${r.tarjetas === 1 ? 'tarjeta' : 'tarjetas'}`);
+    if (r.fijos) partes.push(`${r.fijos} ${r.fijos === 1 ? 'gasto fijo' : 'gastos fijos'}`);
+    if (r.saldos) partes.push(`${r.saldos} ${r.saldos === 1 ? 'deuda de tarjeta' : 'deudas de tarjeta'}`);
+    toast('Cargado: ' + partes.join(', '), null, 6000);
+    return true;
+  } catch (e) { toast(e.message || 'No pude leer ese archivo'); return false; }
+}
+document.addEventListener('change', async (e) => {
+  const inp = e.target.closest?.('[data-cargar-datos]');
+  if (!inp || !inp.files[0]) return;
+  const f = inp.files[0];
+  inp.value = '';
+  if (await cargarDatos(await f.text()) && location.hash !== '#inicio') location.hash = '#inicio';
+});
+
 async function subirVarios(files) {
   const json = files.filter((f) => /json/.test(f.type) || /\.json$/i.test(f.name));
-  for (const f of json) {
-    try {
-      const r = S.importarNomina(await f.text());
-      const partes = [`${r.nuevos} ${r.nuevos === 1 ? 'pago' : 'pagos'}${r.repetidos ? ` (${r.repetidos} ya estaban)` : ''}`];
-      if (r.deudas) partes.push(`${r.deudas} ${r.deudas === 1 ? 'cobro pendiente' : 'cobros pendientes'}`);
-      if (r.tarjetas) partes.push(`datos de ${r.tarjetas} ${r.tarjetas === 1 ? 'tarjeta' : 'tarjetas'}`);
-      if (r.fijos) partes.push(`${r.fijos} ${r.fijos === 1 ? 'gasto fijo' : 'gastos fijos'}`);
-      if (r.saldos) partes.push(`${r.saldos} ${r.saldos === 1 ? 'deuda de tarjeta' : 'deudas de tarjeta'}`);
-      toast('Cargado: ' + partes.join(', '), null, 5000);
-    } catch (e) { toast(e.message || 'No pude leer ese archivo'); }
-  }
+  for (const f of json) await cargarDatos(await f.text());
   const docs = files.filter((f) => !json.includes(f));
   for (let i = 0; i < docs.length; i++) {
     const r = await subirDesprendible(docs[i], docs.length > 1 ? `${i + 1} de ${docs.length}` : '');
@@ -1142,6 +1155,7 @@ function vAjustes() {
   <section class="card"><h3>Respaldo</h3>
     <p class="muted chico">Por ahora tus datos viven solo en este dispositivo (${n} movimientos, ${D.tarjetas.length} tarjetas). Descarga un respaldo de vez en cuando; en la fase 3 se sincroniza solo entre celular y PC. Los PDF y fotos de nómina no van en el respaldo (los valores sí).</p>
     <div class="botones"><button class="btn" id="exp">${ic('descargar')} Descargar respaldo</button><label class="btn">${ic('subir')} Cargar respaldo<input type="file" id="imp" accept="application/json,.json" hidden></label></div>
+    <label class="btn ancho">${ic('subir')} Cargar mis datos (se suman, no borra nada)<input type="file" accept=".json,application/json" data-cargar-datos hidden></label>
   </section>
   <section class="card"><h3>Atajo para anotar</h3><p class="muted chico">Abre <code>${esc(location.origin + location.pathname)}#nuevo?t=25k almuerzo</code> y queda listo para guardar. Sirve para atajos del celular y, más adelante, para Nexo.</p></section>
   <button class="btn peligro ancho" id="borrar-todo">${ic('basura')} Borrar todos los datos</button>
@@ -1161,8 +1175,13 @@ montar.ajustes = () => {
   $('#imp').onchange = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
+    e.target.value = '';
+    const texto = await file.text();
+    let j = null;
+    try { j = JSON.parse(texto); } catch { toast('Ese archivo no es de Nexo'); return; }
+    if (j?.app === 'nexo' && ['datos', 'nomina'].includes(j.tipo)) { cargarDatos(texto); return; }
     if (!confirm('Esto reemplaza todos los datos de este dispositivo por los del respaldo. ¿Seguir?')) return;
-    try { S.importar(await file.text()); toast('Respaldo cargado'); } catch (err) { toast(err.message || 'No se pudo leer el archivo'); }
+    try { S.importar(texto); toast('Respaldo cargado'); } catch (err) { toast(err.message || 'No se pudo leer el archivo'); }
   };
   $('#borrar-todo').onclick = () => {
     if (confirm('¿Borrar TODO (tarjetas, movimientos, deudas)? No se puede deshacer si no tienes respaldo.') && confirm('¿Seguro seguro?')) { S.borrarTodo(); borrarArchivos(); toast('Datos borrados'); location.hash = '#inicio'; }
