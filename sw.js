@@ -1,6 +1,6 @@
 // Cache para que la app abra sin internet. Subir la versión en cada publicación.
-const VERSION = 'nx-v9';
-const ARCHIVOS = ['./', './index.html', './css/app.css?v=3', './js/app.js?v=3', './js/store.js', './js/util.js', './js/finanzas.js', './js/parser.js', './js/icons.js', './js/voz.js', './js/nomina.js', './js/archivos.js', './icon.svg', './manifest.webmanifest'];
+const VERSION = 'nx-v10';
+const ARCHIVOS = ['./', './index.html', './css/app.css?v=3', './js/app.js?v=3', './js/store.js', './js/util.js', './js/finanzas.js', './js/parser.js', './js/icons.js', './js/voz.js', './js/nomina.js', './js/archivos.js', './js/nube.js', './icon.svg', './manifest.webmanifest'];
 
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(VERSION).then((c) => c.addAll(ARCHIVOS))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {

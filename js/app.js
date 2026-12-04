@@ -4,6 +4,7 @@ import { plata, plataCorta, hoy, nombreMes, fechaBonita, fechaRelativa, moverPer
 import * as N from './nomina.js';
 import { guardarArchivo, borrarArchivo, borrarArchivos, abrirArchivo } from './archivos.js';
 import * as F from './finanzas.js';
+import * as Nube from './nube.js';
 import { interpretar, leerMonto } from './parser.js';
 import { ic } from './icons.js';
 import { vozDisponible, escuchar, detener, mensajeError } from './voz.js';
@@ -1152,17 +1153,50 @@ function vAjustes() {
     <div class="campo"><label>Avisarme cuando una categoría llegue al</label><select name="alertaPct">${[60, 70, 75, 80, 85, 90].map((p) => `<option value="${p}" ${Number(D.ajustes.alertaPct || 80) === p ? 'selected' : ''}>${p} %</option>`).join('')}</select></div>
     <button class="btn primario">Guardar</button>
   </form>
+  ${vNube()}
   <section class="card"><h3>Respaldo</h3>
-    <p class="muted chico">Por ahora tus datos viven solo en este dispositivo (${n} movimientos, ${D.tarjetas.length} tarjetas). Descarga un respaldo de vez en cuando; en la fase 3 se sincroniza solo entre celular y PC. Los PDF y fotos de nómina no van en el respaldo (los valores sí).</p>
+    <p class="muted chico">En este dispositivo: ${n} movimientos, ${D.tarjetas.length} tarjetas. Los PDF y fotos de nómina se quedan en el dispositivo donde los subiste (los valores sí viajan).</p>
     <div class="botones"><button class="btn" id="exp">${ic('descargar')} Descargar respaldo</button><label class="btn">${ic('subir')} Cargar respaldo<input type="file" id="imp" accept="application/json,.json" hidden></label></div>
     <label class="btn ancho">${ic('subir')} Cargar mis datos (se suman, no borra nada)<input type="file" accept=".json,application/json" data-cargar-datos hidden></label>
   </section>
   <section class="card"><h3>Atajo para anotar</h3><p class="muted chico">Abre <code>${esc(location.origin + location.pathname)}#nuevo?t=25k almuerzo</code> y queda listo para guardar. Sirve para atajos del celular y, más adelante, para Nexo.</p></section>
   <button class="btn peligro ancho" id="borrar-todo">${ic('basura')} Borrar todos los datos</button>
-  <p class="muted chico centro">Nexo · fase 1 (finanzas)</p>`;
+  <p class="muted chico centro">Nexo · fase 3 (sincronizado)</p>`;
 }
 
+function vNube() {
+  if (!Nube.configurada()) return '';
+  const e = Nube.estado;
+  if (e.usuario) {
+    const u = Nube.ultimaVez();
+    return `<section class="card" id="nube"><h3>Celular y PC</h3>
+    <p class="muted chico">Conectado como <b>${esc(e.correo)}</b>. Lo que anotes aquí aparece en tus otros dispositivos.</p>
+    <p class="chico ${e.error ? 'rojo' : 'muted'}">${e.ocupado ? 'Sincronizando…' : e.error ? esc(e.error) : u ? 'Al día · ' + new Date(u).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' }) : ''}</p>
+    <div class="botones"><button class="btn" id="nube-ya">${ic('subir')} Sincronizar ahora</button><button class="btn" id="nube-salir">Cerrar sesión</button></div></section>`;
+  }
+  return `<section class="card" id="nube"><h3>Celular y PC</h3>
+    <p class="muted chico">Entra con tu cuenta de Nexo y tus datos quedan iguales en todos tus dispositivos.</p>
+    <form class="form" id="nube-form">
+      <div class="campo"><label>Correo</label><input name="correo" type="email" autocomplete="username" required></div>
+      <div class="campo"><label>Contraseña</label><input name="clave" type="password" autocomplete="current-password" required></div>
+      ${e.error ? `<p class="chico rojo">${esc(e.error)}</p>` : ''}
+      <button class="btn primario">Entrar</button>
+    </form></section>`;
+}
+Nube.alEstado(() => { if (ruta().r === 'ajustes' && !document.querySelector('#nube-form input:focus')) render(); });
+
 montar.ajustes = () => {
+  const nf = $('#nube-form');
+  if (nf) nf.onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(nf);
+    const b = nf.querySelector('button');
+    b.disabled = true; b.textContent = 'Entrando…';
+    try { await Nube.entrar(fd.get('correo'), fd.get('clave')); toast('Listo: tus datos ya están en la nube'); }
+    catch (err) { Nube.estado.error = err.message || 'No se pudo entrar'; render(); }
+  };
+  if ($('#nube-ya')) $('#nube-ya').onclick = () => Nube.sincronizar();
+  if ($('#nube-salir')) $('#nube-salir').onclick = () => { if (confirm('¿Cerrar sesión? Tus datos se quedan en este dispositivo, pero ya no se sincronizan.')) Nube.salir(); };
   $('#aj-form').onsubmit = (e) => { e.preventDefault(); const fd = new FormData(e.target); S.guardarAjustes({ nombre: fd.get('nombre').trim(), alertaPct: Number(fd.get('alertaPct')) }); toast('Guardado'); };
   $('#exp').onclick = () => {
     const blob = new Blob([S.exportar()], { type: 'application/json' });
@@ -1277,4 +1311,5 @@ $('#fab').onclick = () => hojaMovimiento();
 
 // ---------- arranque ----------
 render();
+Nube.iniciar();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js');

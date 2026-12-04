@@ -44,6 +44,8 @@ function vacio() {
     presupuestos: {},  // {categoriaId: monto mensual}
     deudas: [],        // {id,tipo:'meDeben'|'yoDebo',persona,concepto,monto,fecha,abonos:[{id,monto,fecha,nota}]}
     desprendibles: [], // {id,fechaPago,desde,neto,devengado,deducciones,conceptos:[{nombre,valor,tipo}],archivoId,archivoNombre,archivoTipo,manual}
+    borrados: {},      // {id: cuándo se borró} para que el borrado llegue a los otros dispositivos
+    _mk: {},           // {ajustes: cuándo cambió, ...} para lo que no es lista
   };
 }
 
@@ -60,13 +62,98 @@ function cargar() {
 
 export const get = () => datos;
 export function guardar() {
+  sellar();
+  localStorage.setItem(KEY, JSON.stringify(datos));
+  oyentes.forEach((f) => f(datos));
+  alGuardar.forEach((f) => f(datos));
+}
+export const alCambiar = (f) => { oyentes.add(f); return () => oyentes.delete(f); };
+// Solo cambios hechos en este dispositivo (para subirlos a la nube)
+const alGuardar = new Set();
+export const alGuardarLocal = (f) => { alGuardar.add(f); return () => alGuardar.delete(f); };
+
+// Otra pestaña cambió los datos
+window.addEventListener('storage', (e) => { if (e.key === KEY) { datos = cargar(); foto = huella(datos); oyentes.forEach((f) => f(datos)); } });
+
+// ---- sincronización: cada cosa lleva la hora de su último cambio (_m) ----
+const META = new Set(['version', 'borrados', '_mk']);
+const esLista = (v) => Array.isArray(v);
+// JSON con las llaves ordenadas, para comparar sin que importe el orden
+export function canon(v) {
+  if (Array.isArray(v)) return '[' + v.map(canon).join(',') + ']';
+  if (v && typeof v === 'object') return '{' + Object.keys(v).sort().filter((k) => v[k] !== undefined).map((k) => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}';
+  return JSON.stringify(v ?? null);
+}
+const sinMarca = ({ _m, ...r }) => r;
+function huella(d) {
+  const h = {};
+  for (const k of Object.keys(d)) {
+    if (META.has(k)) continue;
+    if (esLista(d[k])) { const m = new Map(); for (const x of d[k]) if (x?.id) m.set(x.id, canon(sinMarca(x))); h[k] = m; }
+    else h[k] = canon(d[k]);
+  }
+  return h;
+}
+let foto = huella(datos);
+// Marca con la hora lo que cambió desde la última vez y anota lo borrado
+function sellar() {
+  const ahora = Date.now();
+  datos.borrados ||= {};
+  datos._mk ||= {};
+  const nueva = huella(datos);
+  for (const k of new Set([...Object.keys(foto), ...Object.keys(nueva)])) {
+    const antes = foto[k], hoyH = nueva[k];
+    if (antes instanceof Map || hoyH instanceof Map) {
+      const a = antes instanceof Map ? antes : new Map(), b = hoyH instanceof Map ? hoyH : new Map();
+      for (const x of datos[k] || []) {
+        if (!x.id) x.id = uid();
+        if (a.get(x.id) !== b.get(x.id)) x._m = ahora;
+      }
+      for (const id of a.keys()) if (!b.has(id)) datos.borrados[id] = ahora;
+    } else if (antes !== hoyH) datos._mk[k] = ahora;
+  }
+  foto = huella(datos);
+}
+// Junta dos versiones de los datos: en cada cosa gana el cambio más reciente
+export function juntar(a, b) {
+  const r = { ...vacio(), version: Math.max(a.version || 1, b.version || 1), borrados: { ...(a.borrados || {}) }, _mk: {} };
+  for (const [id, t] of Object.entries(b.borrados || {})) r.borrados[id] = Math.max(r.borrados[id] || 0, t);
+  const llaves = new Set([...Object.keys(a), ...Object.keys(b)].filter((k) => !META.has(k)));
+  for (const k of llaves) {
+    if (esLista(a[k]) || esLista(b[k])) {
+      const mapa = new Map();
+      for (const x of b[k] || []) if (x?.id) mapa.set(x.id, x);
+      for (const x of a[k] || []) { if (!x?.id) continue; const y = mapa.get(x.id); if (!y || (x._m || 0) >= (y._m || 0)) mapa.set(x.id, x); }
+      r[k] = [...mapa.values()].filter((x) => !(r.borrados[x.id] > (x._m || 0)));
+    } else {
+      const ta = a._mk?.[k] || 0, tb = b._mk?.[k] || 0;
+      const gana = k in a && (ta >= tb || !(k in b)) ? 'a' : 'b';
+      r[k] = gana === 'a' ? a[k] : b[k];
+      const t = gana === 'a' ? ta : tb;
+      if (t) r._mk[k] = t;
+    }
+  }
+  return r;
+}
+// ¿Dicen lo mismo? (sin importar el orden de las listas)
+export function iguales(a, b) {
+  const ha = huella(a), hb = huella(b);
+  const ks = new Set([...Object.keys(ha), ...Object.keys(hb)]);
+  for (const k of ks) {
+    const x = ha[k], y = hb[k];
+    if (x instanceof Map && y instanceof Map) { if (x.size !== y.size) return false; for (const [id, v] of x) if (y.get(id) !== v) return false; }
+    else if (x !== y && !(x instanceof Map && !x.size && y === undefined) && !(y instanceof Map && !y.size && x === undefined)) return false;
+  }
+  return canon(a.borrados || {}) === canon(b.borrados || {});
+}
+// Pone los datos que llegaron de la nube (ya juntados) sin marcarlos como cambio local
+export function ponerDeNube(d) {
+  datos = { ...vacio(), ...d };
+  foto = huella(datos);
   localStorage.setItem(KEY, JSON.stringify(datos));
   oyentes.forEach((f) => f(datos));
 }
-export const alCambiar = (f) => { oyentes.add(f); return () => oyentes.delete(f); };
-
-// Otra pestaña cambió los datos
-window.addEventListener('storage', (e) => { if (e.key === KEY) { datos = cargar(); oyentes.forEach((f) => f(datos)); } });
+export const tieneDatos = (d = datos) => ['tarjetas', 'movimientos', 'fijos', 'deudas', 'desprendibles', 'pagosTarjeta'].some((k) => (d[k] || []).some((x) => !x.incompleta || k !== 'tarjetas'));
 
 // ---- operaciones ----
 function upsert(lista, obj) {
