@@ -148,7 +148,7 @@ export function importarNomina(texto) {
     if (j.datos || Array.isArray(j.tarjetas)) throw new Error('Ese es un respaldo completo: cárgalo en Ajustes');
     throw new Error('El archivo no es de nómina de Nexo');
   }
-  let nuevos = 0, repetidos = 0, deudas = 0, tarjetas = 0;
+  let nuevos = 0, repetidos = 0, deudas = 0, tarjetas = 0, saldos = 0;
   for (const t of j.tarjetas || []) {
     const ya = datos.tarjetas.find((x) => x.nombre.toLowerCase() === t.nombre.toLowerCase());
     const base = MIS_TARJETAS.find((x) => x.nombre.toLowerCase() === t.nombre.toLowerCase()) || {};
@@ -166,9 +166,17 @@ export function importarNomina(texto) {
     datos.deudas.push({ abonos: [], ...d, id: uid() });
     deudas++;
   }
+  // deudas que ya traía en cada tarjeta (cuotas pendientes)
+  for (const m of j.saldosTarjeta || []) {
+    const t = datos.tarjetas.find((x) => x.nombre.toLowerCase() === String(m.tarjeta).toLowerCase());
+    if (!t) continue;
+    if (datos.movimientos.some((x) => x.previa && x.tarjetaId === t.id && x.nota === m.nota && x.monto === m.monto)) continue;
+    datos.movimientos.push({ id: uid(), tipo: 'gasto', previa: true, monto: m.monto, cuotas: m.cuotas || 1, sinInteres: !!m.sinInteres, fecha: m.fecha || hoy(), metodo: 'tarjeta', tarjetaId: t.id, categoria: m.categoria || 'otros', nota: m.nota || 'Saldo anterior', creado: Date.now() });
+    saldos++;
+  }
   if (j.ajustesNomina) datos.ajustes = { ...datos.ajustes, nomina: { ...(datos.ajustes.nomina || {}), ...j.ajustesNomina, activo: true } };
   guardar();
-  return { nuevos, repetidos, deudas, tarjetas };
+  return { nuevos, repetidos, deudas, tarjetas, saldos };
 }
 
 export function guardarAjustes(a) { datos.ajustes = { ...datos.ajustes, ...a }; guardar(); }

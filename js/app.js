@@ -764,12 +764,13 @@ function formPrevia(t) {
       { k: 'nota', label: '¿Qué es?', ph: 'Celular, saldo anterior…' },
       { k: 'monto', label: 'Lo que falta por pagar (capital)', tipo: 'plata', ayuda: 'Está en el extracto o en la app del banco como "saldo" de esa compra.' },
       { k: 'cuotas', label: 'Cuotas que faltan', tipo: 'numero', min: 1, max: 48, step: 1 },
+      { k: 'sinInteres', label: 'Sin intereses (promoción, p. ej. Mercado Pago)', tipo: 'check' },
     ],
     pie: `<p class="muted chico">La primera de esas cuotas se cobra en el pago del ${fechaBonita(prox.pago)}. No se cuenta como gasto de este mes.</p>`,
     guardar: (v) => {
       if (!v.monto) return 'Falta el valor';
       const fecha = prox.corte < hoy() ? prox.corte : hoy();
-      S.guardarMovimiento({ tipo: 'gasto', previa: true, monto: v.monto, cuotas: Math.max(1, v.cuotas || 1), fecha, metodo: 'tarjeta', tarjetaId: t.id, categoria: 'otros', nota: v.nota || 'Saldo anterior' });
+      S.guardarMovimiento({ tipo: 'gasto', previa: true, monto: v.monto, cuotas: Math.max(1, v.cuotas || 1), sinInteres: !!v.sinInteres, fecha, metodo: 'tarjeta', tarjetaId: t.id, categoria: 'otros', nota: v.nota || 'Saldo anterior' });
       toast('Deuda anterior agregada');
     },
   });
@@ -984,6 +985,7 @@ async function subirVarios(files) {
       const partes = [`${r.nuevos} ${r.nuevos === 1 ? 'pago' : 'pagos'}${r.repetidos ? ` (${r.repetidos} ya estaban)` : ''}`];
       if (r.deudas) partes.push(`${r.deudas} ${r.deudas === 1 ? 'cobro pendiente' : 'cobros pendientes'}`);
       if (r.tarjetas) partes.push(`datos de ${r.tarjetas} ${r.tarjetas === 1 ? 'tarjeta' : 'tarjetas'}`);
+      if (r.saldos) partes.push(`${r.saldos} ${r.saldos === 1 ? 'deuda de tarjeta' : 'deudas de tarjeta'}`);
       toast('Cargado: ' + partes.join(', '), null, 5000);
     } catch (e) { toast(e.message || 'No pude leer ese archivo'); }
   }

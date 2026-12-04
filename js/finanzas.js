@@ -29,7 +29,7 @@ export function cicloDePeriodo(t, per) {
 export function cuotasDe(t, compra) {
   const n = Math.max(1, parseInt(compra.cuotas, 10) || 1);
   const A = Number(compra.monto) || 0;
-  const i = n > 1 ? tasaMensual(t.tasaEA) : 0;
+  const i = n > 1 && !compra.sinInteres ? tasaMensual(t.tasaEA) : 0;
   const out = [];
   for (let k = 0; k < n; k++) {
     const saldo = (A * (n - k)) / n;
