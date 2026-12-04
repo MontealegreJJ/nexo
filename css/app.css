@@ -236,3 +236,22 @@ button, .btn, .chip, .item, .tc, .card.enlace, .tabs a, .alerta, .reco, .seg but
 .btn.cuenta::before { content: ''; position: absolute; inset: 0; background: #0000001f; transform-origin: left; animation: barrido 3s linear forwards; }
 @keyframes barrido { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 .item.mov, .tc, .chip, .btn, .tabs a { user-select: none; -webkit-user-select: none; }
+
+/* ---------- nómina ---------- */
+.grande-btn { padding: 15px; font-size: 15px; }
+.grafico { display: flex; align-items: flex-end; gap: 6px; height: 170px; }
+.grafico .col { flex: 1; height: 100%; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; }
+.grafico .col i { width: 100%; max-width: 34px; background: var(--texto); border-radius: 6px 6px 2px 2px; min-height: 3px; }
+.grafico .col.parcial i { background: transparent; border: 1.5px dashed var(--muted); }
+.grafico .col small { font-size: 10px; color: var(--muted); white-space: nowrap; }
+.grafico .col span { font-size: 11px; color: var(--muted); text-transform: capitalize; }
+@media (prefers-reduced-motion: no-preference) { main.entra .grafico i { animation: sube .8s .15s cubic-bezier(.2,.8,.2,1) both; transform-origin: bottom; } }
+@keyframes sube { from { transform: scaleY(0); } }
+.concepto { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; padding: 5px 0; border-bottom: 1px solid var(--borde); }
+.concepto:last-child { border-bottom: 0; } .concepto span { color: var(--muted); }
+.desp-con { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--borde); font-size: 13.5px; }
+.desp-con .tipo { font-size: 12px; padding: 4px 9px; border-radius: 8px; border: 1px solid var(--borde); min-width: 78px; }
+.desp-con .tipo.dev { background: var(--texto); color: var(--sobre); border-color: var(--texto); }
+.desp-con .tipo.ded { border-color: var(--texto); }
+.desp-con .tipo.otro { color: var(--muted); }
+.banner { font-size: 13px; padding: 10px 12px; border-radius: 12px; background: var(--sup2); color: var(--muted); margin: 0; }

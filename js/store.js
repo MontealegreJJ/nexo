@@ -43,6 +43,7 @@ function vacio() {
     pagosTarjeta: [],  // {id,tarjetaId,periodo,monto,fecha}
     presupuestos: {},  // {categoriaId: monto mensual}
     deudas: [],        // {id,tipo:'meDeben'|'yoDebo',persona,concepto,monto,fecha,abonos:[{id,monto,fecha,nota}]}
+    desprendibles: [], // {id,fechaPago,desde,neto,devengado,deducciones,conceptos:[{nombre,valor,tipo}],archivoId,archivoNombre,archivoTipo,manual}
   };
 }
 
@@ -136,6 +137,9 @@ export function quitarAbono(deudaId, abonoId) {
   const d = datos.deudas.find((x) => x.id === deudaId);
   if (d) { d.abonos = d.abonos.filter((a) => a.id !== abonoId); guardar(); }
 }
+
+export function guardarDesprendible(d) { if (!d.creado) d.creado = Date.now(); if (!d.conceptos) d.conceptos = []; return upsert('desprendibles', d); }
+export const borrarDesprendible = (id) => quitar('desprendibles', id);
 
 export function guardarAjustes(a) { datos.ajustes = { ...datos.ajustes, ...a }; guardar(); }
 

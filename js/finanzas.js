@@ -3,6 +3,7 @@
 // que es como liquidan la mayoría de bancos en Colombia. Compras a 1 cuota no pagan interés.
 import { aFecha, iso, hoy, diasMes, fechaDia, periodo, periodoDe, sumarMeses, moverPeriodo, diasEntre, sum } from './util.js';
 import { categoria } from './store.js';
+import { sueldoMes, pagosPendientes, novedades } from './nomina.js';
 
 export const tasaMensual = (ea) => Math.pow(1 + (Number(ea) || 0) / 100, 1 / 12) - 1;
 
@@ -99,11 +100,13 @@ export function resumenMes(D, per) {
   const ingresosMov = movs.filter((m) => m.tipo === 'ingreso');
   const fijosAct = D.fijos.filter((f) => f.activo && f.desde <= per);
   const hechos = new Set(D.fijosHechos[per] || []);
-  const fijosIng = fijosAct.filter((f) => f.tipo === 'ingreso');
+  // sueldo variable: si hay desprendibles, manda el promedio de Nómina en vez del sueldo fijo
+  const sueldo = sueldoMes(D, per);
+  const fijosIng = fijosAct.filter((f) => f.tipo === 'ingreso' && !(sueldo && f.categoria === 'sueldo'));
   const fijosGas = fijosAct.filter((f) => f.tipo === 'gasto');
 
   const ingresosVar = sum(ingresosMov, (m) => m.monto);
-  const ingresosFijos = sum(fijosIng, (f) => f.monto);
+  const ingresosFijos = sum(fijosIng, (f) => f.monto) + (sueldo ? sueldo.esperado : 0);
   const consumo = sum(gastos, (m) => m.monto);
   const directo = sum(gastos.filter((m) => m.metodo !== 'tarjeta'), (m) => m.monto);
   const conTarjeta = consumo - directo;
@@ -145,7 +148,7 @@ export function resumenMes(D, per) {
   return {
     per, movs, gastos, ingresosVar, ingresosFijos, ingresos: ingresosFijos + ingresosVar,
     consumo, directo, conTarjeta, fijosIng, fijosGas, fijosDirectos, hechos,
-    porCategoria, porIngreso, tarjetas, pagoTarjetas, pendienteTarjetas, siguiente, prestamosNeto,
+    porCategoria, porIngreso, tarjetas, pagoTarjetas, pendienteTarjetas, siguiente, prestamosNeto, sueldo,
     queda, proyeccion, ritmoDiario, presupuesto,
   };
 }
@@ -157,6 +160,15 @@ export function alertas(D) {
   const pct = (D.ajustes.alertaPct || 80) / 100;
   const out = [];
   const tieneDatos = R.ingresos > 0 || D.fijos.length;
+
+  // nómina: desprendibles que faltan y novedades del último
+  for (const p of pagosPendientes(D)) {
+    out.push({ nivel: p.dias >= 3 ? 'amarillo' : 'info', ir: '#nomina', texto: p.dias === 0 ? 'Hoy es día de pago: cuando te llegue el desprendible, súbelo en Nómina.' : `Falta subir el desprendible del pago del ${Number(p.fecha.slice(8))}/${Number(p.fecha.slice(5, 7))} (hace ${p.dias} ${p.dias === 1 ? 'día' : 'días'}).` });
+  }
+  const ultimo = [...(D.desprendibles || [])].sort((a, b) => b.fechaPago.localeCompare(a.fechaPago))[0];
+  if (ultimo && diasEntre(ultimo.fechaPago, h) <= 20 && !ultimo.revisado) {
+    for (const n of novedades(D, ultimo).filter((n) => n.nivel === 'amarillo')) out.push({ ...n, ir: '#nomina' });
+  }
 
   if (tieneDatos && R.queda < 0) out.push({ nivel: 'rojo', texto: `Este mes no alcanza: faltan $${Math.round(-R.queda).toLocaleString('es-CO')} con lo que ya está comprometido.` });
   else if (tieneDatos && R.proyeccion !== null && R.proyeccion < 0) out.push({ nivel: 'amarillo', texto: `A este ritmo (${'$' + Math.round(R.ritmoDiario).toLocaleString('es-CO')}/día en efectivo y cuenta) terminas el mes en rojo.` });

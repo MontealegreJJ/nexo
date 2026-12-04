@@ -1,6 +1,8 @@
 import * as S from './store.js';
 import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO, COLORES_TARJETA, categoria } from './store.js';
-import { plata, plataCorta, hoy, nombreMes, fechaBonita, fechaRelativa, moverPeriodo, diasEntre, diasMes, esc, sum, periodoDe, sinTildes } from './util.js';
+import { plata, plataCorta, hoy, nombreMes, fechaBonita, fechaRelativa, moverPeriodo, diasEntre, diasMes, esc, sum, periodoDe, sinTildes, mesCorto, uid } from './util.js';
+import * as N from './nomina.js';
+import { guardarArchivo, borrarArchivo, borrarArchivos, abrirArchivo } from './archivos.js';
 import * as F from './finanzas.js';
 import { interpretar, leerMonto } from './parser.js';
 import { ic } from './icons.js';
@@ -29,7 +31,7 @@ function ruta() {
 function render() {
   const { r, id, q } = ruta();
   if (r === 'nuevo' || r === 'voz') { history.replaceState(null, '', '#inicio'); render(); hojaMovimiento({ linea: q.get('t') || '', voz: r === 'voz' }); return; }
-  const vistas = { inicio: vInicio, movimientos: vMovimientos, tarjetas: vTarjetas, tarjeta: vTarjeta, deudas: vDeudas, deuda: vDeuda, plan: vPlan, ajustes: vAjustes };
+  const vistas = { inicio: vInicio, movimientos: vMovimientos, tarjetas: vTarjetas, tarjeta: vTarjeta, deudas: vDeudas, deuda: vDeuda, plan: vPlan, ajustes: vAjustes, nomina: vNomina };
   const f = vistas[r] || vInicio;
   const nueva = r !== render.ultima || id !== render.ultimoId;
   const y = nueva ? 0 : window.scrollY;
@@ -38,7 +40,7 @@ function render() {
   render.ultima = r; render.ultimoId = id;
   window.scrollTo(0, y);
   contar();
-  const tab = { tarjeta: 'tarjetas', deuda: 'deudas', ajustes: 'plan' }[r] || r;
+  const tab = { tarjeta: 'tarjetas', deuda: 'deudas', ajustes: 'plan', nomina: 'plan' }[r] || r;
   $$('.tabs a').forEach((a) => a.classList.toggle('on', a.dataset.r === tab));
   montar[r]?.(id);
 }
@@ -46,7 +48,7 @@ window.addEventListener('hashchange', render);
 S.alCambiar(() => { if (!document.querySelector('.hoja-fondo:not(.saliendo)')) render(); else render.pendiente = true; });
 
 const sinMovimiento = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const vibrar = (ms = 12) => { try { navigator.vibrate?.(ms); } catch {} };
+const vibrar = (ms = 12) => { try { if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(ms); } catch {} };
 
 // Las cifras grandes cuentan desde su valor anterior hasta el nuevo
 const previos = {};
@@ -370,6 +372,13 @@ function hojaMovimiento({ linea = '', mov = null, tipo = null, auto = false, voz
           metodo: f.tipo === 'gasto' ? f.metodo : 'cuenta', tarjetaId: f.tipo === 'gasto' && f.metodo === 'tarjeta' ? f.tarjetaId : null,
           cuotas: f.tipo === 'gasto' && f.metodo === 'tarjeta' ? f.cuotas : 1, previa: mov?.previa || false,
         };
+        // sueldo variable: se anota como pago de nómina (sin documento)
+        if (!editando && m.tipo === 'ingreso' && m.categoria === 'sueldo' && ((D.desprendibles || []).length || !D.fijos.some((x) => x.tipo === 'ingreso' && x.categoria === 'sueldo'))) {
+          const dsp = S.guardarDesprendible({ fechaPago: m.fecha, neto: m.monto, devengado: 0, deducciones: 0, conceptos: [], manual: true });
+          cerrarHoja();
+          toast(`Pago de nómina anotado: ${plata(m.monto)}. Sube el desprendible en Nómina para ver el detalle`, () => S.borrarDesprendible(dsp.id));
+          return;
+        }
         // sueldo fijo: marcarlo como recibido en vez de duplicarlo
         if (!editando && m.tipo === 'ingreso' && m.categoria === 'sueldo') {
           const per = periodoDe(m.fecha);
@@ -436,7 +445,7 @@ function vInicio() {
   const al = F.alertas(D);
   const hora = new Date().getHours();
   const saludo = hora < 12 ? 'Buenos días' : hora < 19 ? 'Buenas tardes' : 'Buenas noches';
-  const nuevo = !D.tarjetas.length && !D.fijos.length && !D.movimientos.length;
+  const nuevo = !D.tarjetas.length && !D.fijos.length && !D.movimientos.length && !(D.desprendibles || []).length;
   const diasRest = diasMes(...per.split('-').map(Number)) - Number(h.slice(8)) + 1;
   const porDia = R.queda > 0 ? R.queda / diasRest : 0;
 
@@ -462,7 +471,7 @@ function vInicio() {
 
   ${nuevo ? `<section class="card bienvenida"><h3>Empecemos</h3>
     <ol><li><a href="#tarjetas">Agrega tus tarjetas</a> con su día de corte y de pago.</li>
-    <li><a href="#plan">Pon tu sueldo y tus gastos fijos</a> (arriendo, celular, suscripciones…).</li>
+    <li><a href="#nomina">Sube tu último desprendible</a> para saber tu sueldo, y <a href="#plan">pon tus gastos fijos</a> (arriendo, celular, suscripciones…).</li>
     <li>Anota lo que gastes con la línea de arriba o el botón <b>+</b>.</li></ol></section>` : ''}
 
   <section class="card resumen">
@@ -470,7 +479,7 @@ function vInicio() {
     <div class="cifra ${R.queda < 0 ? 'rojo' : ''}" data-cuenta="queda" data-v="${Math.round(R.queda)}">${plata(R.queda)}</div>
     ${R.proyeccion !== null && R.movs.length ? `<p class="muted chico">A este ritmo terminas el mes con <b class="${R.proyeccion < 0 ? 'rojo' : 'verde'}">${plata(R.proyeccion)}</b>${porDia ? ` · puedes gastar ≈ <b>${plataCorta(porDia)}</b> al día` : ''}</p>` : porDia ? `<p class="muted chico">Puedes gastar ≈ <b>${plataCorta(porDia)}</b> al día hasta fin de mes</p>` : ''}
     <div class="desglose">
-      <div><span>Ingresos</span><b class="verde">${plata(R.ingresos)}</b></div>
+      <div><span>${R.sueldo ? 'Ingresos (sueldo estimado)' : 'Ingresos'}</span><b class="verde">${plata(R.ingresos)}</b></div>
       <div><span>Efectivo y cuenta</span><b>${plata(-R.directo)}</b></div>
       <div><span>Gastos fijos</span><b>${plata(-R.fijosDirectos)}</b></div>
       <div><span>Tarjetas (pago de este mes)</span><b>${plata(-R.pagoTarjetas)}</b></div>
@@ -478,6 +487,10 @@ function vInicio() {
     </div>
     ${R.siguiente > 0 ? `<p class="nota-tc">${ic('tarjeta')}<span>El próximo mes ya debes <b>${plata(R.siguiente)}</b> en tarjetas${R.conTarjeta ? ` (este mes llevas ${plata(R.conTarjeta)} con tarjeta)` : ''}.</span></p>` : ''}
   </section>
+
+  ${R.sueldo ? `<a class="card enlace" href="#nomina"><div class="fila"><h3>${ic('billetera')} Sueldo de ${nombreMes(per).split(' ')[0]}</h3><span class="chico muted">Nómina ›</span></div>
+    <div class="fila"><div><small class="muted">Recibido</small><div class="grande">${plata(R.sueldo.recibido)}</div></div><div class="der"><small class="muted">Esperado</small><div class="grande">≈ ${plataCorta(R.sueldo.esperado)}</div></div></div>
+    ${barra(R.sueldo.esperado ? R.sueldo.recibido / R.sueldo.esperado : 0)}</a>` : ''}
 
   ${al.length ? `<section class="alertas">${al.slice(0, 6).map((a) => `<a class="alerta ${a.nivel}" ${a.ir ? `href="${a.ir}"` : ''}>${ic(a.nivel === 'info' ? 'info' : 'alerta')}<span>${esc(a.texto)}</span></a>`).join('')}${al.length > 6 ? `<p class="muted chico">y ${al.length - 6} avisos más</p>` : ''}</section>` : ''}
 
@@ -842,7 +855,9 @@ function vPlan() {
   return `
   <div class="fila"><h2 class="titulo">Plan del mes</h2><a class="btn chico" href="#ajustes">${ic('ajustes')} Ajustes</a></div>
   <section class="card"><div class="fila"><h3>Ingresos fijos</h3><button class="btn chico" data-nuevo-fijo="ingreso">${ic('mas')} Agregar</button></div>
-    ${ing.length ? `<div class="lista">${ing.map(filaFijo).join('')}</div>` : '<p class="muted chico">Agrega tu sueldo para que pueda calcular cuánto te queda.</p>'}</section>
+    ${ing.length ? `<div class="lista">${ing.map(filaFijo).join('')}</div>` : '<p class="muted chico">Si tu sueldo cambia cada mes, no lo pongas aquí: sube tus desprendibles en Nómina y uso tu promedio.</p>'}
+    ${(D.desprendibles || []).length && ing.some((f) => f.categoria === 'sueldo') ? '<p class="muted chico">El sueldo fijo de aquí no se cuenta: manda el promedio de Nómina.</p>' : ''}
+    <a class="btn ancho" href="#nomina">${ic('billetera')} ${(D.desprendibles || []).length ? 'Nómina y sueldo promedio' : 'Nómina: sube tus desprendibles'}</a></section>
   <section class="card"><div class="fila"><h3>Gastos fijos</h3><button class="btn chico" data-nuevo-fijo="gasto">${ic('mas')} Agregar</button></div>
     ${gas.length ? `<div class="lista">${gas.map(filaFijo).join('')}</div><p class="muted chico">Total ${plata(sum(gas.filter((f) => f.activo), (f) => f.monto))} al mes · toca el círculo cuando lo pagues.</p>` : '<p class="muted chico">Arriendo, servicios, celular, suscripciones, cuota de la moto…</p>'}</section>
   <section class="card"><h3>Presupuesto por categoría</h3>
@@ -884,6 +899,175 @@ function formFijo(f = null, tipo = 'gasto') {
   });
 }
 
+// ---------- NÓMINA ----------
+const urlNomina = () => location.origin + location.pathname + '#nomina';
+
+function vNomina() {
+  const D = S.get();
+  const E = N.estadisticas(D), A = E.A;
+  const docs = [...(D.desprendibles || [])].sort((a, b) => b.fechaPago.localeCompare(a.fechaPago) || b.creado - a.creado);
+  const pend = N.pagosPendientes(D);
+  const ultimo = docs[0];
+  const nov = ultimo ? N.novedades(D, ultimo) : [];
+  const meses = E.meses.slice(-12);
+  const maxG = Math.max(1, ...meses.map((m) => m.neto));
+  const dev = E.conceptos.filter((c) => c.tipo === 'dev'), ded = E.conceptos.filter((c) => c.tipo === 'ded');
+  const prom = E.promedio3 || E.estimado;
+  const frec = [['mensual', 'Cada mes'], ['quincenal', 'Cada quincena'], ['semanal', 'Cada semana']];
+  return `
+  <a class="volver" href="#plan">${ic('atras')} Plan</a>
+  <div class="fila"><h2 class="titulo">Nómina</h2><button class="btn chico" data-nom-manual>${ic('mas')} Sin documento</button></div>
+  ${pend.map((p) => `<div class="alerta ${p.dias >= 3 ? 'amarillo' : 'info'}">${ic('alerta')}<span>${p.dias === 0 ? 'Hoy es día de pago.' : `Falta el desprendible del pago del ${fechaBonita(p.fecha)}.`} Súbelo apenas te llegue.</span></div>`).join('')}
+  <label class="btn primario grande-btn">${ic('subir')} Subir desprendible<input type="file" id="nom-archivo" accept="application/pdf,image/*" hidden></label>
+  <p class="pista centro">PDF o foto. Se lee aquí mismo y no se envía a ningún lado.</p>
+  ${!docs.length ? `<div class="vacio">${ic('billetera')}<p>Sube tus desprendibles cada vez que te paguen. Con ellos saco tu sueldo promedio, te muestro qué cambia de un pago a otro y uso ese promedio para calcular cuánto te queda cada mes.</p></div>` : `
+  <section class="kpis card">
+    <div><small>Promedio al mes</small><b data-cuenta="nom-prom" data-v="${Math.round(prom)}">${plata(prom)}</b>${E.completos.length < 3 ? `<small>${E.completos.length ? `con ${E.completos.length} ${E.completos.length === 1 ? 'mes' : 'meses'}` : 'estimado'}</small>` : '<small>últimos 3 meses</small>'}</div>
+    <div><small>Último mes</small><b>${E.completos.length ? plataCorta(E.completos.at(-1).neto) : '—'}</b>${E.variacion !== null ? `<small>${E.variacion >= 0 ? '+' : '−'}${Math.abs(Math.round(E.variacion * 100))} % vs. el anterior</small>` : ''}</div>
+    <div><small>Rango</small><b>${E.completos.length ? `${plataCorta(E.minimo)} – ${plataCorta(E.maximo)}` : '—'}</b></div>
+  </section>
+  <section class="card"><h3>Mes a mes</h3>
+    <div class="grafico">${meses.map((m) => `<div class="col ${m.completo ? '' : 'parcial'}"><small>${plataCorta(m.neto)}</small><i style="height:${Math.max(2, (m.neto / maxG) * 100).toFixed(1)}%"></i><span>${mesCorto(Number(m.per.slice(5)))}</span></div>`).join('')}</div>
+    ${meses.some((m) => !m.completo) ? '<p class="muted chico">Las barras punteadas son meses que todavía no están completos.</p>' : ''}
+    <p class="muted chico">Para calcular cuánto te queda uso ${A.estimar === 'minimo3' ? 'el mes más bajo de los últimos 3' : 'tu promedio'}: <b>${plata(E.estimado)}</b> al mes.</p>
+  </section>
+  ${nov.length ? `<section class="card"><h3>Novedades del último pago</h3><div class="alertas">${nov.map((n) => `<div class="alerta ${n.nivel}">${ic(n.nivel === 'info' ? 'info' : 'alerta')}<span>${esc(n.texto)}</span></div>`).join('')}</div>
+    ${ultimo.revisado ? '' : `<button class="btn chico" data-nom-revisado="${ultimo.id}">${ic('check')} Ya lo revisé, quitar el aviso</button>`}</section>` : ''}
+  ${E.conceptos.length ? `<section class="card"><h3>Así se arma tu sueldo</h3><p class="muted chico">Promedio por pago, con los desprendibles que traen el detalle</p>
+    ${dev.slice(0, 10).map((c) => `<div class="concepto"><span>${esc(c.nombre)}</span><b>${plata(c.porPago)}</b></div>`).join('')}
+    ${ded.length ? `<h3 class="sub">Descuentos</h3>${ded.slice(0, 10).map((c) => `<div class="concepto"><span>${esc(c.nombre)}</span><b>−${plata(c.porPago)}</b></div>`).join('')}` : ''}
+  </section>` : ''}
+  <section class="card"><h3>Pagos registrados</h3><div class="lista">${docs.map((d) => `<button class="item" data-desp="${d.id}"><span class="txt"><b>${fechaBonita(d.fechaPago, { dia: true })}</b><small>${d.manual && !d.archivoId ? 'sin documento' : esc(d.archivoNombre || 'documento')}${d.deducciones ? ` · descuentos ${plataCorta(d.deducciones)}` : ''}</small></span><span class="val">${plata(d.neto)}</span></button>`).join('')}</div></section>`}
+  <section class="card"><h3>Cómo te pagan</h3>
+    <form id="nom-aj" class="form">
+      <div class="dos"><div class="campo"><label>Frecuencia</label><select name="frecuencia">${frec.map(([v, l]) => `<option value="${v}" ${A.frecuencia === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="campo"><label>Días de pago</label><input name="dias" inputmode="numeric" value="${esc((A.dias || []).join(', '))}" placeholder="15, 30"></div></div>
+      <div class="campo"><label>Para calcular cuánto te queda usar</label><select name="estimar"><option value="promedio3" ${A.estimar !== 'minimo3' ? 'selected' : ''}>El promedio de los últimos 3 meses</option><option value="minimo3" ${A.estimar === 'minimo3' ? 'selected' : ''}>El mes más bajo de los últimos 3 (más prudente)</option></select></div>
+      <button class="btn">Guardar</button>
+    </form>
+    <h3 class="sub">Recordatorio para subirlo</h3>
+    <p class="muted chico">Mientras no pueda leer tu correo, te aviso aquí en la app cuando falte un desprendible. Si además lo pones en el calendario del celular, te llega la notificación aunque no abras la app, y también al reloj.</p>
+    <div class="botones"><a class="btn" target="_blank" rel="noopener" href="${esc(N.enlaceGoogleCalendar(D, urlNomina()))}">${ic('plan')} Google Calendar</a><button class="btn" data-nom-ics>${ic('descargar')} Otro calendario</button></div>
+  </section>`;
+}
+
+montar.nomina = () => {
+  const inp = $('#nom-archivo');
+  inp.onchange = () => { const f = inp.files[0]; inp.value = ''; subirDesprendible(f); };
+  $('#nom-aj').onsubmit = (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const dias = String(fd.get('dias')).split(/[^\d]+/).map(Number).filter((n) => n >= 1 && n <= 31);
+    S.guardarAjustes({ nomina: { ...N.ajustesNomina(S.get()), frecuencia: fd.get('frecuencia'), estimar: fd.get('estimar'), dias: dias.length ? [...new Set(dias)].sort((a, b) => a - b) : [15, 30], activo: true } });
+    toast('Guardado');
+  };
+  $$('[data-nom-manual]').forEach((b) => (b.onclick = () => hojaDesprendible({ datos: { fechaPago: hoy(), neto: 0, devengado: 0, deducciones: 0, conceptos: [], confianza: 'manual' } })));
+  $$('[data-desp]').forEach((b) => (b.onclick = () => { const d = S.get().desprendibles.find((x) => x.id === b.dataset.desp); if (d) hojaDesprendible({ existente: d, datos: d }); }));
+  $$('[data-nom-revisado]').forEach((b) => (b.onclick = () => { const d = S.get().desprendibles.find((x) => x.id === b.dataset.nomRevisado); if (d) S.guardarDesprendible({ ...d, revisado: true }); }));
+  $$('[data-nom-ics]').forEach((b) => (b.onclick = () => {
+    const blob = new Blob([N.archivoIcs(S.get(), urlNomina())], { type: 'text/calendar' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = 'nexo-recordatorio-nomina.ics'; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }));
+};
+
+async function subirDesprendible(file) {
+  if (!file) return;
+  const esPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+  let datos = { fechaPago: hoy(), neto: 0, devengado: 0, deducciones: 0, conceptos: [], confianza: 'foto' };
+  if (esPdf) {
+    toast('Leyendo el desprendible…');
+    try {
+      const lineas = await N.lineasDePdf(await file.arrayBuffer(), (otraVez) => prompt(otraVez ? 'Esa clave no funcionó. Intenta otra (suele ser tu cédula):' : 'El PDF tiene clave (suele ser tu cédula). Escríbela; no se guarda:'));
+      datos = lineas.length ? N.analizarLineas(lineas) : { ...datos, confianza: 'escaneado' };
+    } catch (e) {
+      toast(e.message || 'No pude leer el PDF');
+      datos.confianza = 'error';
+    }
+  }
+  hojaDesprendible({ datos, file });
+}
+
+function hojaDesprendible({ datos, file = null, existente = null }) {
+  const c = (datos.conceptos || []).map((x) => ({ ...x }));
+  const leido = datos.leido || {};
+  const avisos = {
+    alta: 'Lo leí completo y cuadra: ingresos − descuentos = neto. Revisa y guarda.',
+    media: 'Encontré el neto a pagar. Revisa los demás valores.',
+    baja: 'No encontré el neto a pagar. Revisa los valores y complétalos.',
+    foto: 'Es una foto: por ahora escribe el neto (y si quieres los ingresos y descuentos). Leer fotos solas llega con la IA.',
+    escaneado: 'El PDF es una imagen escaneada, así que no tiene texto para leer. Escribe el neto a mano.',
+    error: 'No pude leer el archivo. Escribe los valores a mano; el documento igual se guarda.',
+    manual: 'Pago sin documento: solo el neto que te llegó es suficiente.',
+  };
+  const tipos = { dev: 'Ingreso', ded: 'Descuento', otro: 'Ignorar' };
+  const filas = () => c.map((x, i) => `<div class="desp-con"><span>${esc(x.nombre)}</span><b>${plata(x.valor)}</b><button type="button" class="tipo ${x.tipo}" data-i="${i}">${tipos[x.tipo]}</button></div>`).join('');
+  abrirHoja(`${cabHoja(existente ? 'Pago de nómina' : 'Revisar desprendible')}
+    ${existente ? '' : `<p class="banner">${avisos[datos.confianza] || avisos.media}</p>`}
+    <div class="campo"><label>Neto que te llegó</label><input id="dp-neto" class="monto-grande" inputmode="decimal" value="${datos.neto ? plata(datos.neto) : ''}" placeholder="$0"></div>
+    <div class="dos"><div class="campo"><label>Fecha de pago</label><input id="dp-fecha" type="date" value="${datos.fechaPago || hoy()}"></div>
+      <div class="campo"><label>Periodo desde (opcional)</label><input id="dp-desde" type="date" value="${datos.desde || ''}"></div></div>
+    <div class="dos"><div class="campo"><label>Total ingresos (devengado)</label><input id="dp-dev" inputmode="decimal" value="${datos.devengado ? plata(datos.devengado) : ''}" placeholder="$0"></div>
+      <div class="campo"><label>Total descuentos</label><input id="dp-ded" inputmode="decimal" value="${datos.deducciones ? plata(datos.deducciones) : ''}" placeholder="$0"></div></div>
+    ${c.length ? `<div class="campo"><label>Conceptos (toca el tipo para cambiarlo)</label><div id="dp-con">${filas()}</div></div>` : ''}
+    ${existente ? `<div class="alertas">${N.novedades(S.get(), existente).map((n) => `<div class="alerta ${n.nivel}">${ic(n.nivel === 'info' ? 'info' : 'alerta')}<span>${esc(n.texto)}</span></div>`).join('')}</div>` : ''}
+    ${file || existente?.archivoId ? `<button type="button" class="btn" id="dp-ver">${ic('lista')} Ver documento</button>` : ''}
+    <div class="acciones">${existente ? `<button class="btn peligro" id="dp-borrar">${ic('basura')} Borrar</button>` : ''}<button class="btn primario" id="dp-guardar">Guardar</button></div>`, (h) => {
+    const g = (s) => h.querySelector(s);
+    ['#dp-neto', '#dp-dev', '#dp-ded'].forEach((s) => g(s).addEventListener('blur', (e) => { const n = leerPlata(e.target.value); e.target.value = n ? plata(n) : ''; }));
+    const recalcular = () => {
+      const dev = sum(c.filter((x) => x.tipo === 'dev'), (x) => x.valor), ded = sum(c.filter((x) => x.tipo === 'ded'), (x) => x.valor);
+      if (!leido.devTotal) g('#dp-dev').value = dev ? plata(dev) : '';
+      if (!leido.dedTotal) g('#dp-ded').value = ded ? plata(ded) : '';
+      if (!leido.neto && dev) g('#dp-neto').value = plata(Math.max(0, leerPlata(g('#dp-dev').value) - leerPlata(g('#dp-ded').value)));
+    };
+    g('#dp-con')?.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-i]');
+      if (!b) return;
+      const x = c[Number(b.dataset.i)];
+      x.tipo = { dev: 'ded', ded: 'otro', otro: 'dev' }[x.tipo];
+      g('#dp-con').innerHTML = filas();
+      recalcular();
+    });
+    const ver = g('#dp-ver');
+    if (ver) ver.onclick = async () => {
+      if (file) { const u = URL.createObjectURL(file); window.open(u, '_blank'); setTimeout(() => URL.revokeObjectURL(u), 60000); }
+      else if (!(await abrirArchivo(existente.archivoId))) toast('El documento no está en este dispositivo');
+    };
+    const bb = g('#dp-borrar');
+    if (bb) bb.onclick = () => {
+      if (!confirm('¿Borrar este pago y su documento?')) return;
+      S.borrarDesprendible(existente.id);
+      if (existente.archivoId) borrarArchivo(existente.archivoId);
+      cerrarHoja(); toast('Pago borrado');
+    };
+    g('#dp-guardar').onclick = async () => {
+      const neto = leerPlata(g('#dp-neto').value);
+      if (!neto) { toast('Falta el neto que te llegó'); g('#dp-neto').focus(); return; }
+      const fechaPago = g('#dp-fecha').value || hoy();
+      const D = S.get();
+      if (!existente && D.desprendibles.some((d) => d.fechaPago === fechaPago && Math.abs(d.neto - neto) < 1) && !confirm('Ya hay un pago igual ese día. ¿Guardarlo de todas formas?')) return;
+      const reg = {
+        ...(existente || {}), fechaPago, desde: g('#dp-desde').value || null, neto,
+        devengado: leerPlata(g('#dp-dev').value), deducciones: leerPlata(g('#dp-ded').value), conceptos: c.filter((x) => x.tipo !== 'otro' || x.valor),
+        manual: existente ? existente.manual && !existente.archivoId : !file, revisado: existente?.revisado || false,
+      };
+      if (file) {
+        const id = uid();
+        try { await guardarArchivo(id, file); reg.archivoId = id; reg.archivoNombre = file.name; reg.archivoTipo = file.type; }
+        catch { toast('No pude guardar el documento, pero sí los valores'); }
+      }
+      if (!N.ajustesNomina(D).activo) S.guardarAjustes({ nomina: { ...N.ajustesNomina(D), activo: true } });
+      const guardado = S.guardarDesprendible(reg);
+      cerrarHoja();
+      const n = N.novedades(S.get(), guardado).length;
+      toast(`${existente ? 'Pago actualizado' : 'Desprendible guardado'}${n ? ` · ${n} ${n === 1 ? 'novedad' : 'novedades'} para revisar` : ''}`);
+      if (location.hash !== '#nomina') location.hash = '#nomina';
+    };
+  });
+}
+
 // ---------- AJUSTES ----------
 function vAjustes() {
   const D = S.get();
@@ -897,7 +1081,7 @@ function vAjustes() {
     <button class="btn primario">Guardar</button>
   </form>
   <section class="card"><h3>Respaldo</h3>
-    <p class="muted chico">Por ahora tus datos viven solo en este dispositivo (${n} movimientos, ${D.tarjetas.length} tarjetas). Descarga un respaldo de vez en cuando; en la fase 3 se sincroniza solo entre celular y PC.</p>
+    <p class="muted chico">Por ahora tus datos viven solo en este dispositivo (${n} movimientos, ${D.tarjetas.length} tarjetas). Descarga un respaldo de vez en cuando; en la fase 3 se sincroniza solo entre celular y PC. Los PDF y fotos de nómina no van en el respaldo (los valores sí).</p>
     <div class="botones"><button class="btn" id="exp">${ic('descargar')} Descargar respaldo</button><label class="btn">${ic('subir')} Cargar respaldo<input type="file" id="imp" accept="application/json,.json" hidden></label></div>
   </section>
   <section class="card"><h3>Atajo para anotar</h3><p class="muted chico">Abre <code>${esc(location.origin + location.pathname)}#nuevo?t=25k almuerzo</code> y queda listo para guardar. Sirve para atajos del celular y, más adelante, para Nexo.</p></section>
@@ -922,7 +1106,7 @@ montar.ajustes = () => {
     try { S.importar(await file.text()); toast('Respaldo cargado'); } catch (err) { toast(err.message || 'No se pudo leer el archivo'); }
   };
   $('#borrar-todo').onclick = () => {
-    if (confirm('¿Borrar TODO (tarjetas, movimientos, deudas)? No se puede deshacer si no tienes respaldo.') && confirm('¿Seguro seguro?')) { S.borrarTodo(); toast('Datos borrados'); location.hash = '#inicio'; }
+    if (confirm('¿Borrar TODO (tarjetas, movimientos, deudas)? No se puede deshacer si no tienes respaldo.') && confirm('¿Seguro seguro?')) { S.borrarTodo(); borrarArchivos(); toast('Datos borrados'); location.hash = '#inicio'; }
   };
 };
 
