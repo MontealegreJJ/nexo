@@ -1,0 +1,335 @@
+// Cálculos de plata: extractos de tarjeta, resumen del mes, alertas y recomendador.
+// Los intereses son aproximados: abono constante a capital + interés sobre el saldo,
+// que es como liquidan la mayoría de bancos en Colombia. Compras a 1 cuota no pagan interés.
+import { aFecha, iso, hoy, diasMes, fechaDia, periodo, periodoDe, sumarMeses, moverPeriodo, diasEntre, sum } from './util.js';
+import { categoria } from './store.js';
+
+export const tasaMensual = (ea) => Math.pow(1 + (Number(ea) || 0) / 100, 1 / 12) - 1;
+
+// Corte y fecha de pago para una compra hecha en `fecha` (k = cuota adicional)
+export function ciclo(t, fecha, k = 0) {
+  const d = aFecha(fecha);
+  let y = d.getFullYear(), m = d.getMonth() + 1;
+  if (d.getDate() > Math.min(t.diaCorte, diasMes(y, m))) [y, m] = sumarMeses(y, m, 1);
+  [y, m] = sumarMeses(y, m, k);
+  const corte = fechaDia(y, m, t.diaCorte);
+  const [py, pm] = t.diaPago > t.diaCorte ? [y, m] : sumarMeses(y, m, 1);
+  const pago = fechaDia(py, pm, t.diaPago);
+  return { corte: iso(corte), pago: iso(pago), periodo: periodo(pago) };
+}
+
+// Corte y pago del extracto que se paga en el mes `per`
+export function cicloDePeriodo(t, per) {
+  const [y, m] = per.split('-').map(Number);
+  const [cy, cm] = t.diaPago > t.diaCorte ? [y, m] : sumarMeses(y, m, -1);
+  return { corte: iso(fechaDia(cy, cm, t.diaCorte)), pago: iso(fechaDia(y, m, t.diaPago)), periodo: per };
+}
+
+export function cuotasDe(t, compra) {
+  const n = Math.max(1, parseInt(compra.cuotas, 10) || 1);
+  const A = Number(compra.monto) || 0;
+  const i = n > 1 ? tasaMensual(t.tasaEA) : 0;
+  const out = [];
+  for (let k = 0; k < n; k++) {
+    const saldo = (A * (n - k)) / n;
+    const capital = A / n, interes = saldo * i;
+    out.push({ k: k + 1, n, ...ciclo(t, compra.fecha, k), capital, interes, total: capital + interes });
+  }
+  return out;
+}
+
+// Todos los cargos de una tarjeta (compras registradas + gastos fijos pagados con ella)
+export function cargosTarjeta(D, t) {
+  const cargos = [];
+  for (const m of D.movimientos) {
+    if (m.tipo !== 'gasto' || m.metodo !== 'tarjeta' || m.tarjetaId !== t.id) continue;
+    for (const c of cuotasDe(t, m)) cargos.push({ ...c, fechaCompra: m.fecha, nombre: m.nota || categoria(m.categoria).nombre, mov: m });
+  }
+  const actual = hoy().slice(0, 7);
+  for (const f of D.fijos) {
+    if (!f.activo || f.tipo !== 'gasto' || f.metodo !== 'tarjeta' || f.tarjetaId !== t.id) continue;
+    let p = f.desde > moverPeriodo(actual, -12) ? f.desde : moverPeriodo(actual, -12);
+    const fin = moverPeriodo(actual, 1);
+    while (p <= fin) {
+      const [y, m] = p.split('-').map(Number);
+      const fecha = iso(fechaDia(y, m, f.dia));
+      for (const c of cuotasDe(t, { monto: f.monto, fecha, cuotas: 1 })) cargos.push({ ...c, fechaCompra: fecha, nombre: f.nombre, fijo: f });
+      p = moverPeriodo(p, 1);
+    }
+  }
+  return cargos;
+}
+
+export function extracto(D, t, per, cargos = cargosTarjeta(D, t)) {
+  const items = cargos.filter((c) => c.periodo === per).sort((a, b) => a.fechaCompra.localeCompare(b.fechaCompra));
+  const capital = sum(items, (c) => c.capital), intereses = sum(items, (c) => c.interes);
+  // la cuota de manejo solo se suma en meses con movimiento (así no salen extractos fantasma)
+  const manejo = items.length ? Number(t.cuotaManejo) || 0 : 0;
+  const total = capital + intereses + manejo;
+  const pagos = D.pagosTarjeta.filter((p) => p.tarjetaId === t.id && p.periodo === per);
+  const pagado = sum(pagos, (p) => p.monto);
+  return { ...cicloDePeriodo(t, per), items, capital, intereses, manejo, total, pagos, pagado, pendiente: Math.max(0, total - pagado) };
+}
+
+// Cuánto del cupo está ocupado hoy
+export function estadoTarjeta(D, t) {
+  const cargos = cargosTarjeta(D, t);
+  const h = hoy();
+  const pers = new Set(cargos.map((c) => c.periodo));
+  pers.add(h.slice(0, 7));
+  let usado = 0, vencido = 0;
+  for (const per of pers) {
+    const e = extracto(D, t, per, cargos);
+    const futuros = e.items.filter((c) => c.fechaCompra <= h);
+    if (e.pago < h) { usado += e.pendiente; vencido += e.pendiente; }
+    else usado += Math.max(0, sum(futuros, (c) => c.capital) - e.pagado);
+  }
+  const cupo = Number(t.cupo) || 0;
+  // próximo extracto por pagar (el primero cuyo pago es hoy o después)
+  let per = h.slice(0, 7);
+  let prox = extracto(D, t, per, cargos);
+  if (prox.pago < h) { per = moverPeriodo(per, 1); prox = extracto(D, t, per, cargos); }
+  return { cargos, usado, vencido, cupo, disponible: cupo - usado, pctUsado: cupo ? usado / cupo : 0, proximo: prox };
+}
+
+// ---- Resumen de un mes ----
+export function resumenMes(D, per) {
+  const movs = D.movimientos.filter((m) => periodoDe(m.fecha) === per && !m.previa);
+  const gastos = movs.filter((m) => m.tipo === 'gasto');
+  const ingresosMov = movs.filter((m) => m.tipo === 'ingreso');
+  const fijosAct = D.fijos.filter((f) => f.activo && f.desde <= per);
+  const hechos = new Set(D.fijosHechos[per] || []);
+  const fijosIng = fijosAct.filter((f) => f.tipo === 'ingreso');
+  const fijosGas = fijosAct.filter((f) => f.tipo === 'gasto');
+
+  const ingresosVar = sum(ingresosMov, (m) => m.monto);
+  const ingresosFijos = sum(fijosIng, (f) => f.monto);
+  const consumo = sum(gastos, (m) => m.monto);
+  const directo = sum(gastos.filter((m) => m.metodo !== 'tarjeta'), (m) => m.monto);
+  const conTarjeta = consumo - directo;
+  const fijosDirectos = sum(fijosGas.filter((f) => f.metodo !== 'tarjeta'), (f) => f.monto);
+
+  const porCategoria = {};
+  for (const m of gastos) porCategoria[m.categoria] = (porCategoria[m.categoria] || 0) + m.monto;
+  const porIngreso = {};
+  for (const m of ingresosMov) porIngreso[m.categoria] = (porIngreso[m.categoria] || 0) + m.monto;
+
+  const tarjetas = D.tarjetas.map((t) => ({ t, e: extracto(D, t, per) }));
+  const pagoTarjetas = sum(tarjetas, (x) => x.e.total);
+  const pendienteTarjetas = sum(tarjetas, (x) => x.e.pendiente);
+  const siguiente = sum(D.tarjetas, (t) => extracto(D, t, moverPeriodo(per, 1)).total);
+
+  // préstamos: prestar saca plata, que te presten la mete; los abonos al revés
+  let prestamosNeto = 0;
+  for (const d of D.deudas) {
+    const signo = d.tipo === 'meDeben' ? 1 : -1;
+    if (d.afectaCaja && periodoDe(d.fecha) === per) prestamosNeto -= signo * (Number(d.monto) || 0);
+    for (const a of d.abonos || []) if (periodoDe(a.fecha) === per) prestamosNeto += signo * (Number(a.monto) || 0);
+  }
+
+  const queda = ingresosFijos + ingresosVar - directo - fijosDirectos - pagoTarjetas + prestamosNeto;
+
+  let proyeccion = null, ritmoDiario = 0;
+  const h = hoy();
+  if (per === h.slice(0, 7)) {
+    const dia = Number(h.slice(8)), dm = diasMes(...per.split('-').map(Number));
+    ritmoDiario = directo / dia;
+    proyeccion = queda - ritmoDiario * (dm - dia);
+  }
+
+  const presupuesto = Object.entries(D.presupuestos).map(([cat, tope]) => {
+    const gastado = porCategoria[cat] || 0;
+    return { cat, tope, gastado, pct: tope ? gastado / tope : 0 };
+  }).sort((a, b) => b.pct - a.pct);
+
+  return {
+    per, movs, gastos, ingresosVar, ingresosFijos, ingresos: ingresosFijos + ingresosVar,
+    consumo, directo, conTarjeta, fijosIng, fijosGas, fijosDirectos, hechos,
+    porCategoria, porIngreso, tarjetas, pagoTarjetas, pendienteTarjetas, siguiente, prestamosNeto,
+    queda, proyeccion, ritmoDiario, presupuesto,
+  };
+}
+
+// ---- Alertas ----
+export function alertas(D) {
+  const h = hoy(), per = h.slice(0, 7);
+  const R = resumenMes(D, per);
+  const pct = (D.ajustes.alertaPct || 80) / 100;
+  const out = [];
+  const tieneDatos = R.ingresos > 0 || D.fijos.length;
+
+  if (tieneDatos && R.queda < 0) out.push({ nivel: 'rojo', texto: `Este mes no alcanza: faltan $${Math.round(-R.queda).toLocaleString('es-CO')} con lo que ya está comprometido.` });
+  else if (tieneDatos && R.proyeccion !== null && R.proyeccion < 0) out.push({ nivel: 'amarillo', texto: `A este ritmo (${'$' + Math.round(R.ritmoDiario).toLocaleString('es-CO')}/día en efectivo y cuenta) terminas el mes en rojo.` });
+
+  for (const p of R.presupuesto) {
+    const n = categoria(p.cat).nombre;
+    if (p.pct > 1) out.push({ nivel: 'rojo', texto: `Te pasaste en ${n}: llevas ${Math.round(p.pct * 100)} % del presupuesto.`, ir: '#plan' });
+    else if (p.pct >= pct) out.push({ nivel: 'amarillo', texto: `${n} va en ${Math.round(p.pct * 100)} % del presupuesto y faltan ${diasMes(...per.split('-').map(Number)) - Number(h.slice(8))} días.`, ir: '#plan' });
+  }
+
+  for (const t of D.tarjetas) {
+    const s = estadoTarjeta(D, t);
+    if (s.vencido > 0) out.push({ nivel: 'rojo', texto: `${t.nombre}: hay ${'$' + Math.round(s.vencido).toLocaleString('es-CO')} de extractos pasados sin marcar como pagados.`, ir: `#tarjeta/${t.id}` });
+    const e = s.proximo, dias = diasEntre(h, e.pago);
+    if (e.pendiente > 0 && dias <= 5) out.push({ nivel: dias <= 2 ? 'rojo' : 'amarillo', texto: `Pagar ${t.nombre}: ${'$' + Math.round(e.pendiente).toLocaleString('es-CO')} ${dias === 0 ? 'hoy' : dias === 1 ? 'mañana' : `en ${dias} días`}.`, ir: `#tarjeta/${t.id}` });
+    if (s.cupo && s.pctUsado >= 0.7) out.push({ nivel: s.pctUsado >= 0.9 ? 'rojo' : 'amarillo', texto: `${t.nombre} tiene ocupado el ${Math.round(s.pctUsado * 100)} % del cupo.`, ir: `#tarjeta/${t.id}` });
+  }
+
+  const dia = Number(h.slice(8));
+  for (const f of R.fijosGas) {
+    if (R.hechos.has(f.id) || f.metodo === 'tarjeta') continue;
+    const falta = f.dia - dia;
+    if (falta < 0) out.push({ nivel: 'rojo', texto: `${f.nombre} (${'$' + Math.round(f.monto).toLocaleString('es-CO')}) era para el ${f.dia} y no está marcado como pagado.`, ir: '#plan' });
+    else if (falta <= 3) out.push({ nivel: 'amarillo', texto: `${f.nombre}: pagar ${falta === 0 ? 'hoy' : `en ${falta} días`} (${'$' + Math.round(f.monto).toLocaleString('es-CO')}).`, ir: '#plan' });
+  }
+
+  for (const d of D.deudas) {
+    const saldo = saldoDeuda(d);
+    if (d.tipo !== 'meDeben' || saldo <= 0) continue;
+    const ultima = [d.fecha, ...d.abonos.map((a) => a.fecha)].sort().pop();
+    const dias = diasEntre(ultima, h);
+    if (dias >= 30) out.push({ nivel: 'info', texto: `${d.persona} te debe ${'$' + Math.round(saldo).toLocaleString('es-CO')} y lleva ${dias} días sin abonar.`, ir: `#deuda/${d.id}` });
+  }
+  const orden = { rojo: 0, amarillo: 1, info: 2 };
+  return out.sort((a, b) => orden[a.nivel] - orden[b.nivel]);
+}
+
+export const saldoDeuda = (d) => Math.max(0, (Number(d.monto) || 0) - sum(d.abonos || [], (a) => a.monto));
+
+// ---- ¿Con cuál tarjeta pago? ----
+export function beneficioPct(t, cat) {
+  const bs = t.beneficios || [];
+  const exacto = bs.filter((b) => b.categoria === cat).map((b) => Number(b.pct) || 0);
+  const general = bs.filter((b) => !b.categoria || b.categoria === 'todas').map((b) => Number(b.pct) || 0);
+  return Math.max(0, ...exacto, ...general);
+}
+
+export function recomendar(D, { monto, categoria: cat, cuotas = 1, fecha = hoy() }) {
+  const n = Math.max(1, parseInt(cuotas, 10) || 1);
+  const res = D.tarjetas.map((t) => {
+    const s = estadoTarjeta(D, t);
+    const cs = cuotasDe(t, { monto, fecha, cuotas: n });
+    const interes = sum(cs, (c) => c.interes);
+    const dias = diasEntre(fecha, cs[0].pago);
+    const pct = beneficioPct(t, cat);
+    const beneficio = (monto * pct) / 100;
+    const sinCupo = s.cupo > 0 && s.disponible < monto;
+    // valor de tener la plata más días (~1 % mensual)
+    const flotante = monto * 0.01 * (dias / 30);
+    let puntaje = sinCupo ? -Infinity : beneficio + flotante - interes;
+    const razones = [];
+    if (sinCupo) razones.push(`sin cupo (te quedan $${Math.max(0, Math.round(s.disponible)).toLocaleString('es-CO')})`);
+    razones.push(`pagas el ${cs[0].pago.slice(8)}/${cs[0].pago.slice(5, 7)}: ${dias} días`);
+    if (pct) razones.push(`${pct} % de beneficio ≈ $${Math.round(beneficio).toLocaleString('es-CO')}`);
+    if (n > 1) razones.push(`intereses ≈ $${Math.round(interes).toLocaleString('es-CO')}`);
+    const asignada = (t.usos || []).includes(cat);
+    if (asignada) razones.unshift('asignada para esto');
+    if (asignada && !sinCupo) puntaje += monto * 0.005; // la asignación gana los empates
+    return { t, s, cs, interes, dias, pct, beneficio, sinCupo, puntaje, razones, primeraCuota: cs[0].total };
+  });
+  return res.sort((a, b) => b.puntaje - a.puntaje);
+}
+
+// ---- Estudio comparativo ----
+export function estudio(D) {
+  const h = hoy();
+  const filas = D.tarjetas.map((t) => {
+    const s = estadoTarjeta(D, t);
+    const cs = cuotasDe(t, { monto: 1_000_000, fecha: h, cuotas: 12 });
+    return {
+      t, s,
+      tasaMV: tasaMensual(t.tasaEA) * 100,
+      costo12: sum(cs, (c) => c.interes),
+      manejoAnual: (Number(t.cuotaManejo) || 0) * 12,
+      dias: diasEntre(h, ciclo(t, h).pago),
+    };
+  });
+  const completas = filas.filter((f) => !f.t.incompleta);
+  const mejor = (f, cmp) => (f.length ? [...f].sort(cmp)[0] : null);
+  const ganadores = completas.length ? {
+    diferir: mejor(completas, (a, b) => (a.t.tasaEA || 99) - (b.t.tasaEA || 99)),
+    hoy: mejor(completas, (a, b) => b.dias - a.dias),
+    barata: mejor(completas, (a, b) => a.manejoAnual - b.manejoAnual),
+  } : null;
+  // mejor tarjeta por categoría con beneficio
+  const cats = new Set(D.tarjetas.flatMap((t) => (t.beneficios || []).map((b) => b.categoria || 'todas')));
+  const porCategoria = [...cats].map((c) => {
+    const top = [...D.tarjetas].sort((a, b) => beneficioPct(b, c) - beneficioPct(a, c))[0];
+    return { cat: c, t: top, pct: beneficioPct(top, c) };
+  }).filter((x) => x.pct > 0);
+  return { filas, ganadores, porCategoria };
+}
+
+// Datos de Picap del mes (ganancia neta)
+export function picapMes(D, per) {
+  const movs = D.movimientos.filter((m) => periodoDe(m.fecha) === per && !m.previa);
+  const ganado = sum(movs.filter((m) => m.tipo === 'ingreso' && m.categoria === 'picap'), (m) => m.monto);
+  const gasolina = sum(movs.filter((m) => m.tipo === 'gasto' && m.categoria === 'gasolina'), (m) => m.monto);
+  const moto = sum(movs.filter((m) => m.tipo === 'gasto' && m.categoria === 'moto'), (m) => m.monto);
+  const dias = new Set(movs.filter((m) => m.categoria === 'picap').map((m) => m.fecha)).size;
+  return { ganado, gasolina, moto, neto: ganado - gasolina - moto, dias };
+}
+
+// ---- Plan de uso: qué tarjeta para qué, cuáles usar menos, salud crediticia ----
+export const GRUPOS_USO = [
+  { id: 'diario', nombre: 'Compras del día a día', cats: ['comida', 'mercado', 'transporte', 'salidas'] },
+  { id: 'moto', nombre: 'Moto y gasolina', cats: ['gasolina', 'moto'] },
+  { id: 'linea', nombre: 'Suscripciones, juegos y celular', cats: ['suscripciones', 'juegos', 'celular'] },
+  { id: 'grandes', nombre: 'Compras grandes a cuotas', cats: ['tecnologia', 'ropa', 'universidad', 'salud', 'hogar', 'regalos', 'otros'] },
+];
+
+export const tarjetaPara = (D, cat) => D.tarjetas.find((t) => (t.usos || []).includes(cat)) || null;
+
+export function planUso(D) {
+  const ts = D.tarjetas.filter((t) => !t.incompleta);
+  if (!ts.length) return null;
+  const est = new Map(ts.map((t) => [t.id, estadoTarjeta(D, t)]));
+  const usadas = new Map();
+  const grupos = GRUPOS_USO.map((g) => {
+    let mejor = null;
+    for (const t of ts) {
+      const s = est.get(t.id);
+      let p, motivo;
+      if (g.id === 'grandes') {
+        // la de menor tasa, porque aquí sí se difiere
+        p = -(Number(t.tasaEA) || 60) * 10;
+        motivo = t.tasaEA ? `la tasa más baja (${String(t.tasaEA).replace('.', ',')} % EA)` : 'falta la tasa para comparar';
+      } else {
+        const b = sum(g.cats, (c) => beneficioPct(t, c)) / g.cats.length;
+        p = b * 100 - (Number(t.cuotaManejo) || 0) / 1000 + (s.cupo ? (1 - s.pctUsado) * 5 : 0);
+        motivo = b ? `${String(+b.toFixed(1)).replace('.', ',')} % de beneficio en promedio` : (Number(t.cuotaManejo) || 0) === 0 ? 'no cobra cuota de manejo' : 'la que mejor queda con los datos que hay';
+      }
+      // repartir: una tarjeta por uso (vale como 1,5 % de beneficio); las cuotas grandes van siempre a la de menor tasa
+      if (g.id !== 'grandes') p -= (usadas.get(t.id) || 0) * 150;
+      if (!mejor || p > mejor.p) mejor = { t, p, motivo };
+    }
+    usadas.set(mejor.t.id, (usadas.get(mejor.t.id) || 0) + 1);
+    return { ...g, t: mejor.t, motivo: mejor.motivo };
+  });
+
+  const asignadas = new Set(grupos.map((g) => g.t.id));
+  const menos = D.tarjetas.filter((t) => !asignadas.has(t.id)).map((t) => {
+    if (t.incompleta) return { t, motivo: 'faltan sus datos para poder compararla' };
+    const m = [];
+    if ((Number(t.cuotaManejo) || 0) > 0) m.push(`cobra $${Math.round(t.cuotaManejo).toLocaleString('es-CO')} de manejo al mes (pide que te la exoneren)`);
+    if (!(t.beneficios || []).length) m.push('no tiene beneficios anotados');
+    if (t.tasaEA && ts.some((x) => x.tasaEA && x.tasaEA < t.tasaEA)) m.push('tiene una tasa más alta que otras');
+    return { t, motivo: m.join(', ') || 'otra tarjeta hace mejor ese trabajo' };
+  });
+
+  for (const t of D.tarjetas) if (!est.has(t.id)) est.set(t.id, estadoTarjeta(D, t));
+  const cupo = sum(D.tarjetas, (t) => est.get(t.id).cupo), usado = sum(D.tarjetas, (t) => est.get(t.id).usado);
+  const consejos = [];
+  if (cupo) consejos.push(`Usas el <b>${Math.round((usado / cupo) * 100)} %</b> de tu cupo total. Para un buen puntaje en las centrales de riesgo, lo ideal es quedarse <b>por debajo del 30 %</b> en cada tarjeta.`);
+  const altas = D.tarjetas.filter((t) => est.get(t.id).cupo && est.get(t.id).pctUsado > 0.3);
+  if (altas.length) consejos.push(`Pasan del 30 %: <b>${altas.map((t) => t.nombre).join(', ')}</b>. Abónales antes del <b>día de corte</b>: el banco reporta el saldo que hay ese día.`);
+  consejos.push('Como pasas el sueldo a las tarjetas, paga <b>el total</b> antes de la fecha límite: así las compras a 1 cuota <b>nunca te cobran intereses</b>.');
+  consejos.push('No canceles las tarjetas que uses poco: la antigüedad suma en el historial. Hazles una compra pequeña cada 2 o 3 meses y págala completa.');
+  consejos.push('Difiere a varias cuotas solo lo grande y en la tarjeta de menor tasa. Lo del día a día, siempre a 1 cuota.');
+  return { grupos, menos, consejos };
+}
+
+export function aplicarPlanUso(D, plan) {
+  for (const t of D.tarjetas) t.usos = [];
+  for (const g of plan.grupos) g.t.usos = [...new Set([...(g.t.usos || []), ...g.cats])];
+}

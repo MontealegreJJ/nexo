@@ -1,0 +1,19 @@
+{
+  "name": "Nexo",
+  "short_name": "Nexo",
+  "description": "Finanzas, tiempo y asistente personal",
+  "start_url": "./#inicio",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0e0f13",
+  "theme_color": "#0e0f13",
+  "lang": "es-CO",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Anotar por voz", "short_name": "Voz", "url": "./#voz" },
+    { "name": "Anotar gasto", "short_name": "Anotar", "url": "./#nuevo" },
+    { "name": "Tarjetas", "url": "./#tarjetas" }
+  ]
+}

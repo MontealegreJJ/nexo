@@ -1,0 +1,6 @@
+# Notas personales: se quedan solo en el PC
+HOJA-DE-RUTA.md
+*.json.bak
+respaldo*.json
+nexo-respaldo-*.json
+SECRETOS*
