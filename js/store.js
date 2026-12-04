@@ -141,6 +141,36 @@ export function quitarAbono(deudaId, abonoId) {
 export function guardarDesprendible(d) { if (!d.creado) d.creado = Date.now(); if (!d.conceptos) d.conceptos = []; return upsert('desprendibles', d); }
 export const borrarDesprendible = (id) => quitar('desprendibles', id);
 
+// Archivo de pagos de nómina (y cobros relacionados) que se suma a lo que ya hay, sin borrar nada
+export function importarNomina(texto) {
+  const j = JSON.parse(texto);
+  if (j.app !== 'nexo' || !['nomina', 'datos'].includes(j.tipo)) {
+    if (j.datos || Array.isArray(j.tarjetas)) throw new Error('Ese es un respaldo completo: cárgalo en Ajustes');
+    throw new Error('El archivo no es de nómina de Nexo');
+  }
+  let nuevos = 0, repetidos = 0, deudas = 0, tarjetas = 0;
+  for (const t of j.tarjetas || []) {
+    const ya = datos.tarjetas.find((x) => x.nombre.toLowerCase() === t.nombre.toLowerCase());
+    const base = MIS_TARJETAS.find((x) => x.nombre.toLowerCase() === t.nombre.toLowerCase()) || {};
+    if (ya) Object.assign(ya, t, { id: ya.id, usos: ya.usos || [], beneficios: t.beneficios || ya.beneficios || [] });
+    else datos.tarjetas.push({ id: uid(), ...base, beneficios: [], usos: [], ...t });
+    tarjetas++;
+  }
+  for (const d of j.desprendibles || []) {
+    if (datos.desprendibles.some((x) => x.fechaPago === d.fechaPago && Math.abs(x.neto - d.neto) < 1)) { repetidos++; continue; }
+    datos.desprendibles.push({ ...d, id: uid(), creado: Date.now(), conceptos: d.conceptos || [] });
+    nuevos++;
+  }
+  for (const d of j.deudas || []) {
+    if (datos.deudas.some((x) => x.persona === d.persona && x.concepto === d.concepto && x.monto === d.monto)) continue;
+    datos.deudas.push({ abonos: [], ...d, id: uid() });
+    deudas++;
+  }
+  if (j.ajustesNomina) datos.ajustes = { ...datos.ajustes, nomina: { ...(datos.ajustes.nomina || {}), ...j.ajustesNomina, activo: true } };
+  guardar();
+  return { nuevos, repetidos, deudas, tarjetas };
+}
+
 export function guardarAjustes(a) { datos.ajustes = { ...datos.ajustes, ...a }; guardar(); }
 
 // ---- respaldo ----

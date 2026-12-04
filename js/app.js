@@ -69,7 +69,7 @@ function contar() {
 }
 
 // ---------- piezas de interfaz ----------
-function toast(texto, deshacer) {
+function toast(texto, deshacer, ms) {
   const t = $('#toast');
   vibrar();
   t.classList.remove('on'); void t.offsetWidth;
@@ -77,12 +77,13 @@ function toast(texto, deshacer) {
   t.classList.add('on');
   clearTimeout(toast.tm);
   if (deshacer) t.querySelector('button').onclick = () => { deshacer(); t.classList.remove('on'); };
-  toast.tm = setTimeout(() => t.classList.remove('on'), deshacer ? 6000 : 3000);
+  toast.tm = setTimeout(() => t.classList.remove('on'), ms || (deshacer ? 6000 : 3000));
 }
 
-function abrirHoja(html, alMontar) {
+function abrirHoja(html, alMontar, alCerrar) {
   cerrarHoja();
   const fondo = document.createElement('div');
+  fondo._alCerrar = alCerrar;
   fondo.className = 'hoja-fondo';
   fondo.innerHTML = `<div class="hoja" role="dialog"><div class="agarre"></div>${html}</div>`;
   fondo.addEventListener('click', (e) => { if (e.target === fondo) cerrarHoja(); });
@@ -117,6 +118,7 @@ function cerrarHoja() {
   if (!f) return;
   f.classList.add('saliendo');
   f.classList.remove('on');
+  if (f._alCerrar) { const cb = f._alCerrar; f._alCerrar = null; setTimeout(cb, 220); }
   setTimeout(() => f.remove(), sinMovimiento ? 0 : 200);
   document.body.classList.remove('sin-scroll');
   if (render.pendiente) { render.pendiente = false; render(); }
@@ -676,7 +678,8 @@ function vTarjeta(id) {
   ${tcVisual(t, s, true)}
   <div class="botones"><button class="btn primario" data-pagar-tc="${t.id}">${ic('check')} Registrar pago</button><button class="btn" data-editar-tc="${t.id}">${ic('editar')} Editar</button></div>
   <section class="kpis card"><div><small>Cupo</small><b>${s.cupo ? plataCorta(s.cupo) : '—'}</b></div><div><small>Usado</small><b>${plataCorta(s.usado)}</b></div><div><small>Disponible</small><b class="verde">${s.cupo ? plataCorta(s.disponible) : '—'}</b></div></section>
-  <section class="card datos-tc"><div><small>Corte</small><b>día ${t.diaCorte}</b></div><div><small>Pago</small><b>día ${t.diaPago}</b></div><div><small>Tasa</small><b>${t.tasaEA ? pct(t.tasaEA) + ' EA' : '—'}</b></div><div><small>Manejo</small><b>${plataCorta(t.cuotaManejo || 0)}/mes</b></div>${benef ? `<div class="ancho"><small>Beneficios</small><b>${esc(benef)}</b></div>` : ''}${(t.usos || []).length ? `<div class="ancho"><small>Usarla para</small><b>${t.usos.map((c) => categoria(c).nombre).join(', ')}</b></div>` : ''}</section>
+  <section class="card datos-tc"><div><small>Corte</small><b>${t.diaCorte >= 31 ? 'último día' : 'día ' + t.diaCorte}</b></div><div><small>Pago</small><b>día ${t.diaPago}</b></div><div><small>Tasa</small><b>${t.tasaEA ? pct(t.tasaEA) + ' EA' : '—'}</b></div><div><small>Manejo</small><b>${plataCorta(t.cuotaManejo || 0)}/mes</b></div>${benef ? `<div class="ancho"><small>Beneficios</small><b>${esc(benef)}</b></div>` : ''}${(t.usos || []).length ? `<div class="ancho"><small>Usarla para</small><b>${t.usos.map((c) => categoria(c).nombre).join(', ')}</b></div>` : ''}</section>
+  ${t.nota ? `<p class="banner">${esc(t.nota)}</p>` : ''}
 
   <h3 class="sub">Extractos</h3>
   ${extractos.map((e) => {
@@ -918,14 +921,15 @@ function vNomina() {
   <a class="volver" href="#plan">${ic('atras')} Plan</a>
   <div class="fila"><h2 class="titulo">Nómina</h2><button class="btn chico" data-nom-manual>${ic('mas')} Sin documento</button></div>
   ${pend.map((p) => `<div class="alerta ${p.dias >= 3 ? 'amarillo' : 'info'}">${ic('alerta')}<span>${p.dias === 0 ? 'Hoy es día de pago.' : `Falta el desprendible del pago del ${fechaBonita(p.fecha)}.`} Súbelo apenas te llegue.</span></div>`).join('')}
-  <label class="btn primario grande-btn">${ic('subir')} Subir desprendible<input type="file" id="nom-archivo" accept="application/pdf,image/*" hidden></label>
-  <p class="pista centro">PDF o foto. Se lee aquí mismo y no se envía a ningún lado.</p>
+  <label class="btn primario grande-btn">${ic('subir')} Subir desprendible<input type="file" id="nom-archivo" accept="application/pdf,image/*,.json,application/json" multiple hidden></label>
+  <p class="pista centro">PDF, foto o captura de pantalla; puedes elegir varios. Se leen aquí mismo y no se envían a ningún lado.</p>
   ${!docs.length ? `<div class="vacio">${ic('billetera')}<p>Sube tus desprendibles cada vez que te paguen. Con ellos saco tu sueldo promedio, te muestro qué cambia de un pago a otro y uso ese promedio para calcular cuánto te queda cada mes.</p></div>` : `
   <section class="kpis card">
     <div><small>Promedio al mes</small><b data-cuenta="nom-prom" data-v="${Math.round(prom)}">${plata(prom)}</b>${E.completos.length < 3 ? `<small>${E.completos.length ? `con ${E.completos.length} ${E.completos.length === 1 ? 'mes' : 'meses'}` : 'estimado'}</small>` : '<small>últimos 3 meses</small>'}</div>
     <div><small>Último mes</small><b>${E.completos.length ? plataCorta(E.completos.at(-1).neto) : '—'}</b>${E.variacion !== null ? `<small>${E.variacion >= 0 ? '+' : '−'}${Math.abs(Math.round(E.variacion * 100))} % vs. el anterior</small>` : ''}</div>
     <div><small>Rango</small><b>${E.completos.length ? `${plataCorta(E.minimo)} – ${plataCorta(E.maximo)}` : '—'}</b></div>
   </section>
+  ${E.rodamiento3 > 0 ? `<p class="muted chico centro">De ese promedio, ≈ <b>${plata(E.rodamiento3)}</b> al mes es rodamiento: plata para la moto (gasolina, aceite, llantas), no sueldo libre.</p>` : ''}
   <section class="card"><h3>Mes a mes</h3>
     <div class="grafico">${meses.map((m) => `<div class="col ${m.completo ? '' : 'parcial'}"><small>${plataCorta(m.neto)}</small><i style="height:${Math.max(2, (m.neto / maxG) * 100).toFixed(1)}%"></i><span>${mesCorto(Number(m.per.slice(5)))}</span></div>`).join('')}</div>
     ${meses.some((m) => !m.completo) ? '<p class="muted chico">Las barras punteadas son meses que todavía no están completos.</p>' : ''}
@@ -953,7 +957,7 @@ function vNomina() {
 
 montar.nomina = () => {
   const inp = $('#nom-archivo');
-  inp.onchange = () => { const f = inp.files[0]; inp.value = ''; subirDesprendible(f); };
+  inp.onchange = () => { const fs = [...inp.files]; inp.value = ''; subirVarios(fs); };
   $('#nom-aj').onsubmit = (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
@@ -972,12 +976,32 @@ montar.nomina = () => {
   }));
 };
 
-async function subirDesprendible(file) {
+async function subirVarios(files) {
+  const json = files.filter((f) => /json/.test(f.type) || /\.json$/i.test(f.name));
+  for (const f of json) {
+    try {
+      const r = S.importarNomina(await f.text());
+      const partes = [`${r.nuevos} ${r.nuevos === 1 ? 'pago' : 'pagos'}${r.repetidos ? ` (${r.repetidos} ya estaban)` : ''}`];
+      if (r.deudas) partes.push(`${r.deudas} ${r.deudas === 1 ? 'cobro pendiente' : 'cobros pendientes'}`);
+      if (r.tarjetas) partes.push(`datos de ${r.tarjetas} ${r.tarjetas === 1 ? 'tarjeta' : 'tarjetas'}`);
+      toast('Cargado: ' + partes.join(', '), null, 5000);
+    } catch (e) { toast(e.message || 'No pude leer ese archivo'); }
+  }
+  const docs = files.filter((f) => !json.includes(f));
+  for (let i = 0; i < docs.length; i++) {
+    const r = await subirDesprendible(docs[i], docs.length > 1 ? `${i + 1} de ${docs.length}` : '');
+    if (r === 'cerrado' && i < docs.length - 1 && !confirm(`Quedan ${docs.length - 1 - i} por revisar. ¿Seguir con el siguiente?`)) break;
+  }
+}
+
+async function subirDesprendible(file, cuenta = '') {
   if (!file) return;
   const esPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
-  let datos = { fechaPago: hoy(), neto: 0, devengado: 0, deducciones: 0, conceptos: [], confianza: 'foto' };
+  const esImg = /^image\//.test(file.type) || /\.(png|jpe?g|webp|heic)$/i.test(file.name);
+  let datos = { fechaPago: null, neto: 0, devengado: 0, deducciones: 0, conceptos: [], confianza: 'foto' };
+  const pre = cuenta ? `(${cuenta}) ` : '';
   if (esPdf) {
-    toast('Leyendo el desprendible…');
+    toast(pre + 'Leyendo el desprendible…', null, 20000);
     try {
       const lineas = await N.lineasDePdf(await file.arrayBuffer(), (otraVez) => prompt(otraVez ? 'Esa clave no funcionó. Intenta otra (suele ser tu cédula):' : 'El PDF tiene clave (suele ser tu cédula). Escríbela; no se guarda:'));
       datos = lineas.length ? N.analizarLineas(lineas) : { ...datos, confianza: 'escaneado' };
@@ -985,32 +1009,55 @@ async function subirDesprendible(file) {
       toast(e.message || 'No pude leer el PDF');
       datos.confianza = 'error';
     }
+  } else if (esImg) {
+    const primera = !N.lectorListo();
+    toast(pre + (primera ? 'Preparando el lector (solo la primera vez tarda más)…' : 'Leyendo la imagen…'), null, 90000);
+    try {
+      const d = await N.leerImagen(file, (k, n) => toast(`${pre}Leyendo la imagen… ${Math.round(((k - 1) / n) * 100)} %`, null, 90000));
+      datos = d.neto || d.conceptos.length ? d : { ...datos, confianza: 'foto-ilegible' };
+    } catch (e) {
+      console.warn(e);
+      datos.confianza = navigator.onLine ? 'foto-error' : 'foto-sin-red';
+    }
   }
-  hojaDesprendible({ datos, file });
+  if (datos.conceptos?.length) datos.conceptos = N.normalizarConceptos(S.get(), datos.conceptos);
+  $('#toast').classList.remove('on');
+  return new Promise((res) => hojaDesprendible({ datos, file, cuenta, alCerrar: res }));
 }
 
-function hojaDesprendible({ datos, file = null, existente = null }) {
+function hojaDesprendible({ datos, file = null, existente = null, cuenta = '', alCerrar = null }) {
   const c = (datos.conceptos || []).map((x) => ({ ...x }));
+  let resultado = 'cerrado';
+  const sinFecha = !datos.fechaPago;
+  const fechaSugerida = datos.fechaPago || N.siguientePago(S.get());
   const leido = datos.leido || {};
   const avisos = {
     alta: 'Lo leí completo y cuadra: ingresos − descuentos = neto. Revisa y guarda.',
-    media: 'Encontré el neto a pagar. Revisa los demás valores.',
+    media: datos.crudo?.nPal && datos.crudo.nPal === datos.neto
+      ? 'El neto está confirmado con el valor escrito en letras. Algunos conceptos no cuadran con los totales: si te importan, toca el valor para corregirlo.'
+      : 'Encontré el neto a pagar. Revisa los demás valores.',
     baja: 'No encontré el neto a pagar. Revisa los valores y complétalos.',
-    foto: 'Es una foto: por ahora escribe el neto (y si quieres los ingresos y descuentos). Leer fotos solas llega con la IA.',
+    totales: `Lo leí y los totales cuadran con el neto, pero algún concepto quedó con un dígito mal leído (la suma no cuadra por ${plata(datos.descuadre || 0)}). Si te importa el detalle, toca el valor para corregirlo.`,
+    foto: 'Escribe el neto que te llegó (y si quieres los ingresos y descuentos).',
+    'foto-ilegible': 'No alcancé a leer la imagen. Prueba con una captura más nítida o escribe el neto a mano.',
+    'foto-error': 'No pude leer la imagen. Escribe el neto a mano; la imagen igual se guarda.',
+    'foto-sin-red': 'Para leer imágenes la primera vez necesito internet. Escribe el neto a mano o inténtalo con conexión.',
     escaneado: 'El PDF es una imagen escaneada, así que no tiene texto para leer. Escribe el neto a mano.',
     error: 'No pude leer el archivo. Escribe los valores a mano; el documento igual se guarda.',
     manual: 'Pago sin documento: solo el neto que te llegó es suficiente.',
   };
   const tipos = { dev: 'Ingreso', ded: 'Descuento', otro: 'Ignorar' };
-  const filas = () => c.map((x, i) => `<div class="desp-con"><span>${esc(x.nombre)}</span><b>${plata(x.valor)}</b><button type="button" class="tipo ${x.tipo}" data-i="${i}">${tipos[x.tipo]}</button></div>`).join('');
-  abrirHoja(`${cabHoja(existente ? 'Pago de nómina' : 'Revisar desprendible')}
-    ${existente ? '' : `<p class="banner">${avisos[datos.confianza] || avisos.media}</p>`}
+  const filas = () => c.map((x, i) => `<div class="desp-con"><span>${esc(x.nombre)}</span><b data-v="${i}" title="Corregir el valor">${plata(x.valor)}</b><button type="button" class="tipo ${x.tipo}" data-i="${i}">${tipos[x.tipo]}</button></div>`).join('');
+  abrirHoja(`${cabHoja(existente ? 'Pago de nómina' : `Revisar desprendible${cuenta ? ` · ${cuenta}` : ''}`)}
+    ${existente ? '' : `<p class="banner">${avisos[datos.confianza] || avisos.media}${sinFecha && datos.confianza !== 'manual' ? ' No trae fecha de pago: puse la del pago siguiente al último que guardaste; cámbiala si no es.' : ''}</p>`}
+    ${existente?.nota ? `<p class="banner">${esc(existente.nota)}</p>` : ''}
     <div class="campo"><label>Neto que te llegó</label><input id="dp-neto" class="monto-grande" inputmode="decimal" value="${datos.neto ? plata(datos.neto) : ''}" placeholder="$0"></div>
-    <div class="dos"><div class="campo"><label>Fecha de pago</label><input id="dp-fecha" type="date" value="${datos.fechaPago || hoy()}"></div>
+    <div class="dos"><div class="campo"><label>Fecha de pago</label><input id="dp-fecha" type="date" value="${fechaSugerida}"></div>
       <div class="campo"><label>Periodo desde (opcional)</label><input id="dp-desde" type="date" value="${datos.desde || ''}"></div></div>
     <div class="dos"><div class="campo"><label>Total ingresos (devengado)</label><input id="dp-dev" inputmode="decimal" value="${datos.devengado ? plata(datos.devengado) : ''}" placeholder="$0"></div>
       <div class="campo"><label>Total descuentos</label><input id="dp-ded" inputmode="decimal" value="${datos.deducciones ? plata(datos.deducciones) : ''}" placeholder="$0"></div></div>
     ${c.length ? `<div class="campo"><label>Conceptos (toca el tipo para cambiarlo)</label><div id="dp-con">${filas()}</div></div>` : ''}
+    <div class="campo"><label>Nota (opcional)</label><input id="dp-nota" value="${esc(datos.nota || '')}" placeholder="Ej.: reclamo en trámite"></div>
     ${existente ? `<div class="alertas">${N.novedades(S.get(), existente).map((n) => `<div class="alerta ${n.nivel}">${ic(n.nivel === 'info' ? 'info' : 'alerta')}<span>${esc(n.texto)}</span></div>`).join('')}</div>` : ''}
     ${file || existente?.archivoId ? `<button type="button" class="btn" id="dp-ver">${ic('lista')} Ver documento</button>` : ''}
     <div class="acciones">${existente ? `<button class="btn peligro" id="dp-borrar">${ic('basura')} Borrar</button>` : ''}<button class="btn primario" id="dp-guardar">Guardar</button></div>`, (h) => {
@@ -1023,6 +1070,13 @@ function hojaDesprendible({ datos, file = null, existente = null }) {
       if (!leido.neto && dev) g('#dp-neto').value = plata(Math.max(0, leerPlata(g('#dp-dev').value) - leerPlata(g('#dp-ded').value)));
     };
     g('#dp-con')?.addEventListener('click', (e) => {
+      const bv = e.target.closest('[data-v]');
+      if (bv) {
+        const x = c[Number(bv.dataset.v)];
+        const n = leerPlata(prompt(`Valor de "${x.nombre}":`, String(x.valor)) || '');
+        if (n) { x.valor = n; g('#dp-con').innerHTML = filas(); recalcular(); }
+        return;
+      }
       const b = e.target.closest('[data-i]');
       if (!b) return;
       const x = c[Number(b.dataset.i)];
@@ -1052,6 +1106,7 @@ function hojaDesprendible({ datos, file = null, existente = null }) {
         ...(existente || {}), fechaPago, desde: g('#dp-desde').value || null, neto,
         devengado: leerPlata(g('#dp-dev').value), deducciones: leerPlata(g('#dp-ded').value), conceptos: c.filter((x) => x.tipo !== 'otro' || x.valor),
         manual: existente ? existente.manual && !existente.archivoId : !file, revisado: existente?.revisado || false,
+        nota: g('#dp-nota').value.trim() || undefined,
       };
       if (file) {
         const id = uid();
@@ -1060,12 +1115,13 @@ function hojaDesprendible({ datos, file = null, existente = null }) {
       }
       if (!N.ajustesNomina(D).activo) S.guardarAjustes({ nomina: { ...N.ajustesNomina(D), activo: true } });
       const guardado = S.guardarDesprendible(reg);
+      resultado = 'guardado';
       cerrarHoja();
       const n = N.novedades(S.get(), guardado).length;
       toast(`${existente ? 'Pago actualizado' : 'Desprendible guardado'}${n ? ` · ${n} ${n === 1 ? 'novedad' : 'novedades'} para revisar` : ''}`);
       if (location.hash !== '#nomina') location.hash = '#nomina';
     };
-  });
+  }, () => alCerrar?.(resultado));
 }
 
 // ---------- AJUSTES ----------

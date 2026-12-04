@@ -5,3 +5,5 @@ respaldo*.json
 nexo-respaldo-*.json
 SECRETOS*
 *.pdf
+pruebas/
+privado/
