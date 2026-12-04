@@ -170,8 +170,8 @@ export function importarNomina(texto) {
   for (const m of j.saldosTarjeta || []) {
     const t = datos.tarjetas.find((x) => x.nombre.toLowerCase() === String(m.tarjeta).toLowerCase());
     if (!t) continue;
-    if (datos.movimientos.some((x) => x.previa && x.tarjetaId === t.id && x.nota === m.nota && x.monto === m.monto)) continue;
-    datos.movimientos.push({ id: uid(), tipo: 'gasto', previa: true, monto: m.monto, cuotas: m.cuotas || 1, sinInteres: !!m.sinInteres, fecha: m.fecha || hoy(), metodo: 'tarjeta', tarjetaId: t.id, categoria: m.categoria || 'otros', nota: m.nota || 'Saldo anterior', creado: Date.now() });
+    if (datos.movimientos.some((x) => x.tarjetaId === t.id && x.nota === m.nota && x.monto === m.monto)) continue;
+    datos.movimientos.push({ id: uid(), tipo: 'gasto', previa: m.previa !== false, monto: m.monto, cuotas: m.cuotas || 1, sinInteres: !!m.sinInteres, fecha: m.fecha || hoy(), metodo: 'tarjeta', tarjetaId: t.id, categoria: m.categoria || 'otros', nota: m.nota || 'Saldo anterior', creado: Date.now() });
     saldos++;
   }
   if (j.ajustesNomina) datos.ajustes = { ...datos.ajustes, nomina: { ...(datos.ajustes.nomina || {}), ...j.ajustesNomina, activo: true } };

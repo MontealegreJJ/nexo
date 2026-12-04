@@ -715,7 +715,7 @@ function formTarjeta(t = null) {
       { k: 'diaPago', label: 'Día límite de pago', tipo: 'select', opciones: dias },
       { html: '</div><div class="dos">' },
       { k: 'tasaEA', label: 'Tasa de interés (% E.A.)', tipo: 'numero', step: '0.01', ph: '26.5' },
-      { k: 'cuotaManejo', label: 'Cuota de manejo al mes', tipo: 'plata' },
+      { k: 'cuotaManejo', label: 'Cuota de manejo y seguros al mes', tipo: 'plata' },
       { html: '</div>' },
       { k: 'beneficios', label: 'Beneficios (cashback, puntos, millas)', tipo: 'beneficios', ayuda: 'Pon cuánto vale en % aproximado. Ej: 1 % en todo, 5 % en mercado.' },
       { k: 'usos', label: 'Usarla para', tipo: 'multicat', ayuda: 'Cuando anotes un gasto de estas categorías, se elige esta tarjeta sola.' },

@@ -323,7 +323,7 @@ export function planUso(D) {
   const menos = D.tarjetas.filter((t) => !asignadas.has(t.id)).map((t) => {
     if (t.incompleta) return { t, motivo: 'faltan sus datos para poder compararla' };
     const m = [];
-    if ((Number(t.cuotaManejo) || 0) > 0) m.push(`cobra $${Math.round(t.cuotaManejo).toLocaleString('es-CO')} de manejo al mes (pide que te la exoneren)`);
+    if ((Number(t.cuotaManejo) || 0) > 0) m.push(`cobra $${Math.round(t.cuotaManejo).toLocaleString('es-CO')} al mes entre manejo y seguros${t.cuotaManejo >= 10000 ? ' (pide que te exoneren la cuota de manejo)' : ''}`);
     if (!(t.beneficios || []).length) m.push('no tiene beneficios anotados');
     if (t.tasaEA && ts.some((x) => x.tasaEA && x.tasaEA < t.tasaEA)) m.push('tiene una tasa más alta que otras');
     return { t, motivo: m.join(', ') || 'otra tarjeta hace mejor ese trabajo' };
