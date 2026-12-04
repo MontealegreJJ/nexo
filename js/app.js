@@ -497,6 +497,9 @@ function vInicio() {
     <div class="fila"><div><small class="muted">Recibido</small><div class="grande">${plata(R.sueldo.recibido)}</div></div><div class="der"><small class="muted">Esperado</small><div class="grande">≈ ${plataCorta(R.sueldo.esperado)}</div></div></div>
     ${barra(R.sueldo.esperado ? R.sueldo.recibido / R.sueldo.esperado : 0)}</a>` : ''}
 
+  ${(D.metas || []).map((m) => { const P = F.planAhorro(D, m); return `<a class="card enlace" href="#plan"><div class="fila"><h3>${ic('meta')} ${esc(m.nombre)}</h3><span class="chico muted">${Math.round(P.pct * 100)} % ›</span></div>
+    ${barra(P.pct)}<p class="chico muted">Llevas ${plata(P.ahorrado)} de ${plataCorta(m.objetivo)}${P.esteMes.falta ? ` · este mes guarda <b>${plata(P.esteMes.falta)}</b>` : P.esteMes.meta ? ' · este mes ya cumpliste' : ''}</p></a>`; }).join('')}
+
   ${al.length ? `<section class="alertas">${al.slice(0, 6).map((a) => `<a class="alerta ${a.nivel}" ${a.ir ? `href="${a.ir}"` : ''}>${ic(a.nivel === 'info' ? 'info' : 'alerta')}<span>${esc(a.texto)}</span></a>`).join('')}${al.length > 6 ? `<p class="muted chico">y ${al.length - 6} avisos más</p>` : ''}</section>` : ''}
 
   ${proximos.length ? `<section class="card"><h3>Próximos pagos</h3><div class="lista">${proximos.slice(0, 8).map((p) => `
@@ -859,8 +862,11 @@ function vPlan() {
   const catsOrden = [...CATEGORIAS_GASTO].sort((a, b) => (D.presupuestos[b.id] ? 1 : 0) - (D.presupuestos[a.id] ? 1 : 0) || (R.porCategoria[b.id] || 0) - (R.porCategoria[a.id] || 0));
   const totalPresu = sum(Object.values(D.presupuestos));
   const libre = R.ingresosFijos - sum(R.fijosGas, (f) => f.monto) - R.pagoTarjetas;
+  const metaHoy = sum((D.metas || []).map((m) => F.planAhorro(D, m).esteMes.falta));
   return `
   <div class="fila"><h2 class="titulo">Plan del mes</h2><a class="btn chico" href="#ajustes">${ic('ajustes')} Ajustes</a></div>
+  ${(D.metas || []).map(cardMeta).join('')}
+  ${(D.metas || []).length ? '' : `<button class="card enlace ancho izq" data-nueva-meta><div class="fila"><h3>${ic('meta')} Meta de ahorro</h3><span class="chico muted">Crear ›</span></div><p class="muted chico">Dime cuánto quieres juntar y para cuándo, y te digo cuánto guardar cada mes con tu sueldo, tus fijos y tus cuotas.</p></button>`}
   <section class="card"><div class="fila"><h3>Ingresos fijos</h3><button class="btn chico" data-nuevo-fijo="ingreso">${ic('mas')} Agregar</button></div>
     ${ing.length ? `<div class="lista">${ing.map(filaFijo).join('')}</div>` : '<p class="muted chico">Si tu sueldo cambia cada mes, no lo pongas aquí: sube tus desprendibles en Nómina y uso tu promedio.</p>'}
     ${(D.desprendibles || []).length && ing.some((f) => f.categoria === 'sueldo') ? '<p class="muted chico">El sueldo fijo de aquí no se cuenta: manda el promedio de Nómina.</p>' : ''}
@@ -868,11 +874,69 @@ function vPlan() {
   <section class="card"><div class="fila"><h3>Gastos fijos</h3><button class="btn chico" data-nuevo-fijo="gasto">${ic('mas')} Agregar</button></div>
     ${gas.length ? `<div class="lista">${gas.map(filaFijo).join('')}</div><p class="muted chico">Total ${plata(sum(gas.filter((f) => f.activo), (f) => f.monto))} al mes · toca el círculo cuando lo pagues.</p>` : '<p class="muted chico">Arriendo, servicios, celular, suscripciones, cuota de la moto…</p>'}</section>
   <section class="card"><h3>Presupuesto por categoría</h3>
-    <p class="muted chico">Después de fijos y tarjetas te quedan ≈ <b>${plata(libre)}</b> para gastos del mes${totalPresu ? `; tu presupuesto suma <b class="${totalPresu > libre ? 'rojo' : ''}">${plata(totalPresu)}</b>` : ''}. Te aviso al ${D.ajustes.alertaPct || 80} % y cuando te pases.</p>
+    <p class="muted chico">Después de fijos y tarjetas te quedan ≈ <b>${plata(libre)}</b>${metaHoy ? ` y, apartando lo de tu meta, ≈ <b class="${libre - metaHoy < 0 ? 'rojo' : ''}">${plata(libre - metaHoy)}</b>` : ''} para gastos del mes${totalPresu ? `; tu presupuesto suma <b class="${totalPresu > libre ? 'rojo' : ''}">${plata(totalPresu)}</b>` : ''}. Te aviso al ${D.ajustes.alertaPct || 80} % y cuando te pases.</p>
     <div class="presus">${catsOrden.map((c) => {
       const tope = D.presupuestos[c.id] || 0, g = R.porCategoria[c.id] || 0;
       return `<div class="presu-ed"><span class="punto" style="background:${c.color}"></span><span class="nom">${c.nombre}<small>${g ? 'llevas ' + plataCorta(g) : ''}</small></span><input data-presu="${c.id}" inputmode="decimal" placeholder="Sin tope" value="${tope ? plata(tope) : ''}">${tope ? barra(g / tope, colorPct(g / tope)) : ''}</div>`;
     }).join('')}</div></section>`;
+}
+
+function cardMeta(m) {
+  const P = F.planAhorro(S.get(), m);
+  const mesFin = nombreMes(m.fecha);
+  const ult = [...(m.aportes || [])].sort((a, b) => b.fecha.localeCompare(a.fecha)).slice(0, 4);
+  const listo = P.ahorrado >= m.objetivo;
+  return `<section class="card meta">
+    <div class="fila"><h3>${ic('meta')} ${esc(m.nombre)}</h3><button class="btn chico" data-editar-meta="${m.id}">${ic('editar')} Editar</button></div>
+    <div class="fila"><div><small class="muted">Llevas</small><div class="grande" data-cuenta="meta-${m.id}" data-v="${Math.round(P.ahorrado)}">${plata(P.ahorrado)}</div></div><div class="der"><small class="muted">Meta a ${esc(mesFin)}</small><div class="grande">${plataCorta(m.objetivo)}</div></div></div>
+    ${barra(P.pct)}
+    <p class="chico muted">${Math.round(P.pct * 100)} % · ${listo ? '¡Meta cumplida!' : `faltan ${plata(P.falta)} en ${P.meses.length} ${P.meses.length === 1 ? 'mes' : 'meses'}`}</p>
+    ${listo ? '' : `<p class="nota-tc">${ic('billetera')}<span>${P.esteMes.meta ? (P.esteMes.falta ? `Este mes guarda <b>${plata(P.esteMes.falta)}</b>${P.esteMes.llevas ? ` más (ya llevas ${plata(P.esteMes.llevas)} de ${plata(P.esteMes.meta)})` : ''}.` : `Este mes ya guardaste lo que tocaba (${plata(P.esteMes.llevas)}).`) : 'Este mes no te queda para guardar: se va en fijos y cuotas. Arranca el próximo.'}</span></p>
+    <p class="chico ${P.alcanza ? 'muted' : 'rojo'}">${P.alcanza
+      ? (P.vida ? `Te alcanza gastando ≈ ${plataCorta(P.vida)} al mes en comida, gasolina y lo demás.` : `Te alcanza si en comida, gasolina, salidas y lo demás gastas menos de ≈ <b>${plataCorta(P.vidaMax)}</b> al mes.`)
+      : `Con tu sueldo no alcanza${P.vida ? ` gastando ${plataCorta(P.vida)} al mes en lo demás` : ', ni sin gastar en comida ni gasolina'}: faltan ≈ <b>${plata(P.faltante)}</b>, unos <b>${plataCorta(P.extraMes)}</b> extra al mes (Picap, primas, lo que te deben).`}</p>
+    <details class="plan-meta"><summary class="chico">Plan mes a mes ›</summary><div class="lista">${P.meses.map((x) => `<div class="item"><span class="txt"><b>${esc(nombreMes(x.per))}</b><small>te quedan ${plataCorta(x.libre)} después de fijos (${plataCorta(x.gastoFijo)}) y tarjetas (${plataCorta(x.tarjetas)})</small></span><span class="val">${x.guardar ? plata(x.guardar) : '—'}</span></div>`).join('')}</div>
+      <p class="muted chico">No cuento primas, Picap ni lo que te deben: todo eso adelanta la meta.</p></details>`}
+    <div class="botones"><button class="btn primario" data-aportar="${m.id}">${ic('mas')} Guardé plata</button><button class="btn" data-sacar="${m.id}">Saqué plata</button></div>
+    ${ult.length ? `<div class="lista">${ult.map((a) => `<div class="item"><span class="txt"><b>${a.monto < 0 ? 'Sacaste' : 'Guardaste'}</b><small>${fechaBonita(a.fecha, { dia: true })}${a.nota ? ' · ' + esc(a.nota) : ''}</small></span><span class="val ${a.monto < 0 ? 'rojo' : 'verde'}">${plata(a.monto)}</span><button class="icono" data-quitar-aporte="${m.id}|${a.id}" aria-label="Quitar">${ic('cerrar')}</button></div>`).join('')}</div>` : ''}
+  </section>`;
+}
+function formMeta(m = null) {
+  const h = hoy().slice(0, 7);
+  const meses = Array.from({ length: 48 }, (_, i) => moverPeriodo(h, i + 1)).map((p) => [p, nombreMes(p)]);
+  formulario({
+    titulo: m ? 'Editar meta' : 'Meta de ahorro',
+    valores: m || { nombre: 'Ahorro', objetivo: 0, fecha: moverPeriodo(h, 12) },
+    campos: [
+      { k: 'nombre', label: '¿Para qué es?', ph: 'Ahorro, moto, viaje…' },
+      { k: 'objetivo', label: '¿Cuánto quieres juntar?', tipo: 'plata' },
+      { k: 'fecha', label: '¿Para cuándo?', tipo: 'select', opciones: meses },
+      { k: 'vida', label: 'Lo que gastas al mes en comida, gasolina, salidas y lo demás (opcional)', tipo: 'plata', ph: 'Si no sabes, déjalo vacío', ayuda: 'Con esto te digo si de verdad alcanza. Lo puedes sacar de lo que anotes en Movimientos.' },
+    ],
+    guardar: (v) => {
+      if (!v.nombre) return 'Ponle un nombre';
+      if (!v.objetivo) return 'Falta cuánto quieres juntar';
+      S.guardarMeta(v);
+      toast(m ? 'Meta actualizada' : 'Meta creada');
+    },
+    borrar: m ? () => S.borrarMeta(m.id) : null,
+  });
+}
+function formAporte(m, signo) {
+  formulario({
+    titulo: signo > 0 ? `Guardé para ${m.nombre}` : `Saqué de ${m.nombre}`,
+    valores: { fecha: hoy() },
+    campos: [
+      { k: 'monto', label: '¿Cuánto?', tipo: 'plata' },
+      { k: 'fecha', label: 'Fecha', tipo: 'fecha' },
+      { k: 'nota', label: 'Nota (opcional)', ph: signo > 0 ? 'Quincena, prima, cobro a Manuel…' : '¿Para qué?' },
+    ],
+    guardar: (v) => {
+      if (!v.monto) return 'Falta el valor';
+      S.aportarMeta(m.id, signo * Math.abs(v.monto), v.fecha, v.nota);
+      toast(signo > 0 ? '¡Bien! Guardado en tu meta' : 'Anotado');
+    },
+  });
 }
 
 function formFijo(f = null, tipo = 'gasto') {
@@ -1161,7 +1225,7 @@ function vAjustes() {
   </section>
   <section class="card"><h3>Atajo para anotar</h3><p class="muted chico">Abre <code>${esc(location.origin + location.pathname)}#nuevo?t=25k almuerzo</code> y queda listo para guardar. Sirve para atajos del celular y, más adelante, para Nexo.</p></section>
   <button class="btn peligro ancho" id="borrar-todo">${ic('basura')} Borrar todos los datos</button>
-  <p class="muted chico centro">Nexo · fase 3 (sincronizado) · versión 11</p>`;
+  <p class="muted chico centro">Nexo · fase 3 (sincronizado) · versión 12</p>`;
 }
 
 function vNube() {
@@ -1238,6 +1302,17 @@ montar.deuda = (id) => {
 };
 
 montar.plan = () => {
+  const D = S.get();
+  const meta = (id) => (D.metas || []).find((m) => m.id === id);
+  $$('[data-nueva-meta]').forEach((b) => (b.onclick = () => formMeta()));
+  $$('[data-editar-meta]').forEach((b) => (b.onclick = () => formMeta(meta(b.dataset.editarMeta))));
+  $$('[data-aportar]').forEach((b) => (b.onclick = () => formAporte(meta(b.dataset.aportar), 1)));
+  $$('[data-sacar]').forEach((b) => (b.onclick = () => formAporte(meta(b.dataset.sacar), -1)));
+  $$('[data-quitar-aporte]').forEach((b) => (b.onclick = () => {
+    const [mid, aid] = b.dataset.quitarAporte.split('|');
+    const a = meta(mid)?.aportes.find((x) => x.id === aid);
+    if (a && confirm(`¿Quitar ${plata(a.monto)} del ${fechaBonita(a.fecha)}?`)) S.quitarAporte(mid, aid);
+  }));
   $$('[data-presu]').forEach((i) => i.addEventListener('change', () => { const n = leerPlata(i.value); S.guardarPresupuesto(i.dataset.presu, n); }));
 };
 

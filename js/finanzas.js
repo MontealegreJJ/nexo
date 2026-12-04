@@ -273,6 +273,49 @@ export function estudio(D) {
 }
 
 // Datos de Picap del mes (ganancia neta)
+// ---- Meta de ahorro: cuánto guardar cada mes según lo que de verdad te queda ----
+// Lo que queda en un mes = ingresos − gastos fijos − cuotas de tarjetas (sin contar comida, gasolina, salidas…)
+export function libreMes(D, per) {
+  const sueldo = sueldoMes(D, per);
+  const fijos = D.fijos.filter((f) => f.activo && f.desde <= per);
+  const ingreso = sum(fijos.filter((f) => f.tipo === 'ingreso' && !(sueldo && f.categoria === 'sueldo')), (f) => f.monto) + (sueldo ? sueldo.esperado : 0);
+  const gastoFijo = sum(fijos.filter((f) => f.tipo === 'gasto'), (f) => f.monto);
+  let tarjetas = 0;
+  for (const t of D.tarjetas) {
+    const items = cargosTarjeta(D, t).filter((c) => c.periodo === per && !c.fijo);
+    const conFijo = fijos.some((f) => f.tipo === 'gasto' && f.metodo === 'tarjeta' && f.tarjetaId === t.id);
+    tarjetas += sum(items, (c) => c.capital + c.interes) + (items.length || conFijo ? Number(t.cuotaManejo) || 0 : 0);
+  }
+  return { ingreso, gastoFijo, tarjetas, libre: ingreso - gastoFijo - tarjetas };
+}
+export function planAhorro(D, meta) {
+  const actual = hoy().slice(0, 7);
+  const aportes = meta.aportes || [];
+  const ahorrado = sum(aportes, (a) => a.monto);
+  const antes = sum(aportes.filter((a) => a.fecha.slice(0, 7) < actual), (a) => a.monto);
+  const esteMesLlevas = ahorrado - antes;
+  const fin = meta.fecha >= actual ? meta.fecha : actual;
+  const vida = Number(meta.vida) || 0;
+  const meses = [];
+  for (let p = actual; p <= fin; p = moverPeriodo(p, 1)) {
+    const l = libreMes(D, p);
+    meses.push({ per: p, ...l, puede: Math.max(0, l.libre - vida) });
+  }
+  const faltaInicio = Math.max(0, meta.objetivo - antes);
+  const total = sum(meses, (m) => m.puede);
+  const alcanza = total >= faltaInicio;
+  for (const m of meses) m.guardar = total > 0 ? (alcanza ? Math.ceil((faltaInicio * m.puede) / total / 1000) : Math.floor(m.puede / 1000)) * 1000 : 0;
+  const faltante = alcanza ? 0 : faltaInicio - total;
+  const esteMes = meses[0];
+  return {
+    ahorrado, falta: Math.max(0, meta.objetivo - ahorrado), pct: meta.objetivo ? ahorrado / meta.objetivo : 0,
+    meses, alcanza, faltante, extraMes: meses.length ? faltante / meses.length : 0, vida,
+    esteMes: { meta: esteMes?.guardar || 0, llevas: esteMesLlevas, falta: Math.max(0, (esteMes?.guardar || 0) - esteMesLlevas) },
+    // lo máximo que puedes gastar en lo demás cada mes y aun así llegar
+    vidaMax: meses.length ? Math.max(0, (sum(meses, (m) => m.libre) - faltaInicio) / meses.length) : 0,
+  };
+}
+
 export function picapMes(D, per) {
   const movs = D.movimientos.filter((m) => periodoDe(m.fecha) === per && !m.previa);
   const ganado = sum(movs.filter((m) => m.tipo === 'ingreso' && m.categoria === 'picap'), (m) => m.monto);

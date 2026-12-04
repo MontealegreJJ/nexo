@@ -255,3 +255,11 @@ button, .btn, .chip, .item, .tc, .card.enlace, .tabs a, .alerta, .reco, .seg but
 .desp-con .tipo.ded { border-color: var(--texto); }
 .desp-con .tipo.otro { color: var(--muted); }
 .banner { font-size: 13px; padding: 10px 12px; border-radius: 12px; background: var(--sup2); color: var(--muted); margin: 0; }
+
+/* Metas de ahorro */
+button.card.ancho { display: block; width: 100%; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.card.meta .botones { margin-top: 12px; }
+.plan-meta { margin-top: 8px; }
+.plan-meta summary { cursor: pointer; color: var(--muted); list-style: none; padding: 4px 0; }
+.plan-meta summary::-webkit-details-marker { display: none; }
+.plan-meta[open] summary { color: var(--texto); }

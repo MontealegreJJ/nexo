@@ -44,6 +44,7 @@ function vacio() {
     presupuestos: {},  // {categoriaId: monto mensual}
     deudas: [],        // {id,tipo:'meDeben'|'yoDebo',persona,concepto,monto,fecha,abonos:[{id,monto,fecha,nota}]}
     desprendibles: [], // {id,fechaPago,desde,neto,devengado,deducciones,conceptos:[{nombre,valor,tipo}],archivoId,archivoNombre,archivoTipo,manual}
+    metas: [],         // {id,nombre,objetivo,fecha:'2027-12',vida,aportes:[{id,monto,fecha,nota}]} (monto < 0 = sacó)
     borrados: {},      // {id: cuándo se borró} para que el borrado llegue a los otros dispositivos
     _mk: {},           // {ajustes: cuándo cambió, ...} para lo que no es lista
   };
@@ -273,6 +274,22 @@ export function importarNomina(texto) {
   if (j.ajustesNomina) datos.ajustes = { ...datos.ajustes, nomina: { ...(datos.ajustes.nomina || {}), ...j.ajustesNomina, activo: true } };
   guardar();
   return { nuevos, repetidos, deudas, tarjetas, saldos, fijos };
+}
+
+// ---- metas de ahorro ----
+export function guardarMeta(m) { if (!m.aportes) m.aportes = []; if (!m.creado) m.creado = Date.now(); return upsert('metas', m); }
+export const borrarMeta = (id) => quitar('metas', id);
+export function aportarMeta(metaId, monto, fecha = hoy(), nota = '') {
+  const m = datos.metas.find((x) => x.id === metaId);
+  if (!m) return null;
+  const a = { id: uid(), monto, fecha, nota };
+  m.aportes = [...(m.aportes || []), a];
+  guardar();
+  return a;
+}
+export function quitarAporte(metaId, aporteId) {
+  const m = datos.metas.find((x) => x.id === metaId);
+  if (m) { m.aportes = m.aportes.filter((a) => a.id !== aporteId); guardar(); }
 }
 
 export function guardarAjustes(a) { datos.ajustes = { ...datos.ajustes, ...a }; guardar(); }
