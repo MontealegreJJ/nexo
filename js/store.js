@@ -148,7 +148,7 @@ export function importarNomina(texto) {
     if (j.datos || Array.isArray(j.tarjetas)) throw new Error('Ese es un respaldo completo: cárgalo en Ajustes');
     throw new Error('El archivo no es de nómina de Nexo');
   }
-  let nuevos = 0, repetidos = 0, deudas = 0, tarjetas = 0, saldos = 0;
+  let nuevos = 0, repetidos = 0, deudas = 0, tarjetas = 0, saldos = 0, fijos = 0;
   for (const t of j.tarjetas || []) {
     const ya = datos.tarjetas.find((x) => x.nombre.toLowerCase() === t.nombre.toLowerCase());
     const base = MIS_TARJETAS.find((x) => x.nombre.toLowerCase() === t.nombre.toLowerCase()) || {};
@@ -174,9 +174,18 @@ export function importarNomina(texto) {
     datos.movimientos.push({ id: uid(), tipo: 'gasto', previa: m.previa !== false, monto: m.monto, cuotas: m.cuotas || 1, sinInteres: !!m.sinInteres, fecha: m.fecha || hoy(), metodo: 'tarjeta', tarjetaId: t.id, categoria: m.categoria || 'otros', nota: m.nota || 'Saldo anterior', creado: Date.now() });
     saldos++;
   }
+  // gastos fijos del mes (arriendo, servicios…); si ya hay uno con el mismo nombre, se actualiza
+  for (const f of j.fijos || []) {
+    const t = f.tarjeta ? datos.tarjetas.find((x) => x.nombre.toLowerCase() === String(f.tarjeta).toLowerCase()) : null;
+    const { tarjeta, ...resto } = f;
+    const nuevo = { tipo: 'gasto', activo: true, desde: hoy().slice(0, 7), ...resto, metodo: t ? 'tarjeta' : f.metodo || 'cuenta', tarjetaId: t ? t.id : null };
+    const ya = datos.fijos.find((x) => x.nombre.toLowerCase() === f.nombre.toLowerCase());
+    if (ya) Object.assign(ya, nuevo, { id: ya.id, desde: ya.desde }); else datos.fijos.push({ id: uid(), ...nuevo });
+    fijos++;
+  }
   if (j.ajustesNomina) datos.ajustes = { ...datos.ajustes, nomina: { ...(datos.ajustes.nomina || {}), ...j.ajustesNomina, activo: true } };
   guardar();
-  return { nuevos, repetidos, deudas, tarjetas, saldos };
+  return { nuevos, repetidos, deudas, tarjetas, saldos, fijos };
 }
 
 export function guardarAjustes(a) { datos.ajustes = { ...datos.ajustes, ...a }; guardar(); }

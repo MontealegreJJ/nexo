@@ -985,6 +985,7 @@ async function subirVarios(files) {
       const partes = [`${r.nuevos} ${r.nuevos === 1 ? 'pago' : 'pagos'}${r.repetidos ? ` (${r.repetidos} ya estaban)` : ''}`];
       if (r.deudas) partes.push(`${r.deudas} ${r.deudas === 1 ? 'cobro pendiente' : 'cobros pendientes'}`);
       if (r.tarjetas) partes.push(`datos de ${r.tarjetas} ${r.tarjetas === 1 ? 'tarjeta' : 'tarjetas'}`);
+      if (r.fijos) partes.push(`${r.fijos} ${r.fijos === 1 ? 'gasto fijo' : 'gastos fijos'}`);
       if (r.saldos) partes.push(`${r.saldos} ${r.saldos === 1 ? 'deuda de tarjeta' : 'deudas de tarjeta'}`);
       toast('Cargado: ' + partes.join(', '), null, 5000);
     } catch (e) { toast(e.message || 'No pude leer ese archivo'); }
