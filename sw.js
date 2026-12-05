@@ -1,11 +1,25 @@
 // Cache para que la app abra sin internet. Subir la versión en cada publicación.
-const VERSION = 'nx-v14';
-const ARCHIVOS = ['./', './index.html', './css/app.css?v=3', './js/app.js?v=3', './js/store.js', './js/util.js', './js/finanzas.js', './js/parser.js', './js/icons.js', './js/voz.js', './js/nomina.js', './js/archivos.js', './js/nube.js', './icon.svg', './manifest.webmanifest'];
+const VERSION = 'nx-v15';
+const ARCHIVOS = ['./', './index.html', './css/app.css?v=3', './js/app.js?v=3', './js/store.js', './js/util.js', './js/finanzas.js', './js/parser.js', './js/icons.js', './js/voz.js', './js/nomina.js', './js/archivos.js', './js/nube.js', './icon.svg', './icon-192.png', './badge-96.png', './manifest.webmanifest'];
 
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(VERSION).then((c) => c.addAll(ARCHIVOS.map((u) => new Request(u, { cache: 'reload' }))))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== VERSION).map((k) => caches.delete(k)))));
   self.clients.claim();
+});
+// Avisos al celular
+self.addEventListener('push', (e) => {
+  let a = {};
+  try { a = e.data ? e.data.json() : {}; } catch { a = { texto: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(a.titulo || 'Nexo', { body: a.texto || '', icon: './icon-192.png', badge: './badge-96.png', tag: a.id || undefined, data: { url: a.url || '' } }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = new URL('./' + (e.notification.data?.url || '#inicio'), self.registration.scope).href;
+  e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then((ws) => {
+    for (const w of ws) if (w.url.startsWith(self.registration.scope) && 'focus' in w) { w.navigate?.(url); return w.focus(); }
+    return clients.openWindow(url);
+  }));
 });
 // Red primero (para ver cambios), caché si no hay señal
 self.addEventListener('fetch', (e) => {

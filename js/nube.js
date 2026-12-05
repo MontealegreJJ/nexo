@@ -1,9 +1,11 @@
 // Fase 3: tus datos en la nube (Supabase) para tenerlos iguales en el celular y el PC.
 // La dirección y la clave pública van aquí; la seguridad la pone la base (cada quien solo ve su fila).
 import * as S from './store.js';
+import { avisosProximos } from './finanzas.js';
 
 const URL_NUBE = 'https://dbrdygqbuwprosvalicd.supabase.co';
 const CLAVE_PUBLICA = 'sb_publishable_FycK_IPVktfaFldD2Ru6kg_wYQwmX6m';
+const VAPID_PUBLICA = 'BIDUjerzgH9ni5yD8mPnCKTyT8TM2hu6EoCail-dB4sxBD9fuOyQsWS7UTuS9flaouK6aplOm59tRtZ-XC6AsmA';
 const LLAVE_SESION = 'nexo.sesion';
 const LLAVE_USUARIO = 'nexo.nube.usuario';
 const LLAVE_ULTIMA = 'nexo.nube.ultima';
@@ -79,6 +81,7 @@ export function sincronizar() {
       } while (otraVez);
       estado.error = '';
       localStorage.setItem(LLAVE_ULTIMA, String(Date.now()));
+      subirAvisos().catch(() => {});
     } catch (e) {
       estado.error = navigator.onLine === false ? 'Sin conexión: se sincroniza cuando vuelva la señal' : 'No se pudo sincronizar: ' + (e.message || e);
     } finally {
@@ -109,6 +112,53 @@ async function unaVuelta() {
     const { error: e2 } = await c.from('nexo_datos').upsert({ user_id: yo, datos: S.get(), actualizado: new Date().toISOString() });
     if (e2) throw e2;
   }
+}
+
+// ---- Avisos al celular (push) ----
+export const avisosSoportados = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const bytes = (b64) => { const s = atob(b64.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (b64.length % 4)) % 4)); return Uint8Array.from(s, (c) => c.charCodeAt(0)); };
+export async function avisosActivos() {
+  if (!avisosSoportados() || Notification.permission !== 'granted') return false;
+  const reg = await navigator.serviceWorker.getRegistration();
+  return !!(await reg?.pushManager.getSubscription());
+}
+export async function activarAvisos() {
+  if (!estado.usuario) throw new Error('Primero entra con tu cuenta');
+  if (!avisosSoportados()) throw new Error('Este navegador no permite avisos. Abre Nexo instalado desde Chrome.');
+  const permiso = await Notification.requestPermission();
+  if (permiso !== 'granted') throw new Error(permiso === 'denied' ? 'Los avisos están bloqueados: actívalos en los ajustes del navegador para Nexo' : 'No diste el permiso');
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(VAPID_PUBLICA) });
+  const j = sub.toJSON();
+  const c = await sb();
+  const { error } = await c.from('nexo_push').upsert({ endpoint: j.endpoint, user_id: estado.usuario, sub: j, dispositivo: /android/i.test(navigator.userAgent) ? 'celular' : 'pc' });
+  if (error) throw error;
+  await subirAvisos(true);
+}
+export async function desactivarAvisos() {
+  const reg = await navigator.serviceWorker.getRegistration();
+  const sub = await reg?.pushManager.getSubscription();
+  if (!sub) return;
+  const c = await sb();
+  await c.from('nexo_push').delete().eq('endpoint', sub.endpoint);
+  await sub.unsubscribe();
+}
+export async function probarAviso() {
+  const c = await sb();
+  const { data, error } = await c.functions.invoke('avisos', { body: { prueba: true } });
+  if (error) throw error;
+  return data;
+}
+// Sube la lista de próximos avisos (solo si cambió); el servidor los manda a su hora
+async function subirAvisos(forzar = false) {
+  if (!estado.usuario) return;
+  const lista = avisosProximos(S.get());
+  const huella = S.canon(lista) + new Date().toISOString().slice(0, 10);
+  if (!forzar && localStorage.getItem('nexo.avisos.h') === huella) return;
+  const c = await sb();
+  const { error } = await c.from('nexo_avisos').upsert({ user_id: estado.usuario, avisos: lista, actualizado: new Date().toISOString() });
+  if (!error) localStorage.setItem('nexo.avisos.h', huella);
 }
 
 function descargarRespaldo() {

@@ -1222,6 +1222,7 @@ function vAjustes() {
     <button class="btn primario">Guardar</button>
   </form>
   ${vNube()}
+  ${vAvisos()}
   <section class="card"><h3>Respaldo</h3>
     <p class="muted chico">En este dispositivo: ${n} movimientos, ${D.tarjetas.length} tarjetas. Los PDF y fotos de nómina se quedan en el dispositivo donde los subiste (los valores sí viajan).</p>
     <div class="botones"><button class="btn" id="exp">${ic('descargar')} Descargar respaldo</button><label class="btn">${ic('subir')} Cargar respaldo<input type="file" id="imp" accept="application/json,.json" hidden></label></div>
@@ -1229,7 +1230,7 @@ function vAjustes() {
   </section>
   <section class="card"><h3>Atajo para anotar</h3><p class="muted chico">Abre <code>${esc(location.origin + location.pathname)}#nuevo?t=25k almuerzo</code> y queda listo para guardar. Sirve para atajos del celular y, más adelante, para Nexo.</p></section>
   <button class="btn peligro ancho" id="borrar-todo">${ic('basura')} Borrar todos los datos</button>
-  <p class="muted chico centro">Nexo · fase 3 (sincronizado) · versión 14</p>`;
+  <p class="muted chico centro">Nexo · fase 3 (sincronizado) · versión 15</p>`;
 }
 
 function vNube() {
@@ -1251,6 +1252,17 @@ function vNube() {
       <button class="btn primario">Entrar</button>
     </form></section>`;
 }
+function vAvisos() {
+  if (!Nube.configurada() || !Nube.estado.usuario) return '';
+  const prox = F.avisosProximos(S.get()).slice(0, 6);
+  const dia = (f) => fechaBonita(f, { dia: true });
+  return `<section class="card" id="avisos"><h3>Avisos al celular</h3>
+    <p class="muted chico">Te aviso 3 días antes y el día de pagar cada tarjeta, la noche antes y el día de cada gasto fijo, en la quincena (cuánto guardar y a quién cobrarle) y a las 8 p. m. si no anotaste nada ese día.</p>
+    <p class="chico" id="av-estado">Revisando…</p>
+    <div class="botones"><button class="btn primario" id="av-on" hidden>Activar en este dispositivo</button><button class="btn" id="av-probar" hidden>Enviar uno de prueba</button><button class="btn" id="av-off" hidden>Apagar aquí</button></div>
+    ${prox.length ? `<p class="muted chico">Próximos:</p><div class="lista">${prox.map((a) => `<div class="item"><span class="txt"><b>${esc(a.titulo)}</b><small>${dia(a.fecha)} · ${a.turno === 'noche' ? '8 p. m.' : '7 a. m.'} · ${esc(a.texto)}</small></span></div>`).join('')}</div>` : ''}
+  </section>`;
+}
 Nube.alEstado(() => { if (ruta().r === 'ajustes' && !document.querySelector('#nube-form input:focus')) render(); });
 
 montar.ajustes = () => {
@@ -1264,6 +1276,19 @@ montar.ajustes = () => {
     catch (err) { Nube.estado.error = err.message || 'No se pudo entrar'; render(); }
   };
   if ($('#nube-ya')) $('#nube-ya').onclick = () => Nube.sincronizar();
+  if ($('#avisos')) {
+    const est = $('#av-estado'), on = $('#av-on'), pr = $('#av-probar'), off = $('#av-off');
+    const pintar = async () => {
+      if (!Nube.avisosSoportados()) { est.textContent = 'Este navegador no permite avisos. Abre Nexo instalado desde Chrome.'; return; }
+      const activos = await Nube.avisosActivos();
+      est.textContent = activos ? 'Activos en este dispositivo.' : Notification.permission === 'denied' ? 'Bloqueados: actívalos en los ajustes del navegador para Nexo.' : 'Apagados en este dispositivo.';
+      on.hidden = activos; pr.hidden = !activos; off.hidden = !activos;
+    };
+    pintar();
+    on.onclick = async () => { on.disabled = true; try { await Nube.activarAvisos(); toast('Avisos activados'); } catch (e) { toast(e.message || 'No se pudo activar'); } on.disabled = false; pintar(); };
+    pr.onclick = async () => { pr.disabled = true; try { await Nube.probarAviso(); toast('Enviado: debe llegarte en unos segundos'); } catch (e) { toast('No se pudo enviar: ' + (e.message || e)); } pr.disabled = false; };
+    off.onclick = async () => { await Nube.desactivarAvisos(); toast('Avisos apagados aquí'); pintar(); };
+  }
   if ($('#nube-salir')) $('#nube-salir').onclick = () => { if (confirm('¿Cerrar sesión? Tus datos se quedan en este dispositivo, pero ya no se sincronizan.')) Nube.salir(); };
   $('#aj-form').onsubmit = (e) => { e.preventDefault(); const fd = new FormData(e.target); S.guardarAjustes({ nombre: fd.get('nombre').trim(), alertaPct: Number(fd.get('alertaPct')) }); toast('Guardado'); };
   $('#exp').onclick = () => {

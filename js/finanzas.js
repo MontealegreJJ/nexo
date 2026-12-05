@@ -342,6 +342,62 @@ export function planAhorro(D, meta) {
   };
 }
 
+// ---- Avisos al celular: qué avisar y cuándo, para los próximos días ----
+// turno 'manana' = 7 a. m., 'noche' = 8 p. m. (hora de Colombia). El servidor solo los envía.
+const MES_AV = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const diaMes = (f) => `${Number(f.slice(8))} de ${MES_AV[Number(f.slice(5, 7)) - 1]}`;
+const pesos = (n) => '$' + Math.round(n).toLocaleString('es-CO');
+export function avisosProximos(D, dias = 40) {
+  const h = hoy();
+  const fin = iso(new Date(aFecha(h).getTime() + dias * 864e5));
+  const antes = (f, n) => { const d = aFecha(f); d.setDate(d.getDate() - n); return iso(d); };
+  const out = [];
+  const add = (fecha, turno, id, titulo, texto, url = '') => { if (fecha >= h && fecha <= fin) out.push({ id, fecha, turno, titulo, texto, url }); };
+  const actual = h.slice(0, 7);
+  // tarjetas: 3 días antes y el día del pago
+  for (const t of D.tarjetas) {
+    const cargos = cargosTarjeta(D, t);
+    for (let i = 0; i < 3; i++) {
+      const per = moverPeriodo(actual, i);
+      const e = extracto(D, t, per, cargos);
+      if (!(e.pendiente > 0) || !e.pago) continue;
+      add(antes(e.pago, 3), 'manana', `tc-${t.id}-${per}-3`, `Pago de ${t.nombre} en 3 días`, `${pesos(e.pendiente)} el ${diaMes(e.pago)}.`, `#tarjeta/${t.id}`);
+      add(e.pago, 'manana', `tc-${t.id}-${per}-0`, `Hoy pagas ${t.nombre}`, `${pesos(e.pendiente)}. Cuando pagues, anótalo en Nexo.`, `#tarjeta/${t.id}`);
+    }
+  }
+  // gastos fijos que no van a tarjeta: la noche antes y la mañana del día
+  for (let i = 0; i < 2; i++) {
+    const per = moverPeriodo(actual, i);
+    const [y, m] = per.split('-').map(Number);
+    const hechos = new Set(D.fijosHechos[per] || []);
+    for (const f of D.fijos) {
+      if (!f.activo || f.tipo !== 'gasto' || f.metodo === 'tarjeta' || f.desde > per || hechos.has(f.id)) continue;
+      const fecha = iso(fechaDia(y, m, f.dia));
+      add(antes(fecha, 1), 'noche', `fijo-${f.id}-${per}-1`, `Mañana: ${f.nombre}`, `${pesos(f.monto)}.`, '#plan');
+      add(fecha, 'manana', `fijo-${f.id}-${per}-0`, `Hoy: ${f.nombre}`, `${pesos(f.monto)}. Márcalo en Plan cuando lo pagues.`, '#plan');
+    }
+  }
+  // quincena: cuánto guardar y a quién cobrarle
+  const diasPago = (D.ajustes?.nomina?.dias || []).map(Number).filter(Boolean);
+  const cobros = (D.deudas || []).filter((d) => d.tipo === 'meDeben').map((d) => [d.persona, saldoDeuda(d)]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]);
+  const planes = (D.metas || []).map((mt) => [mt, planAhorro(D, mt)]);
+  for (let i = 0; i < 2; i++) {
+    const per = moverPeriodo(actual, i);
+    const [y, m] = per.split('-').map(Number);
+    for (const dp of diasPago) {
+      const fecha = iso(fechaDia(y, m, dp));
+      const partes = [];
+      for (const [mt, P] of planes) {
+        const g = P.meses.find((x) => x.per === per)?.guardar || 0;
+        if (g > 0) partes.push(`guarda ${pesos(Math.ceil(g / diasPago.length / 1000) * 1000)} para ${mt.nombre}`);
+      }
+      if (cobros.length) partes.push(`cóbrale a ${cobros.slice(0, 3).map(([p, v]) => `${p} ${pesos(v)}`).join(', ')}`);
+      if (partes.length) add(fecha, 'manana', `quincena-${fecha}`, 'Hoy es quincena', partes.join('; ').replace(/^./, (c) => c.toUpperCase()) + '.', '#plan');
+    }
+  }
+  return out.sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.turno === 'manana' ? -1 : 1));
+}
+
 export function picapMes(D, per) {
   const movs = D.movimientos.filter((m) => periodoDe(m.fecha) === per && !m.previa);
   const ganado = sum(movs.filter((m) => m.tipo === 'ingreso' && m.categoria === 'picap'), (m) => m.monto);
