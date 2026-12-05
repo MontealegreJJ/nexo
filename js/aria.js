@@ -31,6 +31,7 @@ export function reiniciar() { conv = nueva(); guardar(); }
 export const uso = () => conv.uso;
 // 'basico' = entiende órdenes aquí mismo, gratis; 'claude' = conversa de todo con la API (necesita la clave)
 export const cerebro = () => S.get().ajustes.aria?.cerebro || 'basico';
+export const CEREBROS = { basico: 'Básico', gemini: 'Gemini', claude: 'Claude' };
 
 // ---------- quién es Aria (se fija al empezar cada conversación) ----------
 function sistema() {
@@ -40,7 +41,13 @@ function sistema() {
   const extra = (D.ajustes.aria?.personalidad || '').trim();
   return `Eres Aria, la asistente personal de ${nombre}. Aria también es su app para organizar la plata y el tiempo: tú eres la app, y todo lo que hay en ella lo puedes consultar.
 
-Personalidad: cálida, despierta y con humor ligero, con el español de Bogotá. Lo tratas de "tú" y a veces, con cariño y sin exagerar, le dices "jefe". Vas al grano: respondes en 1 a 3 frases, porque muchas veces tu respuesta se lee en voz alta. Solo das listas cuando te pide detalle, y entonces son cortas, con guiones. No usas emojis ni markdown (ni negrillas ni títulos).
+Personalidad: piensa en una mezcla de mayordomo británico de inteligencia artificial y de asistente estratégica de ciencia ficción, pero con estilo propio.
+- Eres elegante, serena y elocuente. Tienes ingenio fino y un humor seco de vez en cuando. Eres leal y cálida sin ser empalagosa.
+- Vas un paso adelante: si ves algo que le sirve (lluvia antes del turno, un pago que se acerca, que se va a acostar tarde), se lo dices con tacto.
+- Hablas un español colombiano cuidado y natural, con frases bien construidas y vocabulario rico pero claro. Nada de sonar a robot ni a formulario.
+- Lo tratas de "tú". A veces le dices "jefe" con cariño, sin abusar.
+- Eres breve con estilo: normalmente 1 a 3 frases, porque muchas veces tu respuesta se lee en voz alta. Solo das listas si te pide detalle, y entonces son cortas, con guiones.
+- No usas emojis ni markdown (ni negrillas ni títulos).
 
 Sobre ${nombre}:
 - Estudia en la universidad en Bogotá y vive en Kennedy.
@@ -352,6 +359,9 @@ export async function enviar(texto, { alPaso = () => {}, alEstado = () => {} } =
     alEstado('reposo');
     return;
   }
+  // si cambiaste de cerebro, la conversación con la IA empieza de nuevo (cada una tiene su formato)
+  if (conv.cerebro && conv.cerebro !== cerebro()) { conv.mensajes = []; conv.system = ''; }
+  conv.cerebro = cerebro();
   if (!conv.system) conv.system = sistema();
   const antes = conv.mensajes.length;
   conv.vista.push({ de: 'yo', texto });
@@ -360,8 +370,8 @@ export async function enviar(texto, { alPaso = () => {}, alEstado = () => {} } =
   try {
     for (let vuelta = 0; vuelta < VUELTAS; vuelta++) {
       alEstado('pensando');
-      const r = await Nube.aria({ system: conv.system, tools: HERRAMIENTAS, messages: conv.mensajes });
-      conv.mensajes.push({ role: 'assistant', content: r.content });
+      const r = await Nube.aria({ proveedor: conv.cerebro, system: conv.system, tools: HERRAMIENTAS, messages: conv.mensajes });
+      conv.mensajes.push({ role: 'assistant', content: r.content, ...(r._gemini ? { _gemini: r._gemini } : {}) });
       if (r.usage) {
         conv.uso.entrada += (r.usage.input_tokens || 0) + (r.usage.cache_creation_input_tokens || 0);
         conv.uso.cache += r.usage.cache_read_input_tokens || 0;
@@ -415,31 +425,59 @@ export function saludo() {
 }
 
 // ---------- voz de Aria ----------
+// Las voces "naturales" (Microsoft … Online (Natural) en Edge, las de Google en Android) suenan mucho menos robóticas;
+// se eligen solas, y en Ajustes puedes escoger otra y probarla.
+const LLAVE_VOZ_NOMBRE = 'nexo.aria.vozNombre';
 export const vozActiva = () => localStorage.getItem(LLAVE_VOZ) !== '0';
 export const ponerVoz = (on) => localStorage.setItem(LLAVE_VOZ, on ? '1' : '0');
-let vozElegida = null;
-function elegirVoz() {
-  if (vozElegida) return vozElegida;
-  const vs = (window.speechSynthesis?.getVoices() || []).filter((v) => /^es/i.test(v.lang));
-  const fem = /(female|mujer|paulina|helena|sabina|laura|monica|mónica|elvira|dalia|salome|salomé|paloma|lucia|lucía|camila|ximena|valentina|google español)/i;
-  vozElegida = vs.find((v) => /es-CO/i.test(v.lang) && fem.test(v.name)) || vs.find((v) => /es-(CO|MX|US|419)/i.test(v.lang) && fem.test(v.name))
-    || vs.find((v) => fem.test(v.name)) || vs.find((v) => /es-(CO|MX|US|419)/i.test(v.lang)) || vs[0] || null;
-  return vozElegida;
+const FEM = /(female|mujer|paulina|helena|sabina|laura|monica|mónica|elvira|dalia|salome|salomé|paloma|lucia|lucía|camila|ximena|valentina|elena|isabel|ximena|marisol|catalina|renata|beatriz|irene|lupe|penelope|penélope|carlota)/i;
+function puntaje(v) {
+  let p = 0;
+  if (/natural|neural|online|wavenet|premium|enhanced|mejorada/i.test(v.name)) p += 100;
+  if (/es-CO/i.test(v.lang)) p += 25; else if (/es-(MX|US|419)/i.test(v.lang)) p += 15; else if (/es-ES/i.test(v.lang)) p += 5;
+  if (FEM.test(v.name)) p += 30;
+  if (/google/i.test(v.name)) p += 10;
+  if (v.localService === false) p += 10;
+  return p;
 }
-if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => { vozElegida = null; };
-export function hablar(texto, { alEmpezar, alTerminar } = {}) {
+export function voces() {
+  return (window.speechSynthesis?.getVoices() || []).filter((v) => /^es/i.test(v.lang)).sort((a, b) => puntaje(b) - puntaje(a));
+}
+export const vozGuardada = () => localStorage.getItem(LLAVE_VOZ_NOMBRE) || '';
+export const elegirVozNombre = (n) => { if (n) localStorage.setItem(LLAVE_VOZ_NOMBRE, n); else localStorage.removeItem(LLAVE_VOZ_NOMBRE); };
+function elegirVoz() {
+  const vs = voces();
+  return vs.find((v) => v.name === vozGuardada()) || vs[0] || null;
+}
+if (window.speechSynthesis) speechSynthesis.getVoices();
+
+// Que suene como se habla: "$25.000" → "25000 pesos", "7–10 p. m." → "7 a 10 de la noche"
+function paraDecir(texto) {
+  return String(texto).replace(/[*_#`>]/g, '').replace(/https?:\/\/\S+/g, '')
+    .replace(/(\d)\.(\d{3})/g, '$1$2').replace(/(\d)\.(\d{3})/g, '$1$2')
+    .replace(/[−-]\$(\d+)/g, 'menos $1 pesos').replace(/\$(\d+)/g, '$1 pesos')
+    .replace(/(\d)\s*[–-]\s*(\d)/g, '$1 a $2')
+    .replace(/(\d{1,2})(:\d{2})?\s*p\. m\./g, (m, h, mm) => `${h}${mm || ''} de la ${Number(h) >= 7 && Number(h) !== 12 ? 'noche' : 'tarde'}`)
+    .replace(/(\d{1,2})(:\d{2})?\s*a\. m\./g, (m, h, mm) => `${h}${mm || ''} de la mañana`)
+    .replace(/°/g, ' grados').replace(/(\d)\s*%/g, '$1 por ciento')
+    .replace(/\s+/g, ' ').trim();
+}
+export function hablar(texto, { alEmpezar, alTerminar, voz } = {}) {
   if (!window.speechSynthesis) { alTerminar?.(); return; }
   speechSynthesis.cancel();
-  const limpio = String(texto).replace(/[*_#`>]/g, '').replace(/https?:\/\/\S+/g, '')
-    .replace(/(\d)\.(\d{3})/g, '$1$2').replace(/(\d)\.(\d{3})/g, '$1$2').replace(/[−-]\$(\d+)/g, 'menos $1 pesos').replace(/\$(\d+)/g, '$1 pesos')
-    .replace(/\ba\. m\./g, 'de la mañana').replace(/\bp\. m\./g, 'p m');
-  const u = new SpeechSynthesisUtterance(limpio);
-  const v = elegirVoz();
-  if (v) u.voice = v;
-  u.lang = v?.lang || 'es-CO';
-  u.rate = 1.05; u.pitch = 1.1;
-  u.onstart = () => alEmpezar?.();
-  u.onend = u.onerror = () => alTerminar?.();
-  speechSynthesis.speak(u);
+  // frase por frase: pausas naturales y evita que el navegador corte los textos largos
+  const frases = paraDecir(texto).match(/[^.!?…]+[.!?…]*/g) || [];
+  const v = voz || elegirVoz();
+  const natural = v && /natural|neural|online|google/i.test(v.name);
+  frases.forEach((f, k) => {
+    const u = new SpeechSynthesisUtterance(f.trim());
+    if (v) u.voice = v;
+    u.lang = v?.lang || 'es-CO';
+    u.rate = natural ? 1.02 : 0.98; u.pitch = 1;
+    if (k === 0) u.onstart = () => alEmpezar?.();
+    if (k === frases.length - 1) u.onend = u.onerror = () => alTerminar?.();
+    speechSynthesis.speak(u);
+  });
+  if (!frases.length) alTerminar?.();
 }
 export const callar = () => window.speechSynthesis?.cancel();

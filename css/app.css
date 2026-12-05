@@ -357,3 +357,42 @@ textarea { resize: vertical; min-height: 70px; }
 .saludo-aria { display: flex; align-items: center; gap: 14px; color: inherit; }
 .saludo-aria .orbe-mini { width: 44px; height: 44px; }
 .saludo-aria:active { transform: scale(.98); }
+.fila-voz { display: flex; gap: 8px; align-items: center; } .fila-voz select { flex: 1; min-width: 0; }
+
+/* ---------- Estilo Aria: panel de alta tecnología (v21) ---------- */
+:root { --mono: ui-monospace, "Cascadia Mono", "SF Mono", "Roboto Mono", Consolas, monospace; }
+body { background: radial-gradient(ellipse 120% 60% at 50% -10%, #1e1e24 0%, var(--fondo) 60%) fixed, var(--fondo); }
+body::before { content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 0; background-image: linear-gradient(#ffffff07 1px, transparent 1px), linear-gradient(90deg, #ffffff07 1px, transparent 1px); background-size: 32px 32px; -webkit-mask-image: radial-gradient(ellipse at 50% 25%, #000 20%, transparent 75%); mask-image: radial-gradient(ellipse at 50% 25%, #000 20%, transparent 75%); }
+main { position: relative; z-index: 1; }
+.marca { font-family: var(--mono); font-size: 14px; letter-spacing: 6px; }
+.card { background: linear-gradient(180deg, #ffffff08, #ffffff02 40%), var(--sup); border-color: #ffffff17; }
+.titulo, .saludo h1 { letter-spacing: .2px; }
+.saludo p, .chico.muted { letter-spacing: .2px; }
+
+.aria .hud { position: relative; height: min(300px, 78vw); margin: 2px 0 0; }
+.aria:not(.vacia) .hud { height: 150px; }
+.hud .aria-orbe { position: absolute; inset: 0; margin: 0 auto; width: min(300px, 78vw); height: 100%; transition: width .5s cubic-bezier(.2,.8,.2,1); }
+.aria:not(.vacia) .hud .aria-orbe { width: 150px; }
+.hud .esq { position: absolute; width: 16px; height: 16px; border: 0 solid #ffffff45; pointer-events: none; }
+.esq.a { top: 0; left: 0; border-top-width: 1px; border-left-width: 1px; } .esq.b { top: 0; right: 0; border-top-width: 1px; border-right-width: 1px; }
+.esq.c { bottom: 0; left: 0; border-bottom-width: 1px; border-left-width: 1px; } .esq.d { bottom: 0; right: 0; border-bottom-width: 1px; border-right-width: 1px; }
+.hud-dato { position: absolute; display: flex; flex-direction: column; gap: 1px; font-family: var(--mono); max-width: 42%; z-index: 1; }
+.hud-dato small { font-size: 9.5px; letter-spacing: 2.5px; text-transform: uppercase; color: var(--muted); }
+.hud-dato b { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hud-dato.i1 { top: 12px; left: 12px; } .hud-dato.i2 { bottom: 12px; left: 12px; }
+.hud-dato.d1 { top: 12px; right: 12px; text-align: right; align-items: flex-end; } .hud-dato.d2 { bottom: 12px; right: 12px; text-align: right; align-items: flex-end; }
+.aria:not(.vacia) .hud-dato b { font-size: 11.5px; }
+.aria .aria-cab { position: static; margin: 0; padding: 0; background: none; display: flex; align-items: center; gap: 6px; }
+.hud-linea { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; font-family: var(--mono); font-size: 10.5px; letter-spacing: 2.5px; text-transform: uppercase; color: var(--muted); min-width: 0; }
+.hud-linea b { color: var(--texto); letter-spacing: 6px; font-weight: 700; }
+.hud-linea i { width: 16px; height: 1px; background: #ffffff35; flex: none; }
+body[data-aria="pensando"] #aria-estado, body[data-aria="haciendo"] #aria-estado, body[data-aria="escuchando"] #aria-estado { color: var(--texto); animation: titila 1.1s ease-in-out infinite; }
+.aria .msg.ella { background: linear-gradient(135deg, #ffffff10, #ffffff04); border: 1px solid #ffffff1c; border-left: 2px solid #ffffffb0; border-radius: 4px 16px 16px 16px; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.aria .msg.yo { background: #ffffff0a; color: var(--texto); border: 1px solid #ffffff50; border-radius: 16px 4px 16px 16px; }
+.aria .msg.accion { background: #ffffff08; border: 1px dashed #ffffff30; border-radius: 6px; }
+.aria .msg.accion .txt b { font-family: var(--mono); font-size: 11.5px; letter-spacing: 1.5px; text-transform: uppercase; }
+.msg.tecleando::after { content: '▍'; margin-left: 1px; animation: titila .7s steps(1) infinite; }
+.aria-sug .chip { font-family: var(--mono); font-size: 12px; background: #ffffff06; border-color: #ffffff26; }
+.aria-barra input { background: #ffffff0a; border-color: #ffffff2a; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.aria-barra .mic { background: #ffffff0a; border-color: #ffffff2a; }
+.aria.vacia .hud .aria-orbe { width: min(300px, 78vw); height: 100%; margin: 0 auto; }

@@ -1565,7 +1565,7 @@ function vAjustes() {
   </section>
   <section class="card"><h3>Atajo para anotar</h3><p class="muted chico">Abre <code>${esc(location.origin + location.pathname)}#nuevo?t=25k almuerzo</code> y queda listo para guardar. Sirve para atajos del celular y, más adelante, para el reloj.</p></section>
   <button class="btn peligro ancho" id="borrar-todo">${ic('basura')} Borrar todos los datos</button>
-  <p class="muted chico centro">Aria · versión 20</p>`;
+  <p class="muted chico centro">Aria · versión 21</p>`;
 }
 
 function vNube() {
@@ -1603,6 +1603,14 @@ Nube.alEstado(() => { if (ruta().r === 'ajustes' && !document.querySelector('#nu
 montar.ajustes = () => {
   const ap = $('#aria-pers');
   if (ap) ap.onsubmit = (e) => { e.preventDefault(); S.guardarAjustes({ aria: { ...(S.get().ajustes.aria || {}), personalidad: new FormData(ap).get('personalidad').trim() } }); toast('Listo: Aria lo tendrá en cuenta desde la próxima conversación'); };
+  const vs = $('#aria-voz-sel');
+  if (vs) {
+    const llenar = () => { const g = A.vozGuardada(); vs.innerHTML = '<option value="">Automática (la más natural)</option>' + A.voces().map((v) => `<option value="${esc(v.name)}" ${v.name === g ? 'selected' : ''}>${esc(v.name)} · ${esc(v.lang)}</option>`).join(''); };
+    llenar();
+    if (window.speechSynthesis && !A.voces().length) speechSynthesis.addEventListener('voiceschanged', llenar, { once: true });
+    vs.onchange = () => { A.elegirVozNombre(vs.value); A.hablar('Hola, jefe. Así sonaré de ahora en adelante.'); };
+    $('#aria-voz-probar').onclick = () => A.hablar('Buenas noches, jefe. Mañana trabajas de siete a diez de la noche, y se ve lluvia desde las tres de la tarde. Yo que tú, llevaría el impermeable.');
+  }
   $('#aria-aj')?.addEventListener('click', (e) => {
     const cb = e.target.closest('[data-cerebro]');
     if (cb) { S.guardarAjustes({ aria: { ...(S.get().ajustes.aria || {}), cerebro: cb.dataset.cerebro } }); render(); return; }
@@ -1763,7 +1771,8 @@ $('#fab').onclick = () => hojaMovimiento();
 
 // ---------- Aria ----------
 let ariaEstado = 'reposo', ariaOcupada = false, ariaPulso = 0, ariaOrbe = null;
-const ARIA_ESTADOS = { reposo: 'En línea', escuchando: 'Te escucho…', pensando: 'Pensando…', haciendo: 'Anotando…', hablando: 'Hablando' };
+const ARIA_ESTADOS = { reposo: 'En línea', escuchando: 'Te escucho', pensando: 'Procesando', haciendo: 'Ejecutando', hablando: 'Hablando' };
+let ariaReloj = null;
 const ARIA_SUG = ['¿Qué tenemos para hoy?', '¿Cómo voy de plata?', '¿Llevo impermeable?', 'Recuérdame '];
 
 function burbujaAria(it, k) {
@@ -1782,14 +1791,30 @@ function burbujaAria(it, k) {
 function vAria() {
   const items = A.vista();
   const vacio = !items.length;
+  const D = S.get();
+  const caja = F.cajaHoy(D);
+  let sigue = '—';
+  try {
+    if ((D.turnos || []).length || (D.tareas || []).length) {
+      const a = T.ahora(D), x = a.actual || a.siguientes[0];
+      if (x) sigue = `${(['tarea', 'evento', 'turno'].includes(x.tipo) ? x.titulo : T.TIPOS[x.tipo]?.nombre || x.titulo)} · ${T.hora12(x.ia)}`;
+    }
+  } catch {}
+  const hora = T.hora12(new Date().getHours() * 60 + new Date().getMinutes());
   return `<section class="aria ${vacio ? 'vacia' : ''}">
+    <div class="hud">
+      <i class="esq a"></i><i class="esq b"></i><i class="esq c"></i><i class="esq d"></i>
+      <div class="hud-dato i1"><small>Hora</small><b id="hud-hora">${hora}</b></div>
+      <div class="hud-dato d1"><small>Kennedy</small><b id="hud-clima">…</b></div>
+      <div class="aria-orbe"><canvas id="orbe" aria-hidden="true"></canvas></div>
+      <div class="hud-dato i2"><small>Disponible</small><b>${caja !== null ? plata(caja) : '—'}</b></div>
+      <div class="hud-dato d2"><small>Sigue</small><b>${esc(sigue)}</b></div>
+    </div>
     <div class="aria-cab">
       <button class="icono" id="aria-voz" aria-label="Voz de Aria" title="Que Aria hable">${ic(A.vozActiva() ? 'volumen' : 'silencio')}</button>
-      <div class="aria-orbe"><canvas id="orbe" aria-hidden="true"></canvas></div>
+      <div class="hud-linea"><b>ARIA</b><i></i><span id="aria-estado">${ARIA_ESTADOS[ariaEstado]}</span><i></i><span>${A.CEREBROS[A.cerebro()]}</span></div>
       <button class="icono" id="aria-nueva" aria-label="Nueva conversación" title="Nueva conversación">${ic('nuevo')}</button>
     </div>
-    <p class="aria-nombre">ARIA</p>
-    <p class="aria-estado" id="aria-estado">${ARIA_ESTADOS[ariaEstado]}</p>
     <div class="aria-chat" id="aria-chat">
       <div class="msg ella">${esc(A.saludo())}</div>
       ${items.map(burbujaAria).join('')}
@@ -1798,7 +1823,7 @@ function vAria() {
   </section>
   <form class="aria-barra" id="aria-form" autocomplete="off">
     ${vozDisponible ? `<button type="button" class="mic" id="aria-mic" aria-label="Hablarle a Aria">${ic('mic')}</button>` : ''}
-    <input id="aria-txt" placeholder="Escríbele a Aria…" enterkeyhint="send">
+    <input id="aria-txt" placeholder="Escríbele o háblale a Aria…" enterkeyhint="send">
     <button class="enviar" aria-label="Enviar">${ic('enviar')}</button>
   </form>`;
 }
@@ -1835,6 +1860,7 @@ async function ariaEnviar(texto, { porVoz = false } = {}) {
       $('#aria-esc')?.remove();
       const k = A.vista().indexOf(it);
       ariaAgregar(burbujaAria(it, k));
+      if (it.de === 'aria') escribirAria($('#aria-chat').lastElementChild, it.texto);
       if (it.de === 'aria') dichos.push(it.texto);
       if (it.de === 'accion' || it.de === 'error') vibrar(20);
       ariaAgregar('<div class="msg ella escribiendo" id="aria-esc"><i></i><i></i><i></i></div>');
@@ -1847,7 +1873,37 @@ async function ariaEnviar(texto, { porVoz = false } = {}) {
   } else ariaPoner('reposo');
 }
 
-function ariaSalir() { if (ariaOrbe) { ariaOrbe.parar(); ariaOrbe = null; } A.callar(); detener(); }
+function ariaSalir() { if (ariaOrbe) { ariaOrbe.parar(); ariaOrbe = null; } clearInterval(ariaReloj); A.callar(); detener(); }
+
+// El texto de Aria aparece letra por letra, como en una consola
+function escribirAria(el, texto) {
+  if (!el || sinMovimiento) return;
+  const lleno = esc(texto).replace(/\n/g, '<br>');
+  el.textContent = ''; el.classList.add('tecleando');
+  let k = 0; const paso = Math.max(1, Math.round(texto.length / 90));
+  const t = setInterval(() => {
+    k += paso;
+    if (k >= texto.length || !el.isConnected) { clearInterval(t); el.innerHTML = lleno; el.classList.remove('tecleando'); ariaAbajo(); return; }
+    el.textContent = texto.slice(0, k);
+  }, 16);
+}
+// Datos del panel: hora, clima de Kennedy (se guarda 20 min), plata y lo que sigue
+async function hudClima() {
+  const el = $('#hud-clima');
+  if (!el) return;
+  try {
+    let c = JSON.parse(sessionStorage.getItem('aria.clima') || 'null');
+    if (!c || Date.now() - c.t > 20 * 60000) {
+      const w = await fetch('https://api.open-meteo.com/v1/forecast?latitude=4.63&longitude=-74.15&current=temperature_2m,precipitation_probability&hourly=precipitation_probability&timezone=America%2FBogota&forecast_days=1').then((r) => r.json());
+      const h = new Date().getHours();
+      const lluvia = Math.max(...(w.hourly?.precipitation_probability || []).slice(h, h + 6));
+      c = { t: Date.now(), temp: Math.round(w.current.temperature_2m), lluvia };
+      sessionStorage.setItem('aria.clima', JSON.stringify(c));
+    }
+    el.textContent = `${c.temp}° · lluvia ${c.lluvia} %`;
+  } catch { el.textContent = 'sin señal'; }
+}
+function hudHora() { const el = $('#hud-hora'); if (el) el.textContent = T.hora12(new Date().getHours() * 60 + new Date().getMinutes()); }
 
 // El orbe: una esfera de puntos que respira, gira y se deforma según lo que Aria esté haciendo
 function orbeAria(canvas) {
@@ -1873,13 +1929,39 @@ function orbeAria(canvas) {
     energia += ((ENE[st] || 0.05) + ariaPulso + habla * 0.15 - energia) * Math.min(1, dt * 5);
     ariaPulso *= 0.92;
     rot += (VEL[st] || 0.3) * dt;
-    const cx = w / 2, cy = h / 2, R = Math.min(w, h) * 0.3 * (1 + 0.04 * Math.sin(ahora / 900) + energia * 0.25);
+    const cx = w / 2, cy = h / 2, R = Math.min(w, h) * 0.22 * (1 + 0.04 * Math.sin(ahora / 900) + energia * 0.25);
     // halo
     const g = ctx.createRadialGradient(cx, cy, R * 0.2, cx, cy, R * 1.9);
     g.addColorStop(0, `rgba(255,255,255,${0.10 + energia * 0.35})`);
     g.addColorStop(0.5, `rgba(200,200,210,${0.04 + energia * 0.1})`);
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R * 1.9, 0, 7); ctx.fill();
+    // panel: marcas como de reloj, arcos segmentados y esquinas
+    const Rh = Math.min(w, h) * 0.46;
+    ctx.save(); ctx.translate(cx, cy);
+    ctx.rotate(-rot * 0.15);
+    for (let k = 0; k < 72; k++) {
+      const a = (k / 72) * Math.PI * 2, largo = k % 6 === 0 ? 8 : 3;
+      ctx.strokeStyle = `rgba(255,255,255,${(k % 6 === 0 ? 0.35 : 0.14) + energia * 0.3})`;
+      ctx.beginPath(); ctx.moveTo(Math.cos(a) * Rh, Math.sin(a) * Rh); ctx.lineTo(Math.cos(a) * (Rh - largo), Math.sin(a) * (Rh - largo)); ctx.stroke();
+    }
+    ctx.rotate(rot * 0.15 + rot * 0.5);
+    ctx.lineWidth = 2;
+    for (let k = 0; k < 3; k++) {
+      ctx.strokeStyle = `rgba(255,255,255,${0.18 + energia * 0.5})`;
+      ctx.beginPath(); ctx.arc(0, 0, Rh * 0.88, k * 2.094, k * 2.094 + 1.2 + energia * 0.8); ctx.stroke();
+    }
+    ctx.rotate(-rot * 1.2);
+    ctx.lineWidth = 1; ctx.setLineDash([2, 5]);
+    ctx.strokeStyle = `rgba(255,255,255,${0.16 + energia * 0.3})`;
+    ctx.beginPath(); ctx.arc(0, 0, Rh * 0.78, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+    if (st === 'pensando' || st === 'haciendo' || st === 'escuchando') { // barrido de radar
+      const ang = ahora / (st === 'escuchando' ? 600 : 300);
+      const gr = ctx.createConicGradient ? ctx.createConicGradient(ang - 0.9, 0, 0) : null;
+      if (gr) { gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.14, 'rgba(255,255,255,0.16)'); gr.addColorStop(0.15, 'rgba(255,255,255,0)'); ctx.rotate(rot * 0.65); ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, 0, Rh * 0.86, 0, Math.PI * 2); ctx.fill(); }
+    }
+    ctx.restore();
     // anillos
     ctx.lineWidth = 1;
     for (let k = 0; k < 2; k++) {
@@ -1916,6 +1998,7 @@ montar.aria = () => {
   ariaOrbe?.parar();
   ariaOrbe = orbeAria($('#orbe'));
   ariaPoner(ariaEstado);
+  clearInterval(ariaReloj); ariaReloj = setInterval(hudHora, 15000); hudClima();
   ariaAbajo();
   const txt = $('#aria-txt');
   $('#aria-form').onsubmit = (e) => { e.preventDefault(); const t = txt.value; txt.value = ''; ariaEnviar(t); };
@@ -1958,8 +2041,14 @@ function vAriaAjustes() {
   const u = A.uso();
   const cer = A.cerebro();
   return `<section class="card" id="aria-aj"><h3>${ic('chispa')} Aria</h3>
-    <div class="campo"><label>Cerebro</label><div class="seg">${[['basico', 'Básico (gratis)'], ['claude', 'Claude (con clave)']].map(([k, l]) => `<button type="button" data-cerebro="${k}" class="${cer === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-    <p class="muted chico">${cer === 'basico' ? 'Entiende órdenes cortas en el celular, sin costo: gastos, tu día, clima, recordatorios, WhatsApp y plata.' : 'Conversa de todo y entiende frases enredadas. Necesita la clave de la API de Claude en Supabase (se paga aparte).'}</p></div>
+    <div class="campo"><label>Cerebro</label><div class="seg">${[['basico', 'Básico'], ['gemini', 'Gemini'], ['claude', 'Claude']].map(([k, l]) => `<button type="button" data-cerebro="${k}" class="${cer === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <p class="muted chico">${({
+      basico: 'Gratis y en el celular: entiende órdenes cortas (gastos, tu día, clima, recordatorios, WhatsApp y plata).',
+      gemini: 'Conversa de todo, gratis con un límite diario de Google. Necesita la clave gratis de Gemini en Supabase. Ojo: en el plan gratis Google usa lo que le mandas para mejorar sus productos.',
+      claude: 'Conversa de todo y es la más lista. Necesita la clave de la API de Claude en Supabase (se paga aparte, por uso). Tus datos no se usan para entrenar.',
+    })[cer]}</p></div>
+    <div class="campo"><label>Voz</label><div class="fila-voz"><select id="aria-voz-sel"><option value="">Automática (la más natural)</option></select><button type="button" class="btn chico" id="aria-voz-probar">${ic('volumen')} Probar</button></div>
+    <p class="muted chico">Las que dicen "Natural", "Online" o "Google" suenan menos robóticas. En el PC, Edge trae las mejores.</p></div>
     <form class="form" id="aria-pers">
       <div class="campo"><label>Cómo quieres que sea (personalidad)</label><textarea name="personalidad" rows="3" placeholder="Ej.: más seria, que me hable de usted, que me eche más chistes, que me regañe si no duermo…">${esc(D.ajustes.aria?.personalidad || '')}</textarea></div>
       <button class="btn">Guardar personalidad</button>
