@@ -5,8 +5,13 @@
 import webpush from 'npm:web-push@3.6.7';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
-webpush.setVapidDetails('https://montealegrejj.github.io/nexo/', Deno.env.get('VAPID_PUBLIC')!, Deno.env.get('VAPID_PRIVATE')!);
+// la llave de servicio: la clásica, o la primera de las nuevas llaves secretas
+function llaveServicio() {
+  const clasica = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  if (clasica) return clasica;
+  try { const j = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') || '{}'); return Object.values(j)[0] as string; } catch { return ''; }
+}
+const sb = createClient(Deno.env.get('SUPABASE_URL')!, llaveServicio());
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -17,6 +22,7 @@ const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { sta
 type Aviso = { id?: string; fecha?: string; turno?: string; titulo: string; texto: string; url?: string };
 
 async function enviar(userId: string, lista: Aviso[]) {
+  webpush.setVapidDetails('https://montealegrejj.github.io/nexo/', Deno.env.get('VAPID_PUBLIC')!, Deno.env.get('VAPID_PRIVATE')!);
   const { data: subs } = await sb.from('nexo_push').select('endpoint, sub').eq('user_id', userId);
   // varios avisos en el mismo turno: uno solo con todo, para no llenar la pantalla
   const mensajes = lista.length > 2
