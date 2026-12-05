@@ -1,0 +1,361 @@
+// Fase 2: semana y tiempo. Reparte la semana alrededor de los turnos de trabajo.
+// Todo se calcula en minutos contados desde el lunes 00:00 de la semana (así lo que pasa de medianoche no estorba).
+import { aFecha, hoy, sumarDias, diasEntre, fechaBonita } from './util.js';
+import { avisosProximos } from './finanzas.js';
+
+const DIA = 1440;
+const dos = (n) => String(n).padStart(2, '0');
+
+export const TIPOS = {
+  sueno: { nombre: 'Dormir' },
+  turno: { nombre: "Domino's" },
+  traslado: { nombre: 'Ir y volver' },
+  evento: { nombre: 'Evento' },
+  comida: { nombre: 'Comer' },
+  tarea: { nombre: 'Tarea' },
+  picap: { nombre: 'Picap' },
+  ejercicio: { nombre: 'Ejercicio' },
+  estudio: { nombre: 'Estudio' },
+  proyecto: { nombre: 'Proyecto' },
+  juego: { nombre: 'Juego y descanso' },
+  libre: { nombre: 'Libre' },
+};
+// Lo que se reparte solo en los huecos (y se puede marcar como hecho)
+export const FLEXIBLES = ['tarea', 'picap', 'ejercicio', 'estudio', 'proyecto', 'juego'];
+export const METAS = [
+  { k: 'picap', nombre: 'Picap', unidad: 'h' },
+  { k: 'ejercicio', nombre: 'Ejercicio', unidad: 'veces' },
+  { k: 'estudio', nombre: 'Estudio', unidad: 'h' },
+  { k: 'proyecto', nombre: 'Proyecto', unidad: 'h' },
+  { k: 'juego', nombre: 'Juego y descanso', unidad: 'h' },
+];
+export const HORAS_DIFICULTAD = { 1: 2, 2: 5, 3: 10 };
+
+export const AJUSTES_TIEMPO = {
+  modo: 'vacaciones',
+  sueno: 7.5,            // horas por noche
+  dormir: '23:00',       // a qué hora dormir si no hay turno que lo impida
+  relajar: 20,           // minutos entre llegar a la casa y dormir
+  preparar: 30,          // levantarse y arrancar
+  traslado: 30,          // ir o volver del trabajo
+  picapVentana: '06:00-10:00',
+  ejercicioHora: 'manana', // 'manana' (después de Picap) o 'tarde'
+  ejercicioMin: 60,
+  metas: { picap: 10, ejercicio: 4, estudio: 6, proyecto: 3, juego: 8 },
+};
+export function ajustesTiempo(D) {
+  const a = D.ajustes?.tiempo || {};
+  return { ...AJUSTES_TIEMPO, ...a, metas: { ...AJUSTES_TIEMPO.metas, ...(a.metas || {}) } };
+}
+
+// ---- horas ----
+export const hm = (s) => { if (s == null || s === '') return null; const [h, m] = String(s).split(':').map(Number); return h * 60 + (m || 0); };
+export const aHM = (min) => { const x = ((Math.round(min) % DIA) + DIA) % DIA; return `${dos(Math.floor(x / 60))}:${dos(x % 60)}`; };
+export function hora12(min, sufijo = true) {
+  const x = ((Math.round(min) % DIA) + DIA) % DIA, h = Math.floor(x / 60), m = x % 60;
+  const t = m ? `${h % 12 || 12}:${dos(m)}` : `${h % 12 || 12}`;
+  return sufijo ? `${t} ${h < 12 ? 'a. m.' : 'p. m.'}` : t;
+}
+// "7–10:30 p. m." o "11 a. m.–4 p. m."
+export function rango(a, b) {
+  const am = (v) => ((Math.round(v) % DIA) + DIA) % DIA < 720;
+  return am(a) === am(b) ? `${hora12(a, false)}–${hora12(b)}` : `${hora12(a)}–${hora12(b)}`;
+}
+export function duracion(min) {
+  const h = Math.floor(min / 60), m = Math.round(min % 60);
+  return h && m ? `${h} h ${m}` : h ? `${h} h` : `${m} min`;
+}
+export const horas = (min) => Math.round((min / 60) * 10) / 10;
+export function lunesDe(f) { const d = aFecha(f); return sumarDias(f, -((d.getDay() + 6) % 7)); }
+function ventanas(txt) {
+  return String(txt || '').split(/[,;y]+/).map((p) => p.trim().split(/\s*[-–a]\s*/)).filter((p) => p.length === 2)
+    .map(([a, b]) => [hm(a), hm(b)]).filter(([a, b]) => a != null && b != null && b > a);
+}
+
+// ---- el planeador ----
+// desde: primer día en el que se reparte (antes solo se muestra lo fijo y lo que hiciste)
+export function planear(D, lunes, { desde = hoy() } = {}) {
+  const A = ajustesTiempo(D);
+  const fechas = [...Array(7)].map((_, i) => sumarDias(lunes, i));
+  const idx = (f) => diasEntre(lunes, f);
+  const iDesde = Math.max(0, idx(desde));
+  const bloques = [];
+  const poner = (x) => { bloques.push(x); return x; };
+  const choca = (a, b, tipos) => bloques.some((x) => x.a < b && a < x.b && (!tipos || tipos.includes(x.tipo)));
+  const diaDe = (x) => Math.floor(x.a / DIA);
+
+  // 1. turnos (también el domingo anterior y el lunes siguiente, por el sueño)
+  for (const t of D.turnos || []) {
+    const i = idx(t.fecha);
+    if (i < -1 || i > 7 || hm(t.ini) == null || hm(t.fin) == null) continue;
+    const a = i * DIA + hm(t.ini);
+    let b = i * DIA + hm(t.finReal || t.fin);
+    if (b <= a) b += DIA;
+    poner({ tipo: 'turno', a, b, titulo: t.tipo && t.tipo !== 'dominos' ? t.tipo : "Domino's", ref: t.id, fijo: true, extra: !!(t.finReal && t.finReal !== t.fin), finPlan: t.fin });
+  }
+  for (const x of bloques.filter((y) => y.tipo === 'turno')) {
+    const tr = Number(A.traslado) || 0;
+    if (!tr) continue;
+    if (!choca(x.a - tr, x.a, ['turno'])) poner({ tipo: 'traslado', a: x.a - tr, b: x.a, titulo: 'Ir al trabajo', fijo: true });
+    if (!choca(x.b, x.b + tr, ['turno'])) poner({ tipo: 'traslado', a: x.b, b: x.b + tr, titulo: 'Volver a la casa', fijo: true });
+  }
+  // 2. citas y clases
+  for (const e of D.eventos || []) {
+    if (hm(e.ini) == null || hm(e.fin) == null) continue;
+    for (let i = -1; i <= 7; i++) {
+      const f = sumarDias(lunes, i);
+      const toca = e.semanal ? f >= e.fecha && (!e.hasta || f <= e.hasta) && aFecha(f).getDay() === aFecha(e.fecha).getDay() : f === e.fecha;
+      if (!toca) continue;
+      const a = i * DIA + hm(e.ini);
+      let b = i * DIA + hm(e.fin);
+      if (b <= a) b += DIA;
+      poner({ tipo: 'evento', a, b, titulo: e.titulo || 'Evento', ref: e.id, fijo: true });
+    }
+  }
+  // 3. lo que ya hiciste (y lo que te saltaste ese día)
+  const saltos = new Set();
+  for (const h of D.hechos || []) {
+    const i = idx(h.fecha);
+    if (i < -1 || i > 7) continue;
+    if (h.salto) { saltos.add(`${i}|${h.tipo}|${h.tareaId || ''}`); continue; }
+    poner({ tipo: h.tipo, a: i * DIA + h.a, b: i * DIA + h.b, titulo: h.titulo || TIPOS[h.tipo]?.nombre || h.tipo, tareaId: h.tareaId, hecho: h.id, fijo: true });
+  }
+  const saltado = (i, tipo, tareaId = '') => saltos.has(`${i}|${tipo}|${tareaId}`);
+
+  // 4. sueño: depende de a qué hora sales y de a qué hora tienes que estar en pie
+  const dur = A.sueno * 60;
+  let ideal = hm(A.dormir) ?? 23 * 60;
+  if (ideal < 12 * 60) ideal += DIA;
+  const noches = {};
+  for (let n = -1; n <= 6; n++) {
+    const base = n * DIA;
+    const otros = bloques.filter((x) => x.tipo !== 'sueno');
+    const tarde = otros.filter((x) => x.b > base + 12 * 60 && x.a < base + DIA + 5 * 60);
+    const ultimo = Math.max(base + 12 * 60, ...tarde.map((x) => x.b));
+    let ini = Math.max(base + ideal, ultimo + A.relajar);
+    const primero = Math.min(base + 2 * DIA, ...otros.filter((x) => x.a >= ini).map((x) => x.a));
+    let fin = ini + dur;
+    if (fin + A.preparar > primero) { fin = primero - A.preparar; ini = Math.max(ultimo + A.relajar, fin - dur); }
+    if (fin - ini < 120) { fin = ini + 120; }
+    const s = poner({ tipo: 'sueno', a: ini, b: fin, titulo: 'Dormir', fijo: true, corto: fin - ini < dur - 15 });
+    noches[n] = s;
+    if (A.preparar && !choca(fin, fin + A.preparar)) poner({ tipo: 'comida', a: fin, b: fin + A.preparar, titulo: 'Levantarte y arrancar', fijo: true });
+  }
+  // 5. comidas: almuerzo y algo antes del turno (donde quepan)
+  const comida = (i, objetivo, d, titulo) => {
+    for (const delta of [0, 30, -30, 60, -60, 90, -90, 120, -120]) {
+      const a = i * DIA + objetivo + delta;
+      if (!choca(a, a + d)) { poner({ tipo: 'comida', a, b: a + d, titulo, fijo: true }); return; }
+    }
+  };
+  for (let i = 0; i < 7; i++) { comida(i, 12 * 60 + 30, 45, 'Almorzar'); comida(i, 18 * 60, 30, 'Comer algo'); }
+
+  // ---- huecos y cómo se llenan ----
+  const PEGADO = new Set(['sueno', 'comida', 'traslado']); // después de estos se puede seguir sin pausa
+  const huecos = (i, desdeMin = 0, hastaMin = DIA) => {
+    const lo = i * DIA + desdeMin, hi = i * DIA + hastaMin;
+    const occ = bloques.filter((x) => x.b > lo - 10 && x.a < hi).sort((p, q) => p.a - q.a);
+    const out = [];
+    let t = lo;
+    for (const x of occ) {
+      if (x.a > t) out.push([t, x.a]);
+      t = Math.max(t, x.b + (PEGADO.has(x.tipo) ? 0 : 10));
+    }
+    if (hi > t) out.push([t, hi]);
+    return out;
+  };
+  const colocar = (i, d, vents, minimo, tipo, extra = {}) => {
+    for (const [wa, wb] of vents) {
+      for (const [ga, gb] of huecos(i, wa, wb)) {
+        const a = Math.ceil(ga / 5) * 5;
+        if (gb - a >= minimo) return poner({ tipo, a, b: Math.min(gb, a + d), titulo: TIPOS[tipo].nombre, ...extra });
+      }
+    }
+    return null;
+  };
+  const libreEn = (i, vents) => vents.reduce((s, [wa, wb]) => s + huecos(i, wa, wb).reduce((t, [a, b]) => t + Math.max(0, b - a), 0), 0);
+  const dias = [];
+  for (let i = iDesde; i < 7; i++) dias.push(i);
+  const enSemana = (x) => x.a >= 0 && x.a < 7 * DIA;
+  const minHechos = (tipo) => bloques.filter((x) => x.tipo === tipo && x.hecho && enSemana(x)).reduce((s, x) => s + x.b - x.a, 0);
+  const vecesHechas = (tipo) => bloques.filter((x) => x.tipo === tipo && x.hecho && enSemana(x)).length;
+
+  // 6. tareas: primero la que se entrega antes; se terminan el día anterior a la entrega
+  const tareas = [];
+  const pendientes = (D.tareas || []).filter((t) => !t.hecha && t.entrega).sort((a, b) => a.entrega.localeCompare(b.entrega));
+  const VT = [[10 * 60, 12 * 60 + 30], [13 * 60 + 30, 18 * 60], [8 * 60, 10 * 60], [19 * 60, 22 * 60 + 30]];
+  for (const t of pendientes) {
+    const total = Math.round((Number(t.horas) || HORAS_DIFICULTAD[t.dificultad || 2]) * 60);
+    const hecho = (D.hechos || []).filter((h) => h.tareaId === t.id && !h.salto).reduce((s, h) => s + h.b - h.a, 0);
+    const resta = Math.max(0, total - hecho);
+    const iEnt = idx(t.entrega);
+    const urgente = t.entrega <= desde;
+    const ultimoDia = urgente ? Math.min(6, iDesde) : Math.min(6, iEnt - 1);
+    let cuota = resta;
+    const iEmpieza = Math.max(iDesde, t.desde && !urgente ? idx(t.desde) : 0);
+    if (iEmpieza > ultimoDia) cuota = 0;
+    else if (iEnt > 7 && !urgente) {
+      const diasTot = Math.max(1, diasEntre(fechas[iEmpieza], t.entrega));
+      cuota = Math.min(resta, Math.ceil((resta * Math.min(1, (7 - iEmpieza) / diasTot)) / 30) * 30);
+    }
+    let puesto = 0;
+    for (let pasada = 0; pasada < 3 && puesto < cuota; pasada++) {
+      for (let i = iDesde; i <= ultimoDia && puesto < cuota; i++) {
+        if (saltado(i, 'tarea', t.id) || (t.desde && fechas[i] < t.desde)) continue;
+        if (pasada === 0 && bloques.some((x) => x.tareaId === t.id && diaDe(x) === i)) continue;
+        const falta = cuota - puesto;
+        const x = colocar(i, Math.min(120, falta), VT, Math.min(45, falta), 'tarea', { titulo: t.titulo, tareaId: t.id });
+        if (x) puesto += x.b - x.a;
+      }
+    }
+    tareas.push({ tarea: t, total, hecho, resta, cuota, puesto, falta: Math.max(0, cuota - puesto), urgente, semanas: iEnt > 7 });
+  }
+
+  // 7. metas de la semana
+  const resumen = {};
+  // si la semana ya empezó, solo cuenta la parte de los días que quedan (lo de días pasados no se amontona)
+  const quedan = Math.max(0, 7 - iDesde) / 7;
+  const meta = (k) => {
+    const m = Math.max(0, Number(A.metas[k]) || 0);
+    if (quedan >= 1) return m;
+    const hecho = k === 'ejercicio' ? vecesHechas(k) : minHechos(k) / 60;
+    return Math.min(m, hecho + (k === 'ejercicio' ? Math.ceil(m * quedan) : Math.ceil(m * quedan * 2) / 2));
+  };
+  const EJ = A.ejercicioHora === 'tarde' ? [[15 * 60, 18 * 60], [9 * 60, 12 * 60 + 30]] : [[9 * 60 + 30, 12 * 60 + 30], [15 * 60, 18 * 60]];
+  const ventPicap = ventanas(A.picapVentana);
+  const VE = [[13 * 60 + 30, 18 * 60], [8 * 60, 12 * 60 + 30], [19 * 60, 22 * 60 + 30]];
+  const VP = [[14 * 60 + 30, 18 * 60], [19 * 60, 22 * 60 + 30], [9 * 60, 12 * 60 + 30]];
+  const VJ = [[19 * 60, 23 * 60 + 30], [13 * 60 + 30, 18 * 60], [9 * 60, 12 * 60 + 30]];
+
+  // ejercicio: sesiones en días distintos, mejor sin días seguidos
+  {
+    const k = 'ejercicio', durE = Number(A.ejercicioMin) || 60;
+    let falta = meta(k) - vecesHechas(k);
+    const tiene = (i) => bloques.some((x) => x.tipo === k && diaDe(x) === i);
+    for (let pasada = 0; pasada < 2 && falta > 0; pasada++) {
+      for (const i of dias) {
+        if (falta <= 0) break;
+        if (tiene(i) || saltado(i, k)) continue;
+        if (pasada === 0 && (tiene(i - 1) || tiene(i + 1))) continue;
+        if (colocar(i, durE, EJ, durE, k)) falta--;
+      }
+    }
+    resumen[k] = { meta: meta(k), hecho: vecesHechas(k), plan: bloques.filter((x) => x.tipo === k && !x.hecho && enSemana(x)).length };
+  }
+  // Picap: en la ventana buena, primero los días en que cabe más
+  {
+    const k = 'picap';
+    let falta = meta(k) * 60 - minHechos(k);
+    const orden = [...dias].sort((p, q) => libreEn(q, ventPicap) - libreEn(p, ventPicap) || p - q);
+    for (const i of orden) {
+      if (falta <= 0) break;
+      if (saltado(i, k) || bloques.some((x) => x.tipo === k && diaDe(x) === i)) continue;
+      const x = colocar(i, falta, ventPicap, 60, k);
+      if (x) falta -= x.b - x.a;
+    }
+  }
+  // estudio, proyecto y juego: sesiones repartidas en los días
+  const repartir = (k, sesion, vents, minimo) => {
+    let falta = meta(k) * 60 - minHechos(k);
+    for (let pasada = 0; pasada < 3 && falta > 0; pasada++) {
+      for (const i of dias) {
+        if (falta <= 0) break;
+        if (saltado(i, k)) continue;
+        if (pasada === 0 && bloques.some((x) => x.tipo === k && diaDe(x) === i)) continue;
+        const x = colocar(i, Math.min(sesion, falta), vents, Math.min(minimo, falta), k);
+        if (x) falta -= x.b - x.a;
+      }
+    }
+  };
+  repartir('estudio', 90, VE, 45);
+  repartir('proyecto', 90, VP, 45);
+  repartir('juego', 120, VJ, 60);
+  for (const k of ['picap', 'estudio', 'proyecto', 'juego']) {
+    const hecho = minHechos(k);
+    const plan = bloques.filter((x) => x.tipo === k && !x.hecho && enSemana(x)).reduce((s, x) => s + x.b - x.a, 0);
+    resumen[k] = { meta: meta(k) * 60, hecho, plan };
+  }
+  for (const m of METAS) { const r = resumen[m.k]; r.falta = Math.max(0, r.meta - r.hecho - r.plan); }
+
+  // ---- salida por día ----
+  const salida = fechas.map((fecha, i) => {
+    const lo = i * DIA, hi = lo + DIA;
+    const libres = i >= iDesde ? huecos(i, 0, DIA).filter(([a, b]) => b - a >= 30).map(([a, b]) => ({ tipo: 'libre', a, b, titulo: 'Libre' })) : [];
+    const lista = [...bloques, ...libres].filter((x) => x.b > lo && x.a < hi)
+      .map((x) => ({ ...x, fecha, ia: Math.max(x.a, lo) - lo, ib: Math.min(x.b, hi) - lo, ra: x.a - lo, rb: x.b - lo, antes: x.a < lo, despues: x.b > hi }))
+      .sort((p, q) => p.ia - q.ia || p.ib - q.ib);
+    const noche = noches[i];
+    return { fecha, i, bloques: lista, noche: noche ? { a: noche.a - lo, b: noche.b - lo, min: noche.b - noche.a, corto: noche.corto } : null, pasado: i < iDesde };
+  });
+  const cortas = salida.filter((d) => d.i >= iDesde - 1 && d.noche?.corto);
+  const tareasFaltan = tareas.filter((t) => t.falta > 0);
+  const metasFaltan = METAS.filter((m) => resumen[m.k].meta > 0 && resumen[m.k].falta > 0 && iDesde < 7);
+  const libreMin = salida.filter((d) => !d.pasado).reduce((s, d) => s + d.bloques.filter((x) => x.tipo === 'libre').reduce((t, x) => t + x.ib - x.ia, 0), 0);
+  const trabajo = bloques.filter((x) => x.tipo === 'turno' && enSemana(x)).reduce((s, x) => s + x.b - x.a, 0);
+  return {
+    lunes, fechas, dias: salida, resumen, tareas, A, iDesde,
+    abasto: { ok: !cortas.length && !tareasFaltan.length && !metasFaltan.length, cortas, tareasFaltan, metasFaltan, libreMin, trabajo },
+  };
+}
+
+// Lo que pasa ahora y lo que sigue hoy (para Inicio)
+export function ahora(D) {
+  const h = hoy();
+  const P = planear(D, lunesDe(h));
+  const d = P.dias.find((x) => x.fecha === h);
+  const t = new Date().getHours() * 60 + new Date().getMinutes();
+  const utiles = (d?.bloques || []).filter((x) => !['libre', 'comida', 'traslado'].includes(x.tipo) && !(x.tipo === 'sueno' && x.antes));
+  const actual = utiles.find((x) => x.ia <= t && t < x.ib) || null;
+  const todos = utiles.filter((x) => x.ia > t);
+  const turno = todos.find((x) => x.tipo === 'turno');
+  let siguientes = todos.slice(0, 3);
+  if (turno && !siguientes.includes(turno)) siguientes = [...siguientes.slice(0, 2), turno];
+  return { actual, siguientes, P, dia: d };
+}
+
+// ---- avisos: la noche antes, el plan de mañana; y las entregas ----
+export function avisosTiempo(D, dias = 10) {
+  const h = hoy(), out = [];
+  const porFecha = {}, planes = new Map();
+  for (let k = 0; k <= dias; k++) {
+    const l = lunesDe(sumarDias(h, k));
+    if (!planes.has(l)) { const P = planear(D, l, { desde: h }); planes.set(l, P); for (const d of P.dias) porFecha[d.fecha] = d; }
+  }
+  const add = (fecha, turno, id, titulo, texto, url = '#semana') => { if (fecha >= h) out.push({ id, fecha, turno, titulo, texto, url }); };
+  const tieneAlgo = (D.turnos || []).length || (D.tareas || []).length || (D.eventos || []).length;
+  if (!tieneAlgo) return out;
+  for (let k = 1; k <= dias; k++) {
+    const f = sumarDias(h, k), d = porFecha[f], ant = porFecha[sumarDias(f, -1)];
+    if (!d) continue;
+    const de = (x) => !x.antes;
+    const turnos = d.bloques.filter((x) => x.tipo === 'turno' && de(x));
+    const cosas = d.bloques.filter((x) => de(x) && (FLEXIBLES.includes(x.tipo) || x.tipo === 'evento') && !x.hecho)
+      .map((x) => `${x.tipo === 'tarea' || x.tipo === 'evento' ? x.titulo : TIPOS[x.tipo].nombre} ${rango(x.ia, x.ib)}`);
+    const noche = ant?.noche;
+    const dormir = noche ? ` Para dormir ${duracion(noche.min)}, acuéstate a las ${hora12(noche.a)}` : '';
+    const conHorario = (D.turnos || []).some((t) => lunesDe(t.fecha) === lunesDe(f));
+    const titulo = turnos.length ? `Mañana: Domino's ${turnos.map((x) => rango(x.ia, x.ib)).join(' y ')}` : conHorario ? 'Mañana no trabajas' : 'Mañana';
+    const punto = (t) => (/\.$/.test(t) ? t : t + '.');
+    const texto = (conHorario ? '' : "Aún no pones el horario de Domino's de esa semana. ") + (cosas.length ? punto(cosas.join(' · ')) : 'Nada más planeado.') + dormir;
+    if (turnos.length || cosas.length) add(sumarDias(f, -1), 'noche', `dia-${f}`, titulo, texto);
+  }
+  // la mañana del día: citas y clases que no son de todas las semanas
+  for (let k = 0; k <= dias; k++) {
+    const f = sumarDias(h, k), d = porFecha[f];
+    for (const x of d?.bloques || []) {
+      if (x.tipo !== 'evento' || x.antes) continue;
+      const e = (D.eventos || []).find((y) => y.id === x.ref);
+      if (e?.semanal) continue;
+      add(f, 'manana', `evento-${x.ref}-${f}`, `Hoy: ${x.titulo}`, `A las ${hora12(x.ra)}${e?.nota ? '. ' + e.nota : ''}`);
+    }
+  }
+  for (const t of D.tareas || []) {
+    if (t.hecha || !t.entrega) continue;
+    add(sumarDias(t.entrega, -3), 'manana', `tarea-${t.id}-3`, `Entregas ${t.titulo} el ${fechaBonita(t.entrega, { dia: true })}`, 'Abre la semana para ver cuándo te toca trabajarle.');
+    add(sumarDias(t.entrega, -1), 'manana', `tarea-${t.id}-1`, `Mañana entregas ${t.titulo}`, 'Si ya la terminaste, márcala como entregada en Nexo.');
+  }
+  return out;
+}
+export function avisosTodos(D) {
+  return [...avisosProximos(D), ...avisosTiempo(D)].sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.turno === b.turno ? 0 : a.turno === 'manana' ? -1 : 1));
+}

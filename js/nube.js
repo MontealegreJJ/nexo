@@ -1,7 +1,7 @@
 // Fase 3: tus datos en la nube (Supabase) para tenerlos iguales en el celular y el PC.
 // La dirección y la clave pública van aquí; la seguridad la pone la base (cada quien solo ve su fila).
 import * as S from './store.js';
-import { avisosProximos } from './finanzas.js';
+import { avisosTodos } from './tiempo.js';
 
 const URL_NUBE = 'https://dbrdygqbuwprosvalicd.supabase.co';
 const CLAVE_PUBLICA = 'sb_publishable_FycK_IPVktfaFldD2Ru6kg_wYQwmX6m';
@@ -173,7 +173,7 @@ export async function probarAviso() {
 // Sube la lista de próximos avisos (solo si cambió); el servidor los manda a su hora
 async function subirAvisos(forzar = false) {
   if (!estado.usuario) return;
-  const lista = avisosProximos(S.get());
+  const lista = avisosTodos(S.get());
   const huella = S.canon(lista) + new Date().toISOString().slice(0, 10);
   if (!forzar && localStorage.getItem('nexo.avisos.h') === huella) return;
   const c = await sb();

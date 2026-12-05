@@ -1,10 +1,11 @@
 import * as S from './store.js';
 import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO, COLORES_TARJETA, categoria } from './store.js';
-import { plata, plataCorta, hoy, nombreMes, fechaBonita, fechaRelativa, moverPeriodo, diasEntre, diasMes, esc, sum, periodoDe, sinTildes, mesCorto, uid } from './util.js';
+import { plata, plataCorta, hoy, nombreMes, fechaBonita, fechaRelativa, moverPeriodo, diasEntre, diasMes, esc, sum, periodoDe, sinTildes, mesCorto, uid, sumarDias } from './util.js';
 import * as N from './nomina.js';
 import { guardarArchivo, borrarArchivo, borrarArchivos, abrirArchivo } from './archivos.js';
 import * as F from './finanzas.js';
 import * as Nube from './nube.js';
+import * as T from './tiempo.js';
 import { interpretar, leerMonto } from './parser.js';
 import { ic } from './icons.js';
 import { vozDisponible, escuchar, detener, mensajeError } from './voz.js';
@@ -32,7 +33,7 @@ function ruta() {
 function render() {
   const { r, id, q } = ruta();
   if (r === 'nuevo' || r === 'voz') { history.replaceState(null, '', '#inicio'); render(); hojaMovimiento({ linea: q.get('t') || '', voz: r === 'voz' }); return; }
-  const vistas = { inicio: vInicio, movimientos: vMovimientos, tarjetas: vTarjetas, tarjeta: vTarjeta, deudas: vDeudas, deuda: vDeuda, plan: vPlan, ajustes: vAjustes, nomina: vNomina };
+  const vistas = { inicio: vInicio, movimientos: vMovimientos, tarjetas: vTarjetas, tarjeta: vTarjeta, deudas: vDeudas, deuda: vDeuda, plan: vPlan, ajustes: vAjustes, nomina: vNomina, semana: vSemana };
   const f = vistas[r] || vInicio;
   const nueva = r !== render.ultima || id !== render.ultimoId;
   const y = nueva ? 0 : window.scrollY;
@@ -151,6 +152,7 @@ function formulario({ titulo, campos, valores = {}, guardar, borrar, textoGuarda
       case 'plata': input = `<input id="${id}" name="${c.k}" inputmode="decimal" autocomplete="off" placeholder="${c.ph || '$0'}" value="${val ? plata(val) : ''}">`; break;
       case 'numero': input = `<input id="${id}" name="${c.k}" type="number" inputmode="decimal" step="${c.step || 'any'}" ${c.min !== undefined ? `min="${c.min}"` : ''} ${c.max !== undefined ? `max="${c.max}"` : ''} placeholder="${c.ph || ''}" value="${esc(val)}">`; break;
       case 'fecha': input = `<input id="${id}" name="${c.k}" type="date" value="${esc(val || hoy())}">`; break;
+      case 'hora': input = `<input id="${id}" name="${c.k}" type="time" step="300" value="${esc(val)}">`; break;
       case 'check': return `<label class="check"><input type="checkbox" name="${c.k}" ${val ? 'checked' : ''}> <span>${c.label}</span></label>${ayuda}`;
       case 'color': return `<div class="campo"><label>${c.label}</label><div class="chips colores">${COLORES_TARJETA.map((col) => `<button type="button" class="chip color ${col === val ? 'on' : ''}" data-color="${col}" style="--c:${col}"></button>`).join('')}<input type="hidden" name="${c.k}" value="${esc(val || COLORES_TARJETA[0])}"></div></div>`;
       case 'multicat': return `<div class="campo"><label>${c.label}</label><div class="chips mini multicat" data-k="${c.k}">${CATEGORIAS_GASTO.map((cat) => `<button type="button" class="chip ${(val || []).includes(cat.id) ? 'on' : ''}" data-mc="${cat.id}" style="--c:${cat.color}">${cat.nombre}</button>`).join('')}</div>${ayuda}</div>`;
@@ -464,6 +466,8 @@ function vInicio() {
   proximos.sort((a, b) => a.fecha.localeCompare(b.fecha));
 
   const pic = F.picapMes(D, per);
+  const ya = (D.turnos || []).length || (D.tareas || []).length ? T.ahora(D) : null;
+  const nomB = (x) => (['tarea', 'evento', 'turno', 'comida', 'traslado'].includes(x.tipo) ? x.titulo : T.TIPOS[x.tipo]?.nombre || x.titulo);
   const meDeben = sum(D.deudas.filter((d) => d.tipo === 'meDeben'), F.saldoDeuda);
   const debo = sum(D.deudas.filter((d) => d.tipo === 'yoDebo'), F.saldoDeuda);
   const ultimos = [...D.movimientos].filter((m) => !m.previa).sort((a, b) => b.fecha.localeCompare(a.fecha) || b.creado - a.creado).slice(0, 5);
@@ -496,6 +500,11 @@ function vInicio() {
     </div>
     ${R.siguiente > 0 ? `<p class="nota-tc">${ic('tarjeta')}<span>El próximo mes ya debes <b>${plata(R.siguiente)}</b> en tarjetas${R.conTarjeta ? ` (este mes llevas ${plata(R.conTarjeta)} con tarjeta)` : ''}.</span></p>` : ''}
   </section>
+
+  ${ya ? `<a class="card enlace hoy-card" href="#semana"><div class="fila"><h3>${ic('reloj')} Tu día</h3><span class="chico muted">Semana ›</span></div>
+    ${ya.actual ? `<p class="ahora t-${ya.actual.tipo}"><i class="sw"></i><span>Ahora: <b>${esc(nomB(ya.actual))}</b> hasta ${T.hora12(ya.actual.rb)}</span></p>` : ''}
+    ${ya.siguientes.length ? ya.siguientes.map((x) => `<p class="luego t-${x.tipo}"><i class="sw"></i><span>${T.hora12(x.ra)} · ${esc(nomB(x))}</span></p>`).join('') : '<p class="muted chico">Nada más planeado hoy.</p>'}
+  </a>` : ''}
 
   ${R.sueldo ? `<a class="card enlace" href="#nomina"><div class="fila"><h3>${ic('billetera')} Sueldo de ${nombreMes(per).split(' ')[0]}</h3><span class="chico muted">Nómina ›</span></div>
     <div class="fila"><div><small class="muted">Recibido</small><div class="grande">${plata(R.sueldo.recibido)}</div></div><div class="der"><small class="muted">Esperado</small><div class="grande">≈ ${plataCorta(R.sueldo.esperado)}</div></div></div>
@@ -1210,6 +1219,327 @@ function hojaDesprendible({ datos, file = null, existente = null, cuenta = '', a
 }
 
 // ---------- AJUSTES ----------
+// ---------- semana y tiempo ----------
+let semanaVista = null, diaVista = null, bloquesDia = [];
+const NOMBRE_DIA = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+const META_TXT = (m, r) => m.unidad === 'veces' ? `${r.hecho + r.plan} de ${r.meta}` : `${String(T.horas(r.hecho + r.plan)).replace('.', ',')} de ${String(T.horas(r.meta)).replace('.', ',')} h`;
+
+function vSemana() {
+  const D = S.get();
+  const h = hoy();
+  if (!semanaVista) semanaVista = T.lunesDe(h);
+  const P = T.planear(D, semanaVista);
+  if (!diaVista || !P.fechas.includes(diaVista)) diaVista = P.fechas.includes(h) ? h : P.fechas[0];
+  const pasada = P.iDesde >= 7;
+  const conTurnos = P.dias.some((d) => d.bloques.some((x) => x.tipo === 'turno' && !x.antes));
+  const ab = P.abasto;
+  const NOMBRES = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+  const nomDia = (f) => NOMBRES[new Date(f + 'T12:00').getDay()];
+
+  // barras de la semana: un vistazo de cada día (de 12 a. m. a 12 a. m.)
+  const barras = P.dias.map((d, i) => {
+    const segs = d.bloques.filter((x) => x.tipo !== 'libre').map((x) => `<i class="t-${x.tipo}${x.hecho ? ' hecho' : ''}" style="top:${(x.ia / 14.4).toFixed(2)}%;height:${(((x.ib - x.ia) / 14.4)).toFixed(2)}%"></i>`).join('');
+    const ahoraPct = d.fecha === h ? ((new Date().getHours() * 60 + new Date().getMinutes()) / 14.4).toFixed(2) : null;
+    return `<button class="sv-dia ${d.fecha === diaVista ? 'on' : ''} ${d.fecha === h ? 'hoy' : ''} ${d.pasado ? 'pasado' : ''}" data-dia="${d.fecha}"><span class="sv-l">${NOMBRE_DIA[i]}</span><span class="sv-n">${Number(d.fecha.slice(8))}</span><span class="sv-barra">${segs}${ahoraPct ? `<b style="top:${ahoraPct}%"></b>` : ''}</span></button>`;
+  }).join('');
+
+  // el día elegido
+  const dia = P.dias.find((d) => d.fecha === diaVista);
+  bloquesDia = dia.bloques;
+  const ahoraMin = new Date().getHours() * 60 + new Date().getMinutes();
+  const filas = dia.bloques.map((x, k) => {
+    if (x.tipo === 'sueno' && x.antes) return `<button class="item bloque t-sueno chico-b" data-b="${k}"><span class="hora"></span><i class="sw"></i><span class="txt"><b>Te levantas</b><small>${T.hora12(x.rb)}</small></span></button>`;
+    if (x.tipo === 'sueno' && x.despues) return `<button class="item bloque t-sueno" data-b="${k}"><span class="hora">${T.hora12(x.ra)}</span><i class="sw"></i><span class="txt"><b>Dormir</b><small>hasta ${T.hora12(x.rb)} · ${T.duracion(x.rb - x.ra)}${x.corto ? ' · <span class="rojo">poco</span>' : ''}</small></span></button>`;
+    const flexible = T.FLEXIBLES.includes(x.tipo);
+    const ya = d => d.fecha < h || (d.fecha === h && x.ib <= ahoraMin);
+    const paso = ya(dia) && !x.hecho && flexible;
+    const tarea = x.tareaId ? D.tareas.find((t) => t.id === x.tareaId) : null;
+    const nombre = ['tarea', 'evento', 'turno', 'comida', 'traslado'].includes(x.tipo) ? x.titulo : T.TIPOS[x.tipo]?.nombre || x.titulo;
+    let det = T.duracion(x.rb - x.ra);
+    if (x.tipo === 'turno') det = T.rango(x.ra, x.rb) + (x.extra ? ' · saliste más tarde' : '');
+    if (x.tipo === 'tarea' && tarea) det += ` · entrega ${fechaRelativa(tarea.entrega)}`;
+    if (x.hecho) det += ' · hecho';
+    else if (paso) det += ' · ¿lo hiciste?';
+    const menor = ['comida', 'traslado', 'libre'].includes(x.tipo);
+    return `<button class="item bloque t-${x.tipo} ${menor ? 'chico-b' : ''} ${x.hecho ? 'hecho' : ''} ${paso ? 'paso' : ''}" data-b="${k}">
+      <span class="hora">${x.antes ? '' : T.hora12(x.ra)}</span><i class="sw"></i>
+      <span class="txt"><b>${esc(nombre)}</b><small>${det}</small></span>
+      ${flexible ? `<span class="check-redondo ${x.hecho ? 'on' : ''}">${ic('check')}</span>` : ''}</button>`;
+  }).join('');
+
+  const lineasAbasto = [
+    ...ab.cortas.map((d) => `<li>El ${nomDia(d.fecha)} solo duermes <b>${T.duracion(d.noche.min)}</b> (sales tarde y madrugas).</li>`),
+    ...ab.tareasFaltan.map((t) => `<li><b>${esc(t.tarea.titulo)}</b>: faltan ${T.duracion(t.falta)} que no caben antes de la entrega.</li>`),
+    ...ab.metasFaltan.map((m) => `<li>${m.nombre}: ${m.unidad === 'veces' ? `faltan ${P.resumen[m.k].falta} vez(es)` : `faltan ${T.duracion(P.resumen[m.k].falta)}`} que no caben${m.k === 'picap' ? ` en tu horario bueno (${esc(P.A.picapVentana)})` : ''}.</li>`),
+  ];
+  const metas = T.METAS.filter((m) => P.resumen[m.k].meta > 0);
+
+  return `
+  <div class="mes-nav"><button class="icono" data-sem="-1" aria-label="Semana anterior">${ic('atras')}</button><div class="centro"><h2>${fechaBonita(P.fechas[0])} – ${fechaBonita(P.fechas[6])}</h2><small class="muted">${semanaVista === T.lunesDe(h) ? 'Esta semana' : pasada ? 'Semana pasada' : 'Próxima'} · ${P.A.modo === 'universidad' ? 'universidad' : 'vacaciones'}</small></div><button class="icono" data-sem="1" aria-label="Semana siguiente">${ic('adelante')}</button></div>
+
+  ${!conTurnos && !pasada ? `<button class="alerta amarillo" data-horario>${ic('alerta')}<span>No tienes el horario de Domino's de esta semana. <b>Ponerlo</b> (con la foto a la vista).</span></button>` : ''}
+
+  ${!pasada ? `<section class="card abasto">
+    <div class="fila"><h3>${ic('reloj')} ¿Doy abasto?</h3><span class="tag ${ab.ok ? 'verde' : 'rojo'}">${ab.ok ? 'Sí' : 'No del todo'}</span></div>
+    <p class="muted chico">Trabajas <b>${T.duracion(ab.trabajo)}</b> esta semana. Después de dormir, comer y lo planeado te quedan <b>${T.duracion(ab.libreMin)}</b> libres.</p>
+    ${metas.length ? `<div class="metas-sem">${metas.map((m) => { const r = P.resumen[m.k]; const p = r.meta ? (r.hecho + r.plan) / r.meta : 0; const ph = r.meta ? r.hecho / r.meta : 0;
+      return `<div class="ms"><div class="fila chico"><span><i class="sw t-${m.k}"></i>${m.nombre}</span><span class="${r.falta ? 'rojo' : 'muted'}">${META_TXT(m, r)}</span></div><div class="barra doble"><i style="width:${Math.min(100, p * 100).toFixed(1)}%"></i><i class="h" style="width:${Math.min(100, ph * 100).toFixed(1)}%"></i></div></div>`; }).join('')}</div>
+      <p class="muted chico">La barra clara es lo planeado y la blanca lo que ya hiciste.</p>` : ''}
+    ${lineasAbasto.length ? `<ul class="abasto-l">${lineasAbasto.join('')}</ul>` : ''}
+  </section>` : ''}
+
+  <section class="card sv-card"><div class="sv">${barras}</div></section>
+
+  <section class="card dia-sem">
+    <div class="fila"><h3>${diaVista === h ? 'Hoy' : esc(nomDia(diaVista).replace(/^./, (c) => c.toUpperCase()))} · ${fechaBonita(diaVista)}</h3><button class="btn chico" data-anotar-hecho>${ic('mas')} Anotar</button></div>
+    <div class="lista">${filas || '<p class="muted chico">Nada este día.</p>'}</div>
+    ${dia.pasado ? '<p class="muted chico">Día pasado: aquí solo sale lo fijo y lo que marcaste como hecho.</p>' : '<p class="muted chico">Toca un bloque para marcarlo hecho, saltarlo hoy o cambiar la hora de salida.</p>'}
+  </section>
+
+  <section class="card">
+    <div class="fila"><h3>Tareas y entregas</h3><button class="btn chico" data-tarea-nueva>${ic('mas')} Tarea</button></div>
+    ${P.tareas.length ? `<div class="lista">${P.tareas.map(({ tarea: t, total, hecho, falta, cuota, puesto, urgente }) => `<button class="item" data-tarea="${t.id}"><span class="txt"><b>${esc(t.titulo)}</b>
+      <small>Entrega ${fechaRelativa(t.entrega)} · ${hecho >= total ? 'lista para entregar' : `faltan ${T.duracion(total - hecho)}`}${puesto ? ` · ${T.duracion(puesto)} esta semana` : ''}${falta ? ` · <span class="rojo">${T.duracion(falta)} no caben</span>` : ''}${urgente && hecho < total ? ' · <span class="rojo">urgente</span>' : ''}</small>
+      ${barra(total ? hecho / total : 0)}</span></button>`).join('')}</div>` : '<p class="muted chico">Anota trabajos, parciales o cosas por estudiar con fecha: la app los parte en sesiones y los acomoda antes de la entrega.</p>'}
+  </section>
+
+  <div class="botones"><button class="btn" data-horario>${ic('plan')} Horario de Domino's</button><button class="btn" data-evento>${ic('mas')} Cita o clase</button></div>
+  <button class="btn ancho" data-ajustes-sem>${ic('ajustes')} Metas y horas de la semana</button>`;
+}
+
+montar.semana = () => {
+  $$('[data-sem]').forEach((b) => (b.onclick = () => { semanaVista = sumarDias(semanaVista, 7 * Number(b.dataset.sem)); diaVista = null; render(); }));
+  $$('[data-dia]').forEach((b) => (b.onclick = () => { diaVista = b.dataset.dia; render(); }));
+  $$('[data-horario]').forEach((b) => (b.onclick = () => hojaHorario(semanaVista)));
+  $$('[data-b]').forEach((b) => (b.onclick = () => hojaBloque(bloquesDia[Number(b.dataset.b)])));
+  $$('[data-tarea]').forEach((b) => (b.onclick = () => formTarea(S.get().tareas.find((t) => t.id === b.dataset.tarea))));
+  $('[data-tarea-nueva]').onclick = () => formTarea();
+  $('[data-evento]').onclick = () => formEvento();
+  $('[data-ajustes-sem]').onclick = formAjustesSemana;
+  $('[data-anotar-hecho]').onclick = () => formHecho({ fecha: diaVista });
+};
+
+// Horario de la semana: la foto arriba y un toque por día
+function hojaHorario(lunes) {
+  const D = S.get();
+  const fechas = [...Array(7)].map((_, i) => sumarDias(lunes, i));
+  const actual = Object.fromEntries(fechas.map((f) => [f, D.turnos.find((t) => t.fecha === f && (t.tipo || 'dominos') === 'dominos')]));
+  const cuenta = {};
+  for (const t of D.turnos) { const k = `${t.ini}-${t.fin}`; cuenta[k] = (cuenta[k] || 0) + 1; }
+  let sug = Object.entries(cuenta).sort((a, b) => b[1] - a[1]).map(([k]) => k).slice(0, 4);
+  for (const k of ['19:00-22:00', '19:00-22:30', '19:00-23:00', '18:00-00:00']) if (sug.length < 4 && !sug.includes(k)) sug.push(k);
+  const etiqueta = (k) => { const [a, b] = k.split('-'); return T.rango(T.hm(a), T.hm(b)); };
+  const fila = (f, i) => {
+    const t = actual[f];
+    const v = t ? `${t.ini}-${t.fin}` : '';
+    const otro = v && !sug.includes(v);
+    return `<div class="hz-dia" data-f="${f}" data-v="${v}"><div class="hz-nom"><b>${NOMBRE_DIA[i]}</b> ${Number(f.slice(8))}</div>
+      <div class="chips mini"><button type="button" class="chip ${!v ? 'on' : ''}" data-v="">Descanso</button>${sug.map((k) => `<button type="button" class="chip ${v === k ? 'on' : ''}" data-v="${k}">${etiqueta(k)}</button>`).join('')}<button type="button" class="chip ${otro ? 'on' : ''}" data-v="otro">Otro</button></div>
+      <div class="hz-otro" ${otro ? '' : 'hidden'}><input type="time" step="300" class="hz-ini" value="${t?.ini || '19:00'}"><span>a</span><input type="time" step="300" class="hz-fin" value="${t?.fin || '23:00'}"></div></div>`;
+  };
+  abrirHoja(`${cabHoja('Horario de la semana')}
+    <p class="muted chico">${fechaBonita(fechas[0])} – ${fechaBonita(fechas[6])}. Abre la foto del horario para tenerla a la vista y toca tu turno de cada día.</p>
+    <div class="botones"><label class="btn">${ic('subir')} Ver la foto<input type="file" accept="image/*" id="hz-archivo" hidden></label><button type="button" class="btn" id="hz-girar" hidden>Girar</button></div>
+    <div class="hz-img" id="hz-img" hidden><img alt="Foto del horario"></div>
+    <div class="hz-lista">${fechas.map(fila).join('')}</div>
+    <p class="muted chico">Si sales más tarde por extras, después tocas el turno en la semana y pones a qué hora saliste.</p>
+    <div class="acciones"><button class="btn primario" id="hz-guardar">Guardar horario</button></div>`, (hj) => {
+    hj.querySelector('[data-cerrar]').onclick = cerrarHoja;
+    const img = hj.querySelector('#hz-img img');
+    hj.querySelector('#hz-archivo').onchange = (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      img.src = URL.createObjectURL(f);
+      hj.querySelector('#hz-img').hidden = false; hj.querySelector('#hz-girar').hidden = false;
+    };
+    hj.querySelector('#hz-girar').onclick = () => {
+      const c = document.createElement('canvas');
+      c.width = img.naturalHeight; c.height = img.naturalWidth;
+      const g = c.getContext('2d');
+      g.translate(c.width / 2, c.height / 2); g.rotate(Math.PI / 2); g.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
+      img.src = c.toDataURL('image/jpeg', 0.9);
+    };
+    img.onclick = () => img.classList.toggle('zoom');
+    $$('.hz-dia', hj).forEach((d) => {
+      $$('.chip', d).forEach((c) => (c.onclick = () => {
+        $$('.chip', d).forEach((x) => x.classList.remove('on')); c.classList.add('on');
+        d.querySelector('.hz-otro').hidden = c.dataset.v !== 'otro';
+        d.dataset.v = c.dataset.v;
+        vibrar(8);
+      }));
+    });
+    hj.querySelector('#hz-guardar').onclick = () => {
+      const lista = [];
+      for (const d of $$('.hz-dia', hj)) {
+        let v = d.dataset.v;
+        if (v === 'otro') v = `${d.querySelector('.hz-ini').value}-${d.querySelector('.hz-fin').value}`;
+        if (!v || v === '-') continue;
+        const [ini, fin] = v.split('-');
+        if (!ini || !fin) continue;
+        const antes = actual[d.dataset.f];
+        lista.push({ fecha: d.dataset.f, ini, fin, ...(antes && antes.ini === ini && antes.fin === fin && antes.finReal ? { finReal: antes.finReal } : {}) });
+      }
+      S.guardarTurnosSemana(fechas, lista);
+      cerrarHoja();
+      toast(`Horario guardado: ${lista.length} turno${lista.length === 1 ? '' : 's'}`);
+    };
+  });
+}
+
+// Tocar un bloque del día
+function hojaBloque(x) {
+  if (!x) return;
+  const D = S.get();
+  const flexible = T.FLEXIBLES.includes(x.tipo);
+  const nombre = ['tarea', 'evento', 'turno', 'comida', 'traslado'].includes(x.tipo) ? x.titulo : T.TIPOS[x.tipo]?.nombre || x.titulo;
+  const cuando = `${fechaBonita(x.fecha, { dia: true })} · ${T.rango(x.ra, x.rb)}`;
+  let cuerpo = '', acciones = '';
+  if (flexible && x.hecho) {
+    cuerpo = '<p class="muted chico">Lo marcaste como hecho.</p>';
+    acciones = '<button class="btn" data-acc="deshacer">Desmarcar</button>';
+  } else if (flexible) {
+    const tarea = x.tareaId ? D.tareas.find((t) => t.id === x.tareaId) : null;
+    cuerpo = tarea ? `<p class="muted chico">Sesión de la tarea, que se entrega ${fechaRelativa(tarea.entrega)}.</p>` : x.tipo === 'picap' ? '<p class="muted chico">En tu horario bueno para Picap. Si al final no sales, toca "Hoy no" y lo paso a otro día.</p>' : '';
+    acciones = `${x.tipo === 'picap' ? '<button class="btn primario" data-acc="picap">Lo hice y anotar lo que gané</button>' : ''}<button class="btn ${x.tipo === 'picap' ? '' : 'primario'}" data-acc="hecho">${ic('check')} Lo hice</button><button class="btn" data-acc="saltar">${ic('saltar')} Hoy no</button>`;
+  } else if (x.tipo === 'turno') {
+    const t = D.turnos.find((y) => y.id === x.ref);
+    cuerpo = `<p class="muted chico">Turno de ${T.rango(T.hm(t?.ini), T.hm(t?.fin))}${t?.finReal ? `; saliste a las ${T.hora12(T.hm(t.finReal))}` : ''}. Si te quedaste haciendo extras, pon a qué hora saliste y reacomodo tu sueño y lo de mañana.</p>
+      <div class="campo"><label for="hb-fin">Salí a las</label><input type="time" step="300" id="hb-fin" value="${esc(t?.finReal || t?.fin || '')}"></div>`;
+    acciones = '<button class="btn primario" data-acc="salida">Guardar hora de salida</button><button class="btn" data-acc="horario">Cambiar el horario</button><button class="btn peligro" data-acc="borrar-turno">Quitar este turno</button>';
+  } else if (x.tipo === 'evento') {
+    acciones = '<button class="btn primario" data-acc="evento">Editar</button>';
+  } else if (x.tipo === 'sueno') {
+    const A = T.ajustesTiempo(D);
+    cuerpo = `<p class="muted chico">Duermes <b>${T.duracion(x.rb - x.ra)}</b>. Lo calculo con lo que termina antes (y ${A.relajar} min para llegar y relajarte) y lo que empieza al otro día (con ${A.preparar} min para arrancar). Tu meta es ${String(A.sueno).replace('.', ',')} h.</p>`;
+    acciones = '<button class="btn" data-acc="ajustes">Cambiar las horas de sueño</button>';
+  } else if (x.tipo === 'libre') {
+    cuerpo = '<p class="muted chico">Rato libre. Si hiciste algo aquí (Picap, ejercicio, estudio…), anótalo para que cuente en la semana.</p>';
+    acciones = '<button class="btn primario" data-acc="anotar">Anotar lo que hice</button>';
+  } else {
+    cuerpo = '<p class="muted chico">Se acomoda solo alrededor de lo demás.</p>';
+  }
+  abrirHoja(`${cabHoja(nombre)}<p class="chico">${cuando}</p>${cuerpo}<div class="acciones col">${acciones}</div>`, (hj) => {
+    hj.querySelector('[data-cerrar]').onclick = cerrarHoja;
+    const hecho = (extra = {}) => S.marcarHecho({ fecha: x.fecha, a: x.ra, b: x.rb, tipo: x.tipo, tareaId: x.tareaId || null, titulo: x.titulo, ...extra });
+    const acc = {
+      hecho: () => { hecho(); cerrarHoja(); toast('Hecho'); },
+      picap: () => { hecho(); cerrarHoja(); setTimeout(() => hojaMovimiento({ linea: 'picap ' }), 260); },
+      saltar: () => { S.marcarHecho({ fecha: x.fecha, a: 0, b: 0, tipo: x.tipo, tareaId: x.tareaId || null, salto: true, titulo: x.titulo }); cerrarHoja(); toast('Listo, lo paso a otro día'); },
+      deshacer: () => { S.quitarHecho(x.hecho); cerrarHoja(); },
+      salida: () => { const t = D.turnos.find((y) => y.id === x.ref); const v = hj.querySelector('#hb-fin').value; if (t) S.guardarTurno({ ...t, finReal: v && v !== t.fin ? v : null }); cerrarHoja(); toast('Hora de salida guardada'); },
+      horario: () => { cerrarHoja(); setTimeout(() => hojaHorario(T.lunesDe(x.fecha)), 230); },
+      'borrar-turno': () => { if (confirm('¿Quitar este turno?')) { S.borrarTurno(x.ref); cerrarHoja(); } },
+      evento: () => { cerrarHoja(); setTimeout(() => formEvento(D.eventos.find((e) => e.id === x.ref)), 230); },
+      ajustes: () => { cerrarHoja(); setTimeout(formAjustesSemana, 230); },
+      anotar: () => { cerrarHoja(); setTimeout(() => formHecho({ fecha: x.fecha, a: x.ra, b: Math.min(x.rb, x.ra + 120) }), 230); },
+    };
+    $$('[data-acc]', hj).forEach((b) => (b.onclick = () => acc[b.dataset.acc]?.()));
+  });
+}
+
+function formHecho({ fecha = hoy(), a = null, b = null } = {}) {
+  const D = S.get();
+  const tareas = D.tareas.filter((t) => !t.hecha);
+  formulario({
+    titulo: 'Anotar lo que hice',
+    campos: [
+      { k: 'tipo', label: '¿Qué hiciste?', tipo: 'select', opciones: [...['picap', 'ejercicio', 'estudio', 'proyecto', 'juego'].map((k) => [k, T.TIPOS[k].nombre]), ...tareas.map((t) => ['tarea:' + t.id, 'Tarea: ' + t.titulo])] },
+      { k: 'fecha', label: 'Día', tipo: 'fecha' },
+      { k: 'ini', label: 'Desde', tipo: 'hora' },
+      { k: 'fin', label: 'Hasta', tipo: 'hora' },
+    ],
+    valores: { fecha, ini: a != null ? T.aHM(a) : '', fin: b != null ? T.aHM(b) : '' },
+    guardar: (v) => {
+      const ia = T.hm(v.ini), ib = T.hm(v.fin);
+      if (ia == null || ib == null) return 'Pon desde qué hora y hasta qué hora';
+      const [tipo, tareaId] = v.tipo.split(':');
+      const t = tareaId ? D.tareas.find((x) => x.id === tareaId) : null;
+      S.marcarHecho({ fecha: v.fecha, a: ia, b: ib > ia ? ib : ib + 1440, tipo, tareaId: tareaId || null, titulo: t ? t.titulo : T.TIPOS[tipo].nombre });
+      toast('Anotado');
+    },
+  });
+}
+
+function formTarea(t = null) {
+  formulario({
+    titulo: t ? 'Tarea' : 'Tarea nueva',
+    campos: [
+      { k: 'titulo', label: '¿Qué es?', ph: 'Informe de actuadores, estudiar cálculo…' },
+      { k: 'entrega', label: 'Fecha de entrega', tipo: 'fecha' },
+      { k: 'desde', label: 'No empezar antes de', tipo: 'fecha', ayuda: 'Por si depende de algo que todavía no sale.' },
+      { k: 'dificultad', label: 'Dificultad', tipo: 'select', opciones: [[1, 'Fácil (≈ 2 h)'], [2, 'Media (≈ 5 h)'], [3, 'Difícil (≈ 10 h)']], def: 2 },
+      { k: 'horas', label: 'Horas que crees que toma', tipo: 'numero', step: 0.5, min: 0, ayuda: 'Si lo dejas vacío, uso las de la dificultad.' },
+      { k: 'nota', label: 'Nota', ph: 'Opcional' },
+      ...(t ? [{ k: 'hecha', label: 'Ya la entregué', tipo: 'check' }] : []),
+    ],
+    valores: t || { entrega: sumarDias(hoy(), 7), dificultad: 2 },
+    borrar: t ? () => S.borrarTarea(t.id) : null,
+    guardar: (v) => {
+      if (!v.titulo) return 'Ponle un nombre';
+      S.guardarTarea({ ...v, dificultad: Number(v.dificultad) || 2, horas: v.horas || null });
+      toast(t ? 'Tarea guardada' : 'Tarea anotada: la acomodo en tus huecos');
+    },
+  });
+}
+
+function formEvento(e = null) {
+  formulario({
+    titulo: e ? 'Cita o clase' : 'Cita o clase nueva',
+    campos: [
+      { k: 'titulo', label: '¿Qué es?', ph: 'Clase de cálculo, médico, partido…' },
+      { k: 'fecha', label: 'Día', tipo: 'fecha' },
+      { k: 'ini', label: 'Desde', tipo: 'hora' },
+      { k: 'fin', label: 'Hasta', tipo: 'hora' },
+      { k: 'nota', label: 'Nota', ph: 'Opcional' },
+      { k: 'semanal', label: 'Se repite cada semana ese día', tipo: 'check', ayuda: 'Para las clases del semestre.' },
+    ],
+    valores: e || { fecha: diaVista || hoy(), ini: '14:00', fin: '16:00' },
+    borrar: e ? () => S.borrarEvento(e.id) : null,
+    guardar: (v) => {
+      if (!v.titulo) return 'Ponle un nombre';
+      if (T.hm(v.ini) == null || T.hm(v.fin) == null) return 'Pon la hora';
+      S.guardarEvento(v);
+      toast('Guardado');
+    },
+  });
+}
+
+const METAS_MODO = { vacaciones: { picap: 10, ejercicio: 4, estudio: 6, proyecto: 3, juego: 8 }, universidad: { picap: 0, ejercicio: 3, estudio: 12, proyecto: 2, juego: 6 } };
+function formAjustesSemana() {
+  const A = T.ajustesTiempo(S.get());
+  formulario({
+    titulo: 'Metas y horas de la semana',
+    campos: [
+      { k: 'modo', label: 'Ahora estás en', tipo: 'select', opciones: [['vacaciones', 'Vacaciones'], ['universidad', 'Universidad']], ayuda: 'Al cambiarlo te propongo metas para ese modo.' },
+      { html: '<h4 class="sep">Metas por semana</h4>' },
+      { k: 'picap', label: 'Picap (horas)', tipo: 'numero', step: 0.5, min: 0 },
+      { k: 'picapVentana', label: 'Horas buenas para Picap', ph: '06:00-10:00', ayuda: 'Puedes poner varias: 06:00-10:00, 17:00-19:00' },
+      { k: 'ejercicio', label: 'Ejercicio (veces)', tipo: 'numero', step: 1, min: 0 },
+      { k: 'ejercicioMin', label: 'Minutos por sesión', tipo: 'numero', step: 5, min: 15 },
+      { k: 'ejercicioHora', label: 'Ejercicio mejor en la', tipo: 'select', opciones: [['manana', 'Mañana (después de Picap)'], ['tarde', 'Tarde (antes del turno)']] },
+      { k: 'estudio', label: 'Estudio (horas)', tipo: 'numero', step: 0.5, min: 0, ayuda: 'Para el próximo semestre o lo que quieras aprender. Las tareas con fecha van aparte.' },
+      { k: 'proyecto', label: 'Proyecto (horas)', tipo: 'numero', step: 0.5, min: 0 },
+      { k: 'juego', label: 'Juego y descanso (horas)', tipo: 'numero', step: 0.5, min: 0 },
+      { html: '<h4 class="sep">Sueño y traslados</h4>' },
+      { k: 'sueno', label: 'Horas de sueño', tipo: 'numero', step: 0.5, min: 4, max: 10 },
+      { k: 'dormir', label: 'Hora de dormir los días sin turno', tipo: 'hora' },
+      { k: 'traslado', label: 'Minutos para ir o volver del trabajo', tipo: 'numero', step: 5, min: 0 },
+      { k: 'relajar', label: 'Minutos entre llegar y dormir', tipo: 'numero', step: 5, min: 0 },
+      { k: 'preparar', label: 'Minutos para levantarte y arrancar', tipo: 'numero', step: 5, min: 0 },
+    ],
+    valores: { ...A, ...A.metas },
+    guardar: (v) => {
+      const metas = { picap: v.picap ?? 0, ejercicio: v.ejercicio ?? 0, estudio: v.estudio ?? 0, proyecto: v.proyecto ?? 0, juego: v.juego ?? 0 };
+      const { picap, ejercicio, estudio, proyecto, juego, ...resto } = v;
+      for (const k of ['sueno', 'traslado', 'relajar', 'preparar', 'ejercicioMin']) if (resto[k] == null) delete resto[k];
+      S.guardarAjustes({ tiempo: { ...(S.get().ajustes.tiempo || {}), ...resto, metas } });
+      toast('Semana reacomodada');
+    },
+  });
+  const sel = $('.hoja [name=modo]');
+  if (sel) sel.onchange = () => { for (const [k, n] of Object.entries(METAS_MODO[sel.value] || {})) { const i = $(`.hoja [name=${k}]`); if (i) i.value = n; } };
+}
+
 function vAjustes() {
   const D = S.get();
   const n = D.movimientos.length;
@@ -1230,7 +1560,7 @@ function vAjustes() {
   </section>
   <section class="card"><h3>Atajo para anotar</h3><p class="muted chico">Abre <code>${esc(location.origin + location.pathname)}#nuevo?t=25k almuerzo</code> y queda listo para guardar. Sirve para atajos del celular y, más adelante, para Nexo.</p></section>
   <button class="btn peligro ancho" id="borrar-todo">${ic('basura')} Borrar todos los datos</button>
-  <p class="muted chico centro">Nexo · fase 3 (sincronizado) · versión 16</p>`;
+  <p class="muted chico centro">Nexo · fase 2 y 3 (semana, nube y avisos) · versión 17</p>`;
 }
 
 function vNube() {
@@ -1254,7 +1584,7 @@ function vNube() {
 }
 function vAvisos() {
   if (!Nube.configurada() || !Nube.estado.usuario) return '';
-  const prox = F.avisosProximos(S.get()).slice(0, 6);
+  const prox = T.avisosTodos(S.get()).slice(0, 6);
   const dia = (f) => fechaBonita(f, { dia: true });
   return `<section class="card" id="avisos"><h3>Avisos al celular</h3>
     <p class="muted chico">Te aviso 3 días antes y el día de pagar cada tarjeta, la noche antes y el día de cada gasto fijo, en la quincena (cuánto guardar y a quién cobrarle) y a las 8 p. m. si no anotaste nada ese día.</p>

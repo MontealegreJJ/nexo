@@ -46,6 +46,10 @@ function vacio() {
     deudas: [],        // {id,tipo:'meDeben'|'yoDebo',persona,concepto,monto,fecha,abonos:[{id,monto,fecha,nota}]}
     desprendibles: [], // {id,fechaPago,desde,neto,devengado,deducciones,conceptos:[{nombre,valor,tipo}],archivoId,archivoNombre,archivoTipo,manual}
     metas: [],         // {id,nombre,objetivo,fecha:'2027-12',vida,aportes:[{id,monto,fecha,nota}]} (monto < 0 = sacó)
+    turnos: [],        // {id,fecha,ini:'19:00',fin:'22:30',finReal,tipo:'dominos'} (fin < ini = pasa de medianoche)
+    tareas: [],        // {id,titulo,entrega,dificultad:1|2|3,horas,hecha,nota}
+    eventos: [],       // {id,titulo,fecha,ini,fin,semanal} citas y clases
+    hechos: [],        // {id,fecha,a,b,tipo,tareaId,titulo,salto} lo que hiciste (o te saltaste) del plan; a y b en minutos del día
     borrados: {},      // {id: cuándo se borró} para que el borrado llegue a los otros dispositivos
     _mk: {},           // {ajustes: cuándo cambió, ...} para lo que no es lista
   };
@@ -155,7 +159,7 @@ export function ponerDeNube(d) {
   localStorage.setItem(KEY, JSON.stringify(datos));
   oyentes.forEach((f) => f(datos));
 }
-export const tieneDatos = (d = datos) => ['tarjetas', 'movimientos', 'fijos', 'deudas', 'desprendibles', 'pagosTarjeta'].some((k) => (d[k] || []).some((x) => !x.incompleta || k !== 'tarjetas'));
+export const tieneDatos = (d = datos) => ['tarjetas', 'movimientos', 'fijos', 'deudas', 'desprendibles', 'pagosTarjeta', 'turnos', 'tareas'].some((k) => (d[k] || []).some((x) => !x.incompleta || k !== 'tarjetas'));
 
 // ---- operaciones ----
 function upsert(lista, obj) {
@@ -292,6 +296,23 @@ export function quitarAporte(metaId, aporteId) {
   const m = datos.metas.find((x) => x.id === metaId);
   if (m) { m.aportes = m.aportes.filter((a) => a.id !== aporteId); guardar(); }
 }
+
+// ---- semana y tiempo ----
+// Pone los turnos de Domino's de una semana (lunes..domingo): reemplaza los que había esos días
+export function guardarTurnosSemana(fechas, lista) {
+  const dias = new Set(fechas);
+  datos.turnos = (datos.turnos || []).filter((t) => !(dias.has(t.fecha) && (t.tipo || 'dominos') === 'dominos'));
+  for (const t of lista) datos.turnos.push({ id: uid(), tipo: 'dominos', ...t });
+  guardar();
+}
+export const guardarTurno = (t) => upsert('turnos', t);
+export const borrarTurno = (id) => quitar('turnos', id);
+export function guardarTarea(t) { if (!t.creado) t.creado = Date.now(); return upsert('tareas', t); }
+export const borrarTarea = (id) => { datos.hechos = (datos.hechos || []).filter((h) => h.tareaId !== id); quitar('tareas', id); };
+export const guardarEvento = (e) => upsert('eventos', e);
+export const borrarEvento = (id) => quitar('eventos', id);
+export const marcarHecho = (h) => upsert('hechos', { ...h });
+export const quitarHecho = (id) => quitar('hechos', id);
 
 export function guardarAjustes(a) { datos.ajustes = { ...datos.ajustes, ...a }; guardar(); }
 

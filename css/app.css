@@ -266,3 +266,49 @@ button.card.ancho { display: block; width: 100%; font: inherit; color: inherit; 
 
 /* lo oculto se oculta siempre, aunque su clase le ponga display */
 [hidden] { display: none !important; }
+
+/* ---- semana y tiempo ---- */
+.t-turno { --tc: #f4f4f5; } .t-evento { --tc: #e4e4e7; } .t-tarea { --tc: #d4d4d8; } .t-picap { --tc: #b9b9c0; }
+.t-estudio { --tc: #9d9da5; } .t-proyecto { --tc: #86868e; } .t-ejercicio { --tc: #71717a; } .t-juego { --tc: #5b5b63; }
+.t-comida { --tc: #3c3c42; } .t-traslado { --tc: #48484f; } .t-sueno { --tc: #26262b; } .t-libre { --tc: transparent; }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--tc); margin-right: 7px; flex: none; }
+.t-picap .sw, .sv-barra i.t-picap { background-image: repeating-linear-gradient(45deg, transparent 0 3px, #0005 3px 5px); }
+.t-ejercicio .sw, .sv-barra i.t-ejercicio, .sw.t-ejercicio { background-image: radial-gradient(#fff5 1px, transparent 1.5px); background-size: 4px 4px; }
+.t-traslado .sw, .sv-barra i.t-traslado { background-image: repeating-linear-gradient(90deg, transparent 0 2px, #fff2 2px 3px); }
+.mes-nav small { display: block; font-size: 12px; }
+.sv { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.sv-card { padding: 10px 8px; }
+.sv-dia { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0 8px; border-radius: 12px; border: 1px solid transparent; }
+.sv-dia.on { background: var(--sup2); border-color: var(--borde); }
+.sv-dia.pasado { opacity: .55; }
+.sv-l { font-size: 11px; color: var(--muted); } .sv-n { font-size: 15px; font-weight: 650; }
+.sv-dia.hoy .sv-n { background: var(--texto); color: var(--sobre); border-radius: 50%; width: 26px; height: 26px; display: grid; place-items: center; }
+.sv-barra { position: relative; width: 24px; height: 150px; margin-top: 4px; background: var(--sup2); border-radius: 7px; overflow: hidden; }
+.sv-barra i { position: absolute; left: 0; right: 0; background: var(--tc); }
+.sv-barra i.hecho { box-shadow: inset 0 0 0 2px var(--fondo); }
+.sv-barra b { position: absolute; left: -2px; right: -2px; height: 2px; background: var(--rojo); }
+.bloque { gap: 10px; padding: 9px 0; }
+.bloque .hora { width: 62px; flex: none; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.bloque .sw { width: 4px; height: auto; align-self: stretch; min-height: 28px; margin: 0; border-radius: 2px; }
+.bloque.chico-b { padding: 5px 0; opacity: .7; } .bloque.chico-b .sw { min-height: 16px; } .bloque.chico-b b { font-weight: 450; font-size: 14px; }
+.bloque.t-libre .sw { background: none; border-left: 1px dashed var(--gris); }
+.bloque.t-turno b { font-weight: 700; }
+.bloque.hecho .txt b { color: var(--muted); }
+.bloque.paso .check-redondo { border-color: var(--texto); }
+.metas-sem { display: flex; flex-direction: column; gap: 9px; }
+.ms .fila span:first-child { display: flex; align-items: center; }
+.barra.doble { position: relative; }
+.barra.doble i { position: absolute; left: 0; top: 0; background: #ffffff40; }
+.barra.doble i.h { background: var(--texto); }
+.abasto-l { margin: 0; padding-left: 18px; font-size: 13.5px; display: flex; flex-direction: column; gap: 4px; }
+.hz-img { max-height: 46vh; overflow: auto; border-radius: 12px; border: 1px solid var(--borde); touch-action: pan-x pan-y pinch-zoom; }
+.hz-img img { display: block; width: 100%; } .hz-img img.zoom { width: 260%; max-width: none; }
+.hz-lista { display: flex; flex-direction: column; gap: 10px; }
+.hz-dia { display: flex; flex-direction: column; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--borde); }
+.hz-nom { font-size: 14px; }
+.hz-otro { display: flex; align-items: center; gap: 8px; } .hz-otro span { color: var(--muted); }
+.acciones.col { flex-direction: column; } .acciones.col .btn { width: 100%; }
+h4.sep { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; margin-top: 6px; }
+.hoy-card .ahora, .hoy-card .luego { display: flex; align-items: center; font-size: 14px; }
+.hoy-card .luego { color: var(--muted); }
+.tabs a { font-size: 10.5px; }
