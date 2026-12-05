@@ -445,12 +445,14 @@ function vInicio() {
   const D = S.get();
   const h = hoy(), per = h.slice(0, 7);
   const R = F.resumenMes(D, per);
+  const caja = F.cajaHoy(D, per);
   const al = F.alertas(D);
   const hora = new Date().getHours();
   const saludo = hora < 12 ? 'Buenos días' : hora < 19 ? 'Buenas tardes' : 'Buenas noches';
   const nuevo = !D.tarjetas.length && !D.fijos.length && !D.movimientos.length && !(D.desprendibles || []).length;
   const diasRest = diasMes(...per.split('-').map(Number)) - Number(h.slice(8)) + 1;
-  const porDia = R.queda > 0 ? R.queda / diasRest : 0;
+  const base = caja !== null ? Math.min(caja, R.queda) : R.queda;
+  const porDia = base > 0 ? base / diasRest : 0;
 
   const proximos = [];
   for (const t of D.tarjetas) {
@@ -480,9 +482,11 @@ function vInicio() {
     <li>Anota lo que gastes con la línea de arriba o el botón <b>+</b>.</li></ol></section>` : ''}
 
   <section class="card resumen">
-    <div class="fila"><span class="muted">Te queda este mes</span><a href="#movimientos" class="muted chico">${nombreMes(per)}</a></div>
-    <div class="cifra ${R.queda < 0 ? 'rojo' : ''}" data-cuenta="queda" data-v="${Math.round(R.queda)}">${plata(R.queda)}</div>
-    ${R.proyeccion !== null && R.movs.length ? `<p class="muted chico">A este ritmo terminas el mes con <b class="${R.proyeccion < 0 ? 'rojo' : 'verde'}">${plata(R.proyeccion)}</b>${porDia ? ` · puedes gastar ≈ <b>${plataCorta(porDia)}</b> al día` : ''}</p>` : porDia ? `<p class="muted chico">Puedes gastar ≈ <b>${plataCorta(porDia)}</b> al día hasta fin de mes</p>` : ''}
+    ${caja !== null ? `<div class="fila"><span class="muted">Tienes hoy</span><a href="#movimientos" class="muted chico">${nombreMes(per)}</a></div>
+    <div class="cifra ${caja < 0 ? 'rojo' : ''}" data-cuenta="caja" data-v="${Math.round(caja)}">${plata(caja)}</div>
+    <p class="muted chico">Cuando te paguen lo que falta y pagues lo pendiente, terminas el mes con ≈ <b class="${R.queda < 0 ? 'rojo' : ''}">${plata(R.queda)}</b> (antes de comida y gasolina).</p>` : `<div class="fila"><span class="muted">Te queda este mes</span><a href="#movimientos" class="muted chico">${nombreMes(per)}</a></div>
+    <div class="cifra ${R.queda < 0 ? 'rojo' : ''}" data-cuenta="queda" data-v="${Math.round(R.queda)}">${plata(R.queda)}</div>`}
+    ${caja !== null ? (porDia ? `<p class="muted chico">Puedes gastar ≈ <b>${plataCorta(porDia)}</b> al día hasta fin de mes</p>` : '') : R.proyeccion !== null && R.movs.length ? `<p class="muted chico">A este ritmo terminas el mes con <b class="${R.proyeccion < 0 ? 'rojo' : 'verde'}">${plata(R.proyeccion)}</b>${porDia ? ` · puedes gastar ≈ <b>${plataCorta(porDia)}</b> al día` : ''}</p>` : porDia ? `<p class="muted chico">Puedes gastar ≈ <b>${plataCorta(porDia)}</b> al día hasta fin de mes</p>` : ''}
     <div class="desglose">
       <div><span>${R.sueldo ? 'Ingresos (sueldo estimado)' : 'Ingresos'}</span><b class="verde">${plata(R.ingresos)}</b></div>
       <div><span>Efectivo y cuenta</span><b>${plata(-R.directo)}</b></div>
@@ -1225,7 +1229,7 @@ function vAjustes() {
   </section>
   <section class="card"><h3>Atajo para anotar</h3><p class="muted chico">Abre <code>${esc(location.origin + location.pathname)}#nuevo?t=25k almuerzo</code> y queda listo para guardar. Sirve para atajos del celular y, más adelante, para Nexo.</p></section>
   <button class="btn peligro ancho" id="borrar-todo">${ic('basura')} Borrar todos los datos</button>
-  <p class="muted chico centro">Nexo · fase 3 (sincronizado) · versión 13</p>`;
+  <p class="muted chico centro">Nexo · fase 3 (sincronizado) · versión 14</p>`;
 }
 
 function vNube() {

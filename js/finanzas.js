@@ -273,6 +273,32 @@ export function estudio(D) {
 }
 
 // Datos de Picap del mes (ganancia neta)
+// ---- Plata que tienes HOY: solo lo que ya entró y ya salió (necesita la "plata de antes" del mes) ----
+export function cajaHoy(D, per = hoy().slice(0, 7)) {
+  const h = hoy();
+  const enMes = (f) => f && periodoDe(f) === per && f <= h;
+  const movs = D.movimientos.filter((m) => !m.previa && enMes(m.fecha));
+  if (!D.movimientos.some((m) => m.categoria === 'saldo_anterior' && periodoDe(m.fecha) === per)) return null;
+  const desp = (D.desprendibles || []).filter((d) => enMes(d.fechaPago));
+  const hayDesp = desp.length > 0;
+  let caja = sum(desp, (d) => d.neto || 0);
+  caja += sum(movs.filter((m) => m.tipo === 'ingreso' && !(hayDesp && m.categoria === 'sueldo')), (m) => m.monto);
+  caja -= sum(movs.filter((m) => m.tipo === 'gasto' && m.metodo !== 'tarjeta'), (m) => m.monto);
+  const hechos = new Set(D.fijosHechos[per] || []);
+  for (const f of D.fijos) {
+    if (!hechos.has(f.id) || f.metodo === 'tarjeta') continue;
+    if (f.tipo === 'gasto') caja -= f.monto;
+    else if (!(f.categoria === 'sueldo' && (D.desprendibles || []).length)) caja += f.monto;
+  }
+  caja -= sum(D.pagosTarjeta.filter((p) => enMes(p.fecha)), (p) => p.monto);
+  for (const d of D.deudas) {
+    const signo = d.tipo === 'meDeben' ? 1 : -1;
+    if (d.afectaCaja && enMes(d.fecha)) caja -= signo * (Number(d.monto) || 0);
+    for (const a of d.abonos || []) if (enMes(a.fecha)) caja += signo * (Number(a.monto) || 0);
+  }
+  return caja;
+}
+
 // ---- Meta de ahorro: cuánto guardar cada mes según lo que de verdad te queda ----
 // Lo que queda en un mes = ingresos − gastos fijos − cuotas de tarjetas (sin contar comida, gasolina, salidas…)
 export function libreMes(D, per) {
