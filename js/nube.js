@@ -170,6 +170,23 @@ export async function probarAviso() {
   if (!data?.enviados) throw new Error('El servidor no encontró este dispositivo registrado. Toca "Apagar aquí" y luego "Activar" otra vez.');
   return data;
 }
+// Aria: manda la conversación a la función "aria" (que tiene la clave de Claude) y devuelve su respuesta
+export async function aria(payload) {
+  if (!estado.usuario) throw new Error('Para hablar con Aria entra con tu cuenta en Ajustes → Celular y PC');
+  if (navigator.onLine === false) throw new Error('Sin internet: Aria necesita conexión');
+  const c = await sb();
+  const { data, error } = await conTiempo(c.functions.invoke('aria', { body: payload }), 120000, 'Aria tardó demasiado en responder, intenta otra vez');
+  if (error) {
+    let detalle = '';
+    try { detalle = (await error.context?.json())?.error || ''; } catch {}
+    if (!detalle && /not found|404/i.test(error.message || '')) detalle = 'La función de Aria aún no está instalada en la nube';
+    if (!detalle && /failed to send|fetch/i.test(error.message || '')) detalle = 'No pude llegar a Aria en la nube (¿sin internet, o la función aún no está instalada?)';
+    throw new Error(detalle || error.message || String(error));
+  }
+  if (!data?.content) throw new Error('Respuesta vacía de Aria');
+  return data;
+}
+
 // Sube la lista de próximos avisos (solo si cambió); el servidor los manda a su hora
 async function subirAvisos(forzar = false) {
   if (!estado.usuario) return;

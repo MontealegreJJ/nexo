@@ -324,6 +324,11 @@ export function avisosTiempo(D, dias = 10) {
     if (!planes.has(l)) { const P = planear(D, l, { desde: h }); planes.set(l, P); for (const d of P.dias) porFecha[d.fecha] = d; }
   }
   const add = (fecha, turno, id, titulo, texto, url = '#semana') => { if (fecha >= h) out.push({ id, fecha, turno, titulo, texto, url }); };
+  // recordatorios a una hora exacta (el servidor revisa cada 5 minutos)
+  for (const r of D.recordatorios || []) {
+    if (r.hecho || !r.fecha || !r.hora) continue;
+    if (r.fecha >= h) out.push({ id: `rec-${r.id}`, fecha: r.fecha, turno: 'hora', hora: r.hora, titulo: 'Aria te recuerda', texto: r.texto, url: '#aria' });
+  }
   const tieneAlgo = (D.turnos || []).length || (D.tareas || []).length || (D.eventos || []).length;
   if (!tieneAlgo) return out;
   for (let k = 1; k <= dias; k++) {

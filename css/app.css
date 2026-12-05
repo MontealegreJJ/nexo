@@ -312,3 +312,44 @@ h4.sep { font-size: 13px; color: var(--muted); text-transform: uppercase; letter
 .hoy-card .ahora, .hoy-card .luego { display: flex; align-items: center; font-size: 14px; }
 .hoy-card .luego { color: var(--muted); }
 .tabs a { font-size: 10.5px; }
+
+/* ---------- Aria ---------- */
+.aria-btn { margin-left: auto; margin-right: 6px; display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 7px; border-radius: 999px; border: 1px solid var(--borde); background: var(--sup); font-size: 13px; font-weight: 650; letter-spacing: .6px; color: var(--texto); }
+.aria-btn i { width: 20px; height: 20px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #fff 0 18%, #d4d4d8 35%, #52525b 70%, #18181b); box-shadow: 0 0 10px #ffffff55; animation: respira 3.2s ease-in-out infinite; }
+.en-aria .aria-btn { opacity: 0; pointer-events: none; }
+@keyframes respira { 50% { box-shadow: 0 0 16px #ffffff99; transform: scale(1.08); } }
+.en-aria .fab { display: none; }
+.en-aria main { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
+.aria { display: flex; flex-direction: column; gap: 10px; min-height: calc(100dvh - 220px); }
+.aria-cab { position: sticky; top: 60px; z-index: 4; display: flex; align-items: center; justify-content: space-between; margin: -4px -16px 0; padding: 0 12px; background: linear-gradient(var(--fondo) 70%, transparent); }
+.aria-orbe { width: 120px; height: 120px; transition: width .5s cubic-bezier(.2,.8,.2,1), height .5s cubic-bezier(.2,.8,.2,1); cursor: pointer; }
+.aria.vacia .aria-orbe { width: 230px; height: 230px; margin-top: 10px; }
+.aria-orbe canvas { width: 100%; height: 100%; display: block; }
+.aria-nombre { text-align: center; font-weight: 700; letter-spacing: 8px; font-size: 13px; margin-top: -6px; padding-left: 8px; }
+.aria-estado { text-align: center; font-size: 12px; color: var(--muted); letter-spacing: .4px; min-height: 18px; margin-top: -8px; }
+body[data-aria="pensando"] .aria-estado, body[data-aria="haciendo"] .aria-estado { animation: titila 1.2s ease-in-out infinite; }
+@keyframes titila { 50% { opacity: .35; } }
+.aria-chat { display: flex; flex-direction: column; gap: 8px; }
+.msg { max-width: 86%; padding: 10px 13px; border-radius: 18px; font-size: 15px; line-height: 1.4; word-wrap: break-word; }
+.msg.nuevo { animation: entra .3s cubic-bezier(.2,.8,.2,1); }
+.msg.yo { align-self: flex-end; background: var(--texto); color: var(--sobre); border-bottom-right-radius: 6px; }
+.msg.ella { align-self: flex-start; background: var(--sup); border: 1px solid var(--borde); border-bottom-left-radius: 6px; }
+.msg.error { align-self: stretch; max-width: none; color: var(--rojo); font-size: 13px; display: flex; gap: 8px; align-items: flex-start; background: #f8717112; border: 1px solid #f8717140; }
+.msg.error .ic { width: 16px; height: 16px; margin-top: 1px; }
+.msg.accion { align-self: stretch; max-width: none; display: flex; align-items: center; gap: 10px; background: var(--sup2); border: 1px solid var(--borde); border-radius: 14px; }
+.msg.accion.off { opacity: .5; }
+.msg.accion .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.msg.accion .txt b { font-size: 13.5px; } .msg.accion .txt small { color: var(--muted); font-size: 12.5px; }
+.acc-ic { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--fondo); border: 1px solid var(--borde); flex: none; }
+.acc-ic .ic { width: 16px; height: 16px; }
+.msg.escribiendo { display: flex; gap: 4px; padding: 13px 14px; }
+.msg.escribiendo i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); animation: punto 1s infinite; }
+.msg.escribiendo i:nth-child(2) { animation-delay: .15s; } .msg.escribiendo i:nth-child(3) { animation-delay: .3s; }
+@keyframes punto { 30% { transform: translateY(-4px); background: var(--texto); } }
+.aria-sug { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 4px; }
+.aria-barra { position: fixed; left: 0; right: 0; bottom: calc(62px + env(safe-area-inset-bottom)); z-index: 6; max-width: 560px; margin: 0 auto; display: flex; gap: 8px; align-items: center; padding: 10px 14px; background: linear-gradient(transparent, var(--fondo) 30%); }
+.aria-barra input { border-radius: 999px; padding: 12px 16px; background: var(--sup); }
+.aria-barra .mic, .aria-barra .enviar { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--sup); border: 1px solid var(--borde); color: var(--texto); }
+.aria-barra .enviar { background: var(--texto); color: var(--sobre); border-color: var(--texto); }
+.aria-barra .mic.on { background: var(--texto); color: var(--sobre); animation: respira 1.2s ease-in-out infinite; }
+textarea { resize: vertical; min-height: 70px; }

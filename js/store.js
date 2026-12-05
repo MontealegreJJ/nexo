@@ -50,6 +50,8 @@ function vacio() {
     tareas: [],        // {id,titulo,entrega,dificultad:1|2|3,horas,hecha,nota}
     eventos: [],       // {id,titulo,fecha,ini,fin,semanal} citas y clases
     hechos: [],        // {id,fecha,a,b,tipo,tareaId,titulo,salto} lo que hiciste (o te saltaste) del plan; a y b en minutos del día
+    recordatorios: [], // {id,texto,fecha,hora,hecho} avisos a una hora exacta (los crea Aria o tú)
+    memoria: [],       // {id,texto,creado} lo que Aria sabe de ti
     borrados: {},      // {id: cuándo se borró} para que el borrado llegue a los otros dispositivos
     _mk: {},           // {ajustes: cuándo cambió, ...} para lo que no es lista
   };
@@ -312,6 +314,10 @@ export const borrarTarea = (id) => { datos.hechos = (datos.hechos || []).filter(
 export const guardarEvento = (e) => upsert('eventos', e);
 export const borrarEvento = (id) => quitar('eventos', id);
 export const marcarHecho = (h) => upsert('hechos', { ...h });
+export const guardarRecordatorio = (r) => upsert('recordatorios', { hecho: false, ...r });
+export const borrarRecordatorio = (id) => quitar('recordatorios', id);
+export const guardarMemoria = (m) => upsert('memoria', { creado: Date.now(), ...m });
+export const borrarMemoria = (id) => quitar('memoria', id);
 export const quitarHecho = (id) => quitar('hechos', id);
 
 export function guardarAjustes(a) { datos.ajustes = { ...datos.ajustes, ...a }; guardar(); }

@@ -57,6 +57,24 @@ Deno.serve(async (req) => {
     return json({ enviados: n });
   }
 
+  // recordatorios a una hora exacta: la tarea programada llama cada 5 minutos con { turno: "hora" }
+  if (body.turno === 'hora') {
+    const ahora = new Date(Date.now() - 5 * 3600e3);
+    const min = ahora.getUTCHours() * 60 + ahora.getUTCMinutes();
+    const aMin = (s: string) => { const [h, m] = String(s || '').split(':').map(Number); return h * 60 + (m || 0); };
+    const { data: filas } = await sb.from('nexo_avisos').select('user_id, avisos');
+    let total = 0;
+    for (const f of filas || []) {
+      const toca = (f.avisos || []).filter((a: Aviso & { hora?: string }) => a.turno === 'hora' && a.fecha === hoy && a.hora && aMin(a.hora) <= min && aMin(a.hora) > min - 60);
+      for (const a of toca) {
+        const { error: yaFue } = await sb.from('nexo_envios').insert({ clave: `${hoy}-hora-${a.id}` });
+        if (yaFue) continue;
+        total += await enviar(f.user_id, [a]);
+      }
+    }
+    return json({ turno: 'hora', hoy, total });
+  }
+
   const turno = body.turno === 'noche' ? 'noche' : 'manana';
   const clave = `${hoy}-${turno}`;
   const { error: yaFue } = await sb.from('nexo_envios').insert({ clave });
