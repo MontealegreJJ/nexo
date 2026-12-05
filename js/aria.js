@@ -478,7 +478,42 @@ function paraDecir(texto) {
     .replace(/°/g, ' grados').replace(/(\d)\s*%/g, '$1 por ciento')
     .replace(/\s+/g, ' ').trim();
 }
-export function hablar(texto, { alEmpezar, alTerminar, voz } = {}) {
+// ElevenLabs: voz de estudio desde la nube. Si falla o se acaban los créditos del mes, habla el celular.
+const LLAVE_SIN_ELEVEN = 'nexo.aria.elevenSin'; // mes en que se acabaron los créditos
+export const motorVoz = () => S.get().ajustes.aria?.motorVoz || 'celular';
+export const elevenAgotado = () => localStorage.getItem(LLAVE_SIN_ELEVEN) === hoy().slice(0, 7);
+let audio = null, turnoVoz = 0;
+
+export function hablar(texto, { alEmpezar, alTerminar, voz, soloCelular, vozEleven, alFallar } = {}) {
+  callar();
+  const mio = turnoVoz;
+  if (!soloCelular && (vozEleven || (motorVoz() === 'eleven' && !elevenAgotado()))) {
+    hablarEleven(texto, mio, { alEmpezar, alTerminar, vozEleven }).catch((e) => {
+      if (mio !== turnoVoz) return;
+      if (e?.sinCreditos) localStorage.setItem(LLAVE_SIN_ELEVEN, hoy().slice(0, 7));
+      alFallar?.(e);
+      hablarCelular(texto, { alEmpezar, alTerminar, voz });
+    });
+    return;
+  }
+  hablarCelular(texto, { alEmpezar, alTerminar, voz });
+}
+async function hablarEleven(texto, mio, { alEmpezar, alTerminar, vozEleven }) {
+  const data = await Nube.voz({ texto: paraDecir(texto), voz: vozEleven || S.get().ajustes.aria?.vozEleven || undefined });
+  if (mio !== turnoVoz) return; // mientras llegaba el audio, ya se pidió otra cosa
+  if (!(data instanceof Blob) || !data.size) throw new Error('La voz llegó vacía');
+  const url = URL.createObjectURL(new Blob([data], { type: 'audio/mpeg' }));
+  const a = new Audio(url);
+  audio = a;
+  let fin = false;
+  const terminar = () => { if (fin) return; fin = true; URL.revokeObjectURL(url); if (audio === a) audio = null; alTerminar?.(); };
+  a.onplay = () => alEmpezar?.();
+  a.onended = terminar;
+  a.onerror = terminar;
+  a.onpause = () => { if (!a.ended && audio !== a) terminar(); };
+  await a.play();
+}
+function hablarCelular(texto, { alEmpezar, alTerminar, voz } = {}) {
   if (!window.speechSynthesis) { alTerminar?.(); return; }
   speechSynthesis.cancel();
   // frase por frase: pausas naturales y evita que el navegador corte los textos largos
@@ -496,4 +531,10 @@ export function hablar(texto, { alEmpezar, alTerminar, voz } = {}) {
   });
   if (!frases.length) alTerminar?.();
 }
-export const callar = () => window.speechSynthesis?.cancel();
+export function callar() {
+  turnoVoz++;
+  if (audio) { const a = audio; audio = null; a.pause(); a.onended?.(); }
+  window.speechSynthesis?.cancel();
+}
+// voces de la cuenta de ElevenLabs (para Ajustes)
+export const vocesEleven = () => Nube.voz({ listar: true });

@@ -1,0 +1,102 @@
+// Aria · función "voz": convierte el texto de Aria en audio con ElevenLabs.
+// La clave queda aquí en la nube (nunca en la app). Si se acaban los créditos, la app vuelve a la voz del celular.
+// Recibe { texto, voz? } y devuelve el audio (mp3), o { listar: true } y devuelve las voces de la cuenta.
+// Secretos: ELEVENLABS_API_KEY. Opcionales: ELEVENLABS_VOZ (id de la voz por defecto) y ELEVENLABS_MODELO.
+import { createClient } from 'npm:@supabase/supabase-js@2';
+
+function llaveServicio() {
+  const clasica = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  if (clasica) return clasica;
+  try { const j = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') || '{}'); return Object.values(j)[0] as string; } catch { return ''; }
+}
+const sb = createClient(Deno.env.get('SUPABASE_URL')!, llaveServicio());
+const API = 'https://api.elevenlabs.io/v1';
+const TOPE_DIA = 300; // audios por día, para que un error no se coma los créditos
+const MAX_TEXTO = 1500;
+
+const cors = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+};
+const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+
+type Voz = { voice_id: string; name: string; category?: string; labels?: Record<string, string> };
+let vozPorDefecto = '';
+
+async function voces(clave: string): Promise<Voz[]> {
+  const r = await fetch(`${API}/voices`, { headers: { 'xi-api-key': clave } });
+  if (!r.ok) throw await errorDe(r);
+  return ((await r.json()).voices || []) as Voz[];
+}
+
+// una voz femenina por defecto (las clonadas o hechas por ti primero)
+async function elegirPorDefecto(clave: string) {
+  if (vozPorDefecto) return vozPorDefecto;
+  const vs = await voces(clave);
+  const fem = (v: Voz) => /female|femenin|mujer/i.test(Object.values(v.labels || {}).join(' '));
+  const propia = (v: Voz) => v.category === 'cloned' || v.category === 'generated' || v.category === 'professional';
+  const orden = [...vs].sort((a, b) => (Number(propia(b)) - Number(propia(a))) || (Number(fem(b)) - Number(fem(a))));
+  vozPorDefecto = orden[0]?.voice_id || '';
+  return vozPorDefecto;
+}
+
+async function errorDe(r: Response) {
+  let d: { detail?: { status?: string; message?: string } | string } = {};
+  try { d = await r.json(); } catch { /* sin cuerpo */ }
+  const det = typeof d.detail === 'object' ? d.detail : { message: String(d.detail || '') };
+  const st = det?.status || '';
+  const msg = det?.message || '';
+  if (st === 'quota_exceeded' || /quota|credits/i.test(msg)) return { status: 402, cuerpo: { error: 'Se acabaron los créditos de ElevenLabs de este mes', sinCreditos: true } };
+  if (r.status === 401) return { status: 502, cuerpo: { error: 'La clave de ElevenLabs no sirve o no tiene permiso: revísala en los secretos' } };
+  if (r.status === 429) return { status: 429, cuerpo: { error: 'ElevenLabs está ocupado, intenta en un momento' } };
+  return { status: 502, cuerpo: { error: `Error de ElevenLabs (${r.status}): ${msg.slice(0, 300)}` } };
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+
+  // solo con tu sesión
+  const jwt = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+  const { data: u } = await sb.auth.getUser(jwt);
+  if (!u?.user) return json({ error: 'Necesitas entrar con tu cuenta' }, 401);
+
+  const clave = Deno.env.get('ELEVENLABS_API_KEY');
+  if (!clave) return json({ error: 'Falta la clave de ElevenLabs (ELEVENLABS_API_KEY) en los secretos de Supabase' }, 500);
+
+  let body: { listar?: boolean; texto?: string; voz?: string };
+  try { body = await req.json(); } catch { return json({ error: 'Petición mal formada' }, 400); }
+
+  try {
+    if (body.listar) {
+      const vs = await voces(clave);
+      return json({ voces: vs.map((v) => ({ id: v.voice_id, nombre: v.name, tipo: v.category || '', rasgos: v.labels || {} })), porDefecto: await elegirPorDefecto(clave) });
+    }
+
+    const texto = String(body.texto || '').trim().slice(0, MAX_TEXTO);
+    if (!texto) return json({ error: 'Sin texto' }, 400);
+
+    // tope diario (hora de Colombia)
+    const dia = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
+    const llave = `voz-${u.user.id}-${dia}`;
+    const { data: uso } = await sb.from('nexo_envios').select('total').eq('clave', llave).maybeSingle();
+    const n = (uso?.total || 0) + 1;
+    if (n > TOPE_DIA) return json({ error: `Llegaste al tope de ${TOPE_DIA} audios por hoy` }, 429);
+    await sb.from('nexo_envios').upsert({ clave: llave, total: n });
+
+    const voz = body.voz || Deno.env.get('ELEVENLABS_VOZ') || await elegirPorDefecto(clave);
+    if (!voz) return json({ error: 'La cuenta de ElevenLabs no tiene voces' }, 500);
+    const modelo = Deno.env.get('ELEVENLABS_MODELO');
+    const r = await fetch(`${API}/text-to-speech/${encodeURIComponent(voz)}?output_format=mp3_44100_128`, {
+      method: 'POST',
+      headers: { 'xi-api-key': clave, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
+      body: JSON.stringify({ text: texto, ...(modelo ? { model_id: modelo } : {}) }),
+    });
+    if (!r.ok) { const e = await errorDe(r); return json(e.cuerpo, e.status); }
+    // octet-stream para que la app lo reciba como archivo (blob) y no como texto
+    return new Response(await r.arrayBuffer(), { headers: { ...cors, 'Content-Type': 'application/octet-stream' } });
+  } catch (e) {
+    const x = e as { status?: number; cuerpo?: unknown };
+    if (x?.cuerpo) return json(x.cuerpo, x.status || 502);
+    return json({ error: 'No pude hablar con ElevenLabs: ' + String(e).slice(0, 300) }, 502);
+  }
+});

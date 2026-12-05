@@ -187,6 +187,25 @@ export async function aria(payload) {
   return data;
 }
 
+// Voz de ElevenLabs: { texto, voz? } → audio (Blob); { listar: true } → { voces, porDefecto }
+export async function voz(payload) {
+  if (!estado.usuario) throw new Error('Para la voz de ElevenLabs entra con tu cuenta en Ajustes → Celular y PC');
+  if (navigator.onLine === false) throw new Error('Sin internet');
+  const c = await sb();
+  const { data, error } = await conTiempo(c.functions.invoke('voz', { body: payload }), 30000, 'La voz tardó demasiado');
+  if (error) {
+    let cuerpo = {};
+    try { cuerpo = (await error.context?.json()) || {}; } catch {}
+    let detalle = cuerpo.error || '';
+    if (!detalle && /not found|404/i.test(error.message || '')) detalle = 'La función de voz aún no está instalada en la nube';
+    if (!detalle && /failed to send|fetch/i.test(error.message || '')) detalle = 'No pude llegar a la función de voz (¿sin internet, o aún no está instalada?)';
+    const e = new Error(detalle || error.message || String(error));
+    if (cuerpo.sinCreditos) e.sinCreditos = true;
+    throw e;
+  }
+  return data;
+}
+
 // Sube la lista de próximos avisos (solo si cambió); el servidor los manda a su hora
 async function subirAvisos(forzar = false) {
   if (!estado.usuario) return;

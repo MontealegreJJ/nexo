@@ -1565,7 +1565,7 @@ function vAjustes() {
   </section>
   <section class="card"><h3>Atajo para anotar</h3><p class="muted chico">Abre <code>${esc(location.origin + location.pathname)}#nuevo?t=25k almuerzo</code> y queda listo para guardar. Sirve para atajos del celular y, más adelante, para el reloj.</p></section>
   <button class="btn peligro ancho" id="borrar-todo">${ic('basura')} Borrar todos los datos</button>
-  <p class="muted chico centro">Aria · versión 23</p>`;
+  <p class="muted chico centro">Aria · versión 24</p>`;
 }
 
 function vNube() {
@@ -1600,6 +1600,7 @@ function vAvisos() {
 }
 Nube.alEstado(() => { if (ruta().r === 'ajustes' && !document.querySelector('#nube-form input:focus')) render(); });
 
+const FRASE_PRUEBA = 'Buenas noches, jefe. Mañana trabajas de siete a diez de la noche, y se ve lluvia desde las tres de la tarde. Yo que tú, llevaría el impermeable.';
 montar.ajustes = () => {
   const ap = $('#aria-pers');
   if (ap) ap.onsubmit = (e) => { e.preventDefault(); S.guardarAjustes({ aria: { ...(S.get().ajustes.aria || {}), personalidad: new FormData(ap).get('personalidad').trim() } }); toast('Listo: Aria lo tendrá en cuenta desde la próxima conversación'); };
@@ -1608,12 +1609,28 @@ montar.ajustes = () => {
     const llenar = () => { const g = A.vozGuardada(); vs.innerHTML = '<option value="">Automática (la más natural)</option>' + A.voces().map((v) => `<option value="${esc(v.name)}" ${v.name === g ? 'selected' : ''}>${esc(v.name)} · ${esc(v.lang)}</option>`).join(''); };
     llenar();
     if (window.speechSynthesis && !A.voces().length) speechSynthesis.addEventListener('voiceschanged', llenar, { once: true });
-    vs.onchange = () => { A.elegirVozNombre(vs.value); A.hablar('Hola, jefe. Así sonaré de ahora en adelante.'); };
-    $('#aria-voz-probar').onclick = () => A.hablar('Buenas noches, jefe. Mañana trabajas de siete a diez de la noche, y se ve lluvia desde las tres de la tarde. Yo que tú, llevaría el impermeable.');
+    vs.onchange = () => { A.elegirVozNombre(vs.value); A.hablar('Hola, jefe. Así sonaré de ahora en adelante.', { soloCelular: true }); };
+    $('#aria-voz-probar').onclick = () => A.hablar(FRASE_PRUEBA, { soloCelular: true });
+  }
+  // voces de ElevenLabs (las de tu cuenta)
+  const es = $('#aria-eleven-sel'), nota = $('#aria-eleven-nota');
+  if (es) {
+    const avisar = (t) => { nota.textContent = t; nota.hidden = !t; };
+    A.vocesEleven().then(({ voces, porDefecto }) => {
+      const g = S.get().ajustes.aria?.vozEleven || porDefecto;
+      const desc = (v) => [v.rasgos?.gender === 'female' ? 'mujer' : v.rasgos?.gender === 'male' ? 'hombre' : '', v.rasgos?.accent || '', ['cloned', 'generated', 'professional'].includes(v.tipo) ? 'tuya' : ''].filter(Boolean).join(', ');
+      es.innerHTML = voces.map((v) => `<option value="${esc(v.id)}" ${v.id === g ? 'selected' : ''}>${esc(v.nombre)}${desc(v) ? ` · ${esc(desc(v))}` : ''}</option>`).join('') || '<option value="">Tu cuenta no tiene voces</option>';
+      avisar('');
+    }).catch((e) => { es.innerHTML = '<option value="">Sin voces</option>'; avisar(e.message); });
+    const probar = () => A.hablar(FRASE_PRUEBA, { vozEleven: es.value || undefined, alFallar: (e) => toast('ElevenLabs: ' + e.message) });
+    es.onchange = () => { S.guardarAjustes({ aria: { ...(S.get().ajustes.aria || {}), vozEleven: es.value } }); probar(); };
+    $('#aria-eleven-probar').onclick = probar;
   }
   $('#aria-aj')?.addEventListener('click', (e) => {
     const cb = e.target.closest('[data-cerebro]');
     if (cb) { S.guardarAjustes({ aria: { ...(S.get().ajustes.aria || {}), cerebro: cb.dataset.cerebro } }); render(); return; }
+    const mb = e.target.closest('[data-motor]');
+    if (mb) { S.guardarAjustes({ aria: { ...(S.get().ajustes.aria || {}), motorVoz: mb.dataset.motor } }); render(); return; }
     const o = e.target.closest('[data-olvidar]'), q = e.target.closest('[data-quitar-rec]');
     if (o) { const m = S.get().memoria.find((x) => x.id === o.dataset.olvidar); S.borrarMemoria(m.id); toast('Aria lo olvidó', () => S.guardarMemoria(m)); }
     if (q) { const r = S.get().recordatorios.find((x) => x.id === q.dataset.quitarRec); S.borrarRecordatorio(r.id); toast('Recordatorio quitado', () => S.guardarRecordatorio(r)); }
@@ -2040,6 +2057,7 @@ function vAriaAjustes() {
   const recs = (D.recordatorios || []).filter((r) => !r.hecho && r.fecha >= hoy()).sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora));
   const u = A.uso();
   const cer = A.cerebro();
+  const motor = A.motorVoz();
   return `<section class="card" id="aria-aj"><h3>${ic('chispa')} Aria</h3>
     <div class="campo"><label>Cerebro</label><div class="seg">${[['auto', 'Auto'], ['basico', 'Básico'], ['gemini', 'Gemini'], ['claude', 'Claude']].map(([k, l]) => `<button type="button" data-cerebro="${k}" class="${cer === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <p class="muted chico">${({
@@ -2048,8 +2066,14 @@ function vAriaAjustes() {
       gemini: 'Conversa de todo, gratis con un límite diario de Google. Necesita la clave gratis de Gemini en Supabase. Ojo: en el plan gratis Google usa lo que le mandas para mejorar sus productos.',
       claude: 'Conversa de todo y es la más lista. Necesita la clave de la API de Claude en Supabase (se paga aparte, por uso). Tus datos no se usan para entrenar.',
     })[cer]}</p></div>
-    <div class="campo"><label>Voz</label><div class="fila-voz"><select id="aria-voz-sel"><option value="">Automática (la más natural)</option></select><button type="button" class="btn chico" id="aria-voz-probar">${ic('volumen')} Probar</button></div>
-    <p class="muted chico">Las que dicen "Natural", "Online" o "Google" suenan menos robóticas. En el PC, Edge trae las mejores.</p></div>
+    <div class="campo"><label>Voz</label><div class="seg">${[['celular', 'Del celular'], ['eleven', 'ElevenLabs']].map(([k, l]) => `<button type="button" data-motor="${k}" class="${motor === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <p class="muted chico">${motor === 'eleven'
+      ? `Voz de estudio, mucho más natural. Necesita tu clave de ElevenLabs en Supabase (el plan gratis trae unos 10 minutos de voz al mes). ${A.elevenAgotado() ? '<b>Este mes ya se acabaron los créditos:</b> mientras tanto habla la voz del celular.' : 'Si se acaban los créditos o no hay internet, habla la voz del celular.'}`
+      : 'Gratis y sin internet. Las que dicen "Natural", "Online" o "Google" suenan menos robóticas. En el PC, Edge trae las mejores.'}</p>
+    ${motor === 'eleven' ? `<div class="fila-voz"><select id="aria-eleven-sel"><option value="">Cargando voces…</option></select><button type="button" class="btn chico" id="aria-eleven-probar">${ic('volumen')} Probar</button></div>
+    <p class="muted chico" id="aria-eleven-nota" hidden></p>
+    <label class="chico muted">Voz del celular (de respaldo)</label>` : ''}
+    <div class="fila-voz"><select id="aria-voz-sel"><option value="">Automática (la más natural)</option></select><button type="button" class="btn chico" id="aria-voz-probar">${ic('volumen')} Probar</button></div></div>
     <form class="form" id="aria-pers">
       <div class="campo"><label>Cómo quieres que sea (personalidad)</label><textarea name="personalidad" rows="3" placeholder="Ej.: más seria, que me hable de usted, que me eche más chistes, que me regañe si no duermo…">${esc(D.ajustes.aria?.personalidad || '')}</textarea></div>
       <button class="btn">Guardar personalidad</button>
