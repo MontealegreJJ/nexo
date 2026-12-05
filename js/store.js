@@ -26,6 +26,7 @@ export const CATEGORIAS_INGRESO = [
   { id: 'sueldo', nombre: 'Sueldo', color: '#f4f4f5' },
   { id: 'picap', nombre: 'Picap', color: '#e4e4e7' },
   { id: 'otros_ingresos', nombre: 'Otros ingresos', color: '#d4d4d8' },
+  { id: 'saldo_anterior', nombre: 'Plata de antes', color: '#a1a1aa' },
 ];
 const TODAS = [...CATEGORIAS_GASTO, ...CATEGORIAS_INGRESO];
 export const categoria = (id) => TODAS.find((c) => c.id === id) || { id, nombre: id || 'Sin categoría', color: '#c4c4c9' };
