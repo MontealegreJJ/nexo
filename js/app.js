@@ -10,6 +10,7 @@ import { interpretar, leerMonto } from './parser.js';
 import { ic } from './icons.js';
 import { vozDisponible, escuchar, detener, mensajeError } from './voz.js';
 import * as A from './aria.js';
+import { iniciarCosmos, PLANETAS } from './cosmos.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -31,23 +32,67 @@ function ruta() {
   return { r, id, q: new URLSearchParams(q || '') };
 }
 
+// Cada sección es un planeta. Al cambiar de planeta la vista "despega", las estrellas se estiran
+// y la nueva aterriza desde el planeta que tocaste.
+const cosmos = iniciarCosmos($('#cosmos'));
+const GRUPO = { tarjeta: 'tarjetas', deuda: 'deudas', ajustes: 'plan', nomina: 'plan' };
+let salto = null; // dónde tocaste el planeta (para que la vista salga de ahí)
+document.addEventListener('click', (e) => {
+  const p = e.target.closest('.planeta, .nucleo');
+  if (!p) return;
+  const r = p.getBoundingClientRect();
+  salto = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}, true);
+
 function render() {
+  const { r } = ruta();
+  const grupo = GRUPO[r] || r;
+  const cambia = render.grupo && grupo !== render.grupo && !['nuevo', 'voz'].includes(r);
+  if (cambia && !sinMovimiento) {
+    render.grupo = grupo;
+    const s = salto || { x: innerWidth / 2, y: innerHeight - 60 };
+    cosmos.saltar(s.x / innerWidth, 0.42);
+    view.classList.remove('aterriza', 'entra');
+    view.classList.add('sale');
+    clearTimeout(render.t);
+    render.t = setTimeout(() => { view.classList.remove('sale'); pintar(true); }, 170);
+    return;
+  }
+  render.grupo = grupo;
+  pintar(false);
+}
+
+function pintar(viaje) {
   const { r, id, q } = ruta();
   if (r === 'aria' && q.get('t')) { const t = q.get('t'); history.replaceState(null, '', '#aria'); render(); ariaEnviar(t); return; }
   if (r === 'nuevo' || r === 'voz') { history.replaceState(null, '', '#inicio'); render(); hojaMovimiento({ linea: q.get('t') || '', voz: r === 'voz' }); return; }
-  const vistas = { inicio: vInicio, movimientos: vMovimientos, tarjetas: vTarjetas, tarjeta: vTarjeta, deudas: vDeudas, deuda: vDeuda, plan: vPlan, ajustes: vAjustes, nomina: vNomina, semana: vSemana, aria: vAria };
+  const vistas = { inicio: vInicio, movimientos: vMovimientos, tarjetas: vTarjetas, tarjeta: vTarjeta, deudas: vDeudas, deuda: vDeuda, plan: vPlan, ajustes: vAjustes, nomina: vNomina, semana: vSemana, aria: vAria, chat: vChat };
   const f = vistas[r] || vInicio;
-  const nueva = r !== render.ultima || id !== render.ultimoId;
+  const nueva = r !== pintar.ultima || id !== pintar.ultimoId;
   const y = nueva ? 0 : window.scrollY;
+  const grupo = GRUPO[r] || r;
+  if (document.body.dataset.planeta !== grupo) {
+    document.body.dataset.planeta = grupo;
+    cosmos.tinte((PLANETAS[grupo] || PLANETAS.aria).rgb);
+    const hz = $('#horizonte'); hz.classList.remove('llega'); void hz.offsetWidth; hz.classList.add('llega');
+  }
+  document.body.classList.toggle('en-aria', r === 'aria');
+  document.body.classList.toggle('en-chat', r === 'chat');
   view.innerHTML = f(id);
-  if (nueva) { view.classList.remove('entra'); void view.offsetWidth; view.classList.add('entra'); }
-  render.ultima = r; render.ultimoId = id;
+  if (viaje) {
+    const s = salto || { x: innerWidth / 2, y: innerHeight - 60 };
+    const caja = view.getBoundingClientRect();
+    view.style.setProperty('--ox', `${s.x - caja.left}px`);
+    view.style.setProperty('--oy', `${s.y - caja.top + window.scrollY}px`);
+    view.classList.remove('aterriza', 'entra'); void view.offsetWidth; view.classList.add('aterriza');
+    salto = null;
+  } else if (nueva) { view.classList.remove('entra', 'aterriza'); void view.offsetWidth; view.classList.add('entra'); }
+  pintar.ultima = r; pintar.ultimoId = id;
   window.scrollTo(0, y);
   contar();
-  const tab = { tarjeta: 'tarjetas', deuda: 'deudas', ajustes: 'plan', nomina: 'plan' }[r] || r;
-  $$('.tabs a').forEach((a) => a.classList.toggle('on', a.dataset.r === tab));
-  document.body.classList.toggle('en-aria', r === 'aria');
-  if (r !== 'aria') ariaSalir();
+  $$('.planeta').forEach((a) => a.classList.toggle('on', a.dataset.r === grupo));
+  if (r !== 'aria' && r !== 'chat') ariaSalir();
+  if (r !== 'aria') ariaMicApagar();
   montar[r]?.(id);
 }
 window.addEventListener('hashchange', render);
@@ -63,7 +108,7 @@ if (!S.get().ajustes.deseosIniciales) {
   ].filter((d) => !ya.has(d.id) && !(S.get().borrados || {})[d.id]).forEach((d) => S.guardarDeseo(d));
   S.guardarAjustes({ deseosIniciales: true });
 }
-S.alCambiar(() => { if (ruta().r === 'aria') return; if (!document.querySelector('.hoja-fondo:not(.saliendo)')) render(); else render.pendiente = true; });
+S.alCambiar(() => { if (['aria', 'chat'].includes(ruta().r)) return; if (!document.querySelector('.hoja-fondo:not(.saliendo)')) render(); else render.pendiente = true; });
 
 const sinMovimiento = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const vibrar = (ms = 12) => { try { if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(ms); } catch {} };
@@ -145,7 +190,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrarHoja
 
 const cabHoja = (titulo) => `<div class="hoja-cab"><h2>${esc(titulo)}</h2><button class="icono" data-cerrar aria-label="Cerrar">${ic('cerrar')}</button></div>`;
 const barra = (pct, color) => `<div class="barra"><i style="width:${Math.min(100, Math.max(0, pct * 100)).toFixed(1)}%;${color ? `background:${color}` : ''}"></i></div>`;
-const colorPct = (p) => (p > 1 ? 'var(--rojo)' : p >= (S.get().ajustes.alertaPct || 80) / 100 ? 'var(--texto)' : 'var(--gris)');
+const colorPct = (p) => (p > 1 ? 'var(--rojo)' : p >= (S.get().ajustes.alertaPct || 80) / 100 ? 'var(--amarillo)' : '');
 // texto oscuro sobre tarjetas claras
 const textoSobre = (hex) => { const n = parseInt(String(hex || '#333').slice(1), 16); const l = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; return l > 0.55 ? '#0b0b0c' : '#fafafa'; };
 const nombreTarjeta = (id) => S.get().tarjetas.find((t) => t.id === id)?.nombre || 'Tarjeta';
@@ -1628,7 +1673,7 @@ function vAjustes() {
   </section>
   <section class="card"><h3>Atajo para anotar</h3><p class="muted chico">Abre <code>${esc(location.origin + location.pathname)}#nuevo?t=25k almuerzo</code> y queda listo para guardar. Sirve para atajos del celular y, más adelante, para el reloj.</p></section>
   <button class="btn peligro ancho" id="borrar-todo">${ic('basura')} Borrar todos los datos</button>
-  <p class="muted chico centro">Aria · versión 26</p>`;
+  <p class="muted chico centro">Aria · versión 27</p>`;
 }
 
 function vNube() {
@@ -1861,6 +1906,8 @@ $('#fab').onclick = () => hojaMovimiento();
 })();
 
 // ---------- Aria ----------
+// El orbe vive siempre en el centro de la galaxia (#nucleo). En #aria crece y sube al centro de la
+// pantalla (modo voz, con subtítulos); en #chat se queda abajo y la conversación va en burbujas.
 let ariaEstado = 'reposo', ariaOcupada = false, ariaPulso = 0, ariaOrbe = null;
 const ARIA_ESTADOS = { reposo: 'En línea', escuchando: 'Te escucho', pensando: 'Procesando', haciendo: 'Ejecutando', hablando: 'Hablando' };
 let ariaReloj = null;
@@ -1879,9 +1926,11 @@ function burbujaAria(it, k) {
   return `<div class="msg accion ${a.deshecho ? 'off' : ''}"><span class="acc-ic">${ic(icono)}</span><span class="txt"><b>${esc(a.titulo)}</b><small>${esc(a.detalle || '')}</small></span>${botones}</div>`;
 }
 
+const hudLinea = () => `<div class="hud-linea"><b>ARIA</b><i></i><span id="aria-estado">${ARIA_ESTADOS[ariaEstado]}</span><i></i><span>${A.CEREBROS[A.cerebro()]}</span></div>`;
+
+// La pantalla del orbe: el orbe grande (es el mismo del centro, que sube), datos alrededor y subtítulos
 function vAria() {
   const items = A.vista();
-  const vacio = !items.length;
   const D = S.get();
   const caja = F.cajaHoy(D);
   let sigue = '—';
@@ -1892,18 +1941,36 @@ function vAria() {
     }
   } catch {}
   const hora = T.hora12(new Date().getHours() * 60 + new Date().getMinutes());
-  return `<section class="aria ${vacio ? 'vacia' : ''}">
+  // solo lo último que hablaron: desde tu último mensaje
+  let desde = -1;
+  items.forEach((it, k) => { if (it.de === 'yo') desde = k; });
+  const ultimos = desde >= 0 ? items.slice(desde).map((it, j) => burbujaAria(it, desde + j)).join('') : `<div class="msg ella">${esc(A.saludo())}</div>`;
+  return `<section class="aria-vista">
     <div class="hud">
       <i class="esq a"></i><i class="esq b"></i><i class="esq c"></i><i class="esq d"></i>
       <div class="hud-dato i1"><small>Hora</small><b id="hud-hora">${hora}</b></div>
       <div class="hud-dato d1"><small>Kennedy</small><b id="hud-clima">…</b></div>
-      <div class="aria-orbe"><canvas id="orbe" aria-hidden="true"></canvas></div>
       <div class="hud-dato i2"><small>Disponible</small><b>${caja !== null ? plata(caja) : '—'}</b></div>
       <div class="hud-dato d2"><small>Sigue</small><b>${esc(sigue)}</b></div>
     </div>
-    <div class="aria-cab">
+    ${hudLinea()}
+    <div class="subtitulos" id="aria-sub" aria-live="polite">${ultimos}</div>
+    <div class="aria-sug" id="aria-sug" ${desde >= 0 ? 'hidden' : ''}>${ARIA_SUG.map((t) => `<button class="chip" data-aria-sug="${esc(t)}">${esc(t.trim())}${t.endsWith(' ') ? '…' : ''}</button>`).join('')}</div>
+    <div class="aria-botones">
+      <button class="btn chico" id="aria-voz" aria-label="Voz de Aria">${ic(A.vozActiva() ? 'volumen' : 'silencio')} ${A.vozActiva() ? 'Con voz' : 'Sin voz'}</button>
+      <a class="btn chico" href="#chat">${ic('lista')} Ver el chat</a>
+    </div>
+  </section>`;
+}
+
+// La pestaña del chat: toda la conversación del día en burbujas
+function vChat() {
+  const items = A.vista();
+  const vacio = !items.length;
+  return `<section class="chat-vista">
+    <div class="chat-cab">
       <button class="icono" id="aria-voz" aria-label="Voz de Aria" title="Que Aria hable">${ic(A.vozActiva() ? 'volumen' : 'silencio')}</button>
-      <div class="hud-linea"><b>ARIA</b><i></i><span id="aria-estado">${ARIA_ESTADOS[ariaEstado]}</span><i></i><span>${A.CEREBROS[A.cerebro()]}</span></div>
+      ${hudLinea()}
       <button class="icono" id="aria-nueva" aria-label="Nueva conversación" title="Nueva conversación">${ic('nuevo')}</button>
     </div>
     <div class="aria-chat" id="aria-chat">
@@ -1914,7 +1981,7 @@ function vAria() {
   </section>
   <form class="aria-barra" id="aria-form" autocomplete="off">
     ${vozDisponible ? `<button type="button" class="mic" id="aria-mic" aria-label="Hablarle a Aria">${ic('mic')}</button>` : ''}
-    <input id="aria-txt" placeholder="Escríbele o háblale a Aria…" enterkeyhint="send">
+    <input id="aria-txt" placeholder="Escríbele a Aria…" enterkeyhint="send">
     <button class="enviar" aria-label="Enviar">${ic('enviar')}</button>
   </form>`;
 }
@@ -1925,13 +1992,17 @@ function ariaPoner(estado) {
   if (el) el.textContent = ARIA_ESTADOS[estado] || '';
   document.body.dataset.aria = estado;
 }
-function ariaAbajo() { requestAnimationFrame(() => window.scrollTo({ top: document.body.scrollHeight, behavior: sinMovimiento ? 'auto' : 'smooth' })); }
+const ariaZona = () => $('#aria-chat') || $('#aria-sub');
+function ariaAbajo() {
+  const z = ariaZona();
+  if (z?.id === 'aria-sub') { z.scrollTop = z.scrollHeight; return; }
+  requestAnimationFrame(() => window.scrollTo({ top: document.body.scrollHeight, behavior: sinMovimiento ? 'auto' : 'smooth' }));
+}
 function ariaAgregar(html) {
-  const c = $('#aria-chat');
+  const c = ariaZona();
   if (!c) return;
   c.insertAdjacentHTML('beforeend', html);
   c.lastElementChild.classList.add('nuevo');
-  $('.aria')?.classList.remove('vacia');
   $('#aria-sug')?.setAttribute('hidden', '');
   ariaAbajo();
 }
@@ -1941,9 +2012,13 @@ async function ariaEnviar(texto, { porVoz = false } = {}) {
   if (!texto || ariaOcupada) return;
   ariaOcupada = true;
   A.callar();
-  if (ruta().r !== 'aria') location.hash = '#aria';
+  const r = ruta().r;
+  if (r !== 'aria' && r !== 'chat') { location.hash = '#aria'; await new Promise((ok) => setTimeout(ok, 450)); }
+  const sub = $('#aria-sub');
+  if (sub) sub.innerHTML = ''; // en la pantalla del orbe solo se ve lo último
   ariaAgregar(burbujaAria({ de: 'yo', texto }));
-  ariaAgregar('<div class="msg ella escribiendo" id="aria-esc"><i></i><i></i><i></i></div>');
+  const ESC = '<div class="msg ella escribiendo" id="aria-esc"><i></i><i></i><i></i></div>';
+  ariaAgregar(ESC);
   const dichos = [];
   await A.enviar(texto, {
     alEstado: (e) => ariaPoner(e),
@@ -1951,10 +2026,10 @@ async function ariaEnviar(texto, { porVoz = false } = {}) {
       $('#aria-esc')?.remove();
       const k = A.vista().indexOf(it);
       ariaAgregar(burbujaAria(it, k));
-      if (it.de === 'aria') escribirAria($('#aria-chat').lastElementChild, it.texto);
+      if (it.de === 'aria') escribirAria(ariaZona()?.lastElementChild, it.texto);
       if (it.de === 'aria') dichos.push(it.texto);
       if (it.de === 'accion' || it.de === 'error') vibrar(20);
-      ariaAgregar('<div class="msg ella escribiendo" id="aria-esc"><i></i><i></i><i></i></div>');
+      ariaAgregar(ESC);
     },
   });
   $('#aria-esc')?.remove();
@@ -1964,7 +2039,31 @@ async function ariaEnviar(texto, { porVoz = false } = {}) {
   } else ariaPoner('reposo');
 }
 
-function ariaSalir() { if (ariaOrbe) { ariaOrbe.parar(); ariaOrbe = null; } clearInterval(ariaReloj); A.callar(); detener(); }
+// Saliste de Aria y del chat: se calla y deja de escuchar (el orbe sigue vivo en el centro)
+function ariaSalir() { clearInterval(ariaReloj); A.callar(); detener(); if (ariaEstado !== 'reposo' && !ariaOcupada) ariaPoner('reposo'); }
+function ariaMicApagar() { $('#dock-mic')?.classList.remove('on'); }
+
+// Escuchar con el micrófono; lo que vas diciendo se ve mientras hablas
+function ariaEscuchar({ alParcial, alFin, boton }) {
+  if (ariaEstado === 'escuchando') { detener(); return; }
+  A.callar();
+  boton?.classList.add('on'); ariaPoner('escuchando');
+  escuchar({
+    alParcial: (t) => { alParcial?.(t); ariaPulso = Math.min(0.6, ariaPulso + 0.15); },
+    alFinal: (t) => alFin(t),
+    alError: (c) => { if (c !== 'no-speech' && c !== 'aborted') toast(mensajeError(c)); },
+    alTerminar: () => { boton?.classList.remove('on'); if (ariaEstado === 'escuchando') ariaPoner('reposo'); },
+  });
+}
+function ariaEscucharOrbe() {
+  if (!vozDisponible) { location.hash = '#chat'; toast('Este navegador no deja usar el micrófono: escríbele'); return; }
+  const sub = $('#aria-sub');
+  ariaEscuchar({
+    boton: $('#dock-mic'),
+    alParcial: (t) => { if (sub) { sub.innerHTML = `<div class="msg yo">${esc(t)}</div>`; $('#aria-sug')?.setAttribute('hidden', ''); } },
+    alFin: (t) => ariaEnviar(t, { porVoz: true }),
+  });
+}
 
 // El texto de Aria aparece letra por letra, como en una consola
 function escribirAria(el, texto) {
@@ -1996,7 +2095,8 @@ async function hudClima() {
 }
 function hudHora() { const el = $('#hud-hora'); if (el) el.textContent = T.hora12(new Date().getHours() * 60 + new Date().getMinutes()); }
 
-// El orbe: una esfera de puntos que respira, gira y se deforma según lo que Aria esté haciendo
+// El orbe: una esfera de puntos de colores que respira, gira y se deforma según lo que Aria esté haciendo.
+// Pequeño (en el centro de la galaxia) se dibuja sencillo; grande (en #aria) trae el panel con marcas y radar.
 function orbeAria(canvas) {
   const ctx = canvas.getContext('2d');
   const N = 220, pts = [];
@@ -2004,111 +2104,130 @@ function orbeAria(canvas) {
     const y = 1 - (i / (N - 1)) * 2, r = Math.sqrt(1 - y * y), th = i * 2.399963;
     pts.push([Math.cos(th) * r, y, Math.sin(th) * r]);
   }
-  let rot = 0, energia = 0, vivo = true, ultimo = performance.now();
+  let rot = 0, energia = 0, ultimo = performance.now();
   const VEL = { reposo: 0.25, escuchando: 0.6, pensando: 1.8, haciendo: 2.2, hablando: 0.7 };
-  const ENE = { reposo: 0.04, escuchando: 0.22, pensando: 0.12, haciendo: 0.16, hablando: 0.2 };
+  const ENE = { reposo: 0.05, escuchando: 0.22, pensando: 0.12, haciendo: 0.16, hablando: 0.2 };
+  // dos colores por estado: de arriba a abajo de la esfera
+  const COL = {
+    reposo: [[103, 232, 249], [167, 139, 250]],
+    escuchando: [[110, 231, 183], [34, 211, 238]],
+    pensando: [[232, 121, 249], [139, 92, 246]],
+    haciendo: [[252, 211, 77], [244, 114, 182]],
+    hablando: [[125, 211, 252], [196, 181, 253]],
+  };
+  const c1 = [103, 232, 249], c2 = [167, 139, 250];
+  const rgba = (c, a) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
   function cuadro(ahora) {
-    if (!vivo || !canvas.isConnected) return;
+    requestAnimationFrame(cuadro);
+    if (document.hidden) return;
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    const chico = w < 150;
+    if (chico && ahora - ultimo < 30) return; // pequeño: ~33 fps basta
     const dt = Math.min(0.05, (ahora - ultimo) / 1000); ultimo = ahora;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const w = canvas.clientWidth, h = canvas.clientHeight;
-    if (canvas.width !== Math.round(w * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
+    if (!w || !h) return;
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
     const st = ariaEstado;
+    const [o1, o2] = COL[st] || COL.reposo;
+    for (let k = 0; k < 3; k++) { c1[k] += (o1[k] - c1[k]) * Math.min(1, dt * 4); c2[k] += (o2[k] - c2[k]) * Math.min(1, dt * 4); }
     const habla = st === 'hablando' ? 0.5 + 0.5 * Math.sin(ahora / 90) * Math.sin(ahora / 230) : 0;
     energia += ((ENE[st] || 0.05) + ariaPulso + habla * 0.15 - energia) * Math.min(1, dt * 5);
     ariaPulso *= 0.92;
     rot += (VEL[st] || 0.3) * dt;
-    const cx = w / 2, cy = h / 2, R = Math.min(w, h) * 0.22 * (1 + 0.04 * Math.sin(ahora / 900) + energia * 0.25);
-    // halo
+    const cx = w / 2, cy = h / 2, R = Math.min(w, h) * (chico ? 0.27 : 0.22) * (1 + 0.04 * Math.sin(ahora / 900) + energia * 0.25);
+    // halo de colores
     const g = ctx.createRadialGradient(cx, cy, R * 0.2, cx, cy, R * 1.9);
-    g.addColorStop(0, `rgba(255,255,255,${0.10 + energia * 0.35})`);
-    g.addColorStop(0.5, `rgba(200,200,210,${0.04 + energia * 0.1})`);
+    g.addColorStop(0, rgba(c1, 0.22 + energia * 0.4));
+    g.addColorStop(0.5, rgba(c2, 0.10 + energia * 0.15));
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R * 1.9, 0, 7); ctx.fill();
-    // panel: marcas como de reloj, arcos segmentados y esquinas
-    const Rh = Math.min(w, h) * 0.46;
-    ctx.save(); ctx.translate(cx, cy);
-    ctx.rotate(-rot * 0.15);
-    for (let k = 0; k < 72; k++) {
-      const a = (k / 72) * Math.PI * 2, largo = k % 6 === 0 ? 8 : 3;
-      ctx.strokeStyle = `rgba(255,255,255,${(k % 6 === 0 ? 0.35 : 0.14) + energia * 0.3})`;
-      ctx.beginPath(); ctx.moveTo(Math.cos(a) * Rh, Math.sin(a) * Rh); ctx.lineTo(Math.cos(a) * (Rh - largo), Math.sin(a) * (Rh - largo)); ctx.stroke();
+    if (!chico) {
+      // panel: marcas como de reloj, arcos segmentados y radar
+      const Rh = Math.min(w, h) * 0.46;
+      ctx.save(); ctx.translate(cx, cy);
+      ctx.rotate(-rot * 0.15);
+      for (let k = 0; k < 72; k++) {
+        const a = (k / 72) * Math.PI * 2, largo = k % 6 === 0 ? 8 : 3;
+        ctx.strokeStyle = rgba(k % 12 < 6 ? c1 : c2, (k % 6 === 0 ? 0.45 : 0.18) + energia * 0.3);
+        ctx.beginPath(); ctx.moveTo(Math.cos(a) * Rh, Math.sin(a) * Rh); ctx.lineTo(Math.cos(a) * (Rh - largo), Math.sin(a) * (Rh - largo)); ctx.stroke();
+      }
+      ctx.rotate(rot * 0.15 + rot * 0.5);
+      ctx.lineWidth = 2;
+      for (let k = 0; k < 3; k++) {
+        ctx.strokeStyle = rgba(k === 1 ? c2 : c1, 0.3 + energia * 0.5);
+        ctx.beginPath(); ctx.arc(0, 0, Rh * 0.88, k * 2.094, k * 2.094 + 1.2 + energia * 0.8); ctx.stroke();
+      }
+      ctx.rotate(-rot * 1.2);
+      ctx.lineWidth = 1; ctx.setLineDash([2, 5]);
+      ctx.strokeStyle = rgba(c2, 0.25 + energia * 0.3);
+      ctx.beginPath(); ctx.arc(0, 0, Rh * 0.78, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      if (st === 'pensando' || st === 'haciendo' || st === 'escuchando') { // barrido de radar
+        const ang = ahora / (st === 'escuchando' ? 600 : 300);
+        const gr = ctx.createConicGradient ? ctx.createConicGradient(ang - 0.9, 0, 0) : null;
+        if (gr) { gr.addColorStop(0, rgba(c1, 0)); gr.addColorStop(0.14, rgba(c1, 0.22)); gr.addColorStop(0.15, rgba(c1, 0)); ctx.rotate(rot * 0.65); ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, 0, Rh * 0.86, 0, Math.PI * 2); ctx.fill(); }
+      }
+      ctx.restore();
     }
-    ctx.rotate(rot * 0.15 + rot * 0.5);
-    ctx.lineWidth = 2;
-    for (let k = 0; k < 3; k++) {
-      ctx.strokeStyle = `rgba(255,255,255,${0.18 + energia * 0.5})`;
-      ctx.beginPath(); ctx.arc(0, 0, Rh * 0.88, k * 2.094, k * 2.094 + 1.2 + energia * 0.8); ctx.stroke();
-    }
-    ctx.rotate(-rot * 1.2);
-    ctx.lineWidth = 1; ctx.setLineDash([2, 5]);
-    ctx.strokeStyle = `rgba(255,255,255,${0.16 + energia * 0.3})`;
-    ctx.beginPath(); ctx.arc(0, 0, Rh * 0.78, 0, Math.PI * 2); ctx.stroke();
-    ctx.setLineDash([]);
-    if (st === 'pensando' || st === 'haciendo' || st === 'escuchando') { // barrido de radar
-      const ang = ahora / (st === 'escuchando' ? 600 : 300);
-      const gr = ctx.createConicGradient ? ctx.createConicGradient(ang - 0.9, 0, 0) : null;
-      if (gr) { gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.14, 'rgba(255,255,255,0.16)'); gr.addColorStop(0.15, 'rgba(255,255,255,0)'); ctx.rotate(rot * 0.65); ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, 0, Rh * 0.86, 0, Math.PI * 2); ctx.fill(); }
-    }
-    ctx.restore();
     // anillos
-    ctx.lineWidth = 1;
+    ctx.lineWidth = chico ? 1.2 : 1;
     for (let k = 0; k < 2; k++) {
-      ctx.strokeStyle = `rgba(255,255,255,${0.10 + energia * 0.4 - k * 0.04})`;
+      ctx.strokeStyle = rgba(k ? c2 : c1, 0.22 + energia * 0.4 - k * 0.04);
       ctx.beginPath();
       const a0 = rot * (k ? -1.3 : 1.7) + k * 2;
       ctx.arc(cx, cy, R * (1.32 + k * 0.16), a0, a0 + (st === 'pensando' || st === 'haciendo' ? 4.2 : 1.6 + energia * 3));
       ctx.stroke();
     }
-    // puntos
+    // puntos: el color va de c1 (arriba) a c2 (abajo)
     const cr = Math.cos(rot), sr = Math.sin(rot), inc = 0.35, ci = Math.cos(inc), si = Math.sin(inc);
     const t = ahora / 1000;
+    const tam = chico ? 0.55 : 1;
     for (const [x0, y0, z0] of pts) {
       const x1 = x0 * cr + z0 * sr, z1 = -x0 * sr + z0 * cr;
       const y2 = y0 * ci - z1 * si, z2 = y0 * si + z1 * ci;
       const onda = 1 + energia * 0.55 * Math.sin(4 * y0 + 3 * x0 + t * (st === 'hablando' ? 9 : 3));
       const p = 1.9 / (2.6 - z2);
       const sx = cx + x1 * R * onda * p, sy = cy + y2 * R * onda * p;
-      const a = 0.18 + 0.82 * ((z2 + 1) / 2);
-      ctx.fillStyle = `rgba(244,244,245,${a})`;
-      ctx.beginPath(); ctx.arc(sx, sy, (0.7 + (z2 + 1) * 0.9) * (1 + energia), 0, 7); ctx.fill();
+      const a = 0.25 + 0.75 * ((z2 + 1) / 2);
+      const m = (y2 + 1) / 2;
+      ctx.fillStyle = `rgba(${(c1[0] + (c2[0] - c1[0]) * m) | 0},${(c1[1] + (c2[1] - c1[1]) * m) | 0},${(c1[2] + (c2[2] - c1[2]) * m) | 0},${a})`;
+      ctx.beginPath(); ctx.arc(sx, sy, (0.7 + (z2 + 1) * 0.9) * (1 + energia) * tam, 0, 7); ctx.fill();
     }
     // núcleo
-    const n = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * 0.45);
-    n.addColorStop(0, `rgba(255,255,255,${0.5 + energia})`); n.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = n; ctx.beginPath(); ctx.arc(cx, cy, R * 0.45, 0, 7); ctx.fill();
-    requestAnimationFrame(cuadro);
+    const n = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * 0.5);
+    n.addColorStop(0, `rgba(255,255,255,${0.55 + energia})`); n.addColorStop(0.4, rgba(c1, 0.35 + energia * 0.4)); n.addColorStop(1, rgba(c2, 0));
+    ctx.fillStyle = n; ctx.beginPath(); ctx.arc(cx, cy, R * 0.5, 0, 7); ctx.fill();
   }
   requestAnimationFrame(cuadro);
-  return { parar: () => { vivo = false; } };
 }
 
-montar.aria = () => {
-  ariaOrbe?.parar();
-  ariaOrbe = orbeAria($('#orbe'));
+// El orbe arranca una sola vez y no se apaga nunca
+ariaOrbe = orbeAria($('#orbe'));
+$('#nucleo').addEventListener('click', (e) => {
+  ariaPulso = 0.5;
+  if (ruta().r !== 'aria') return; // te lleva a Aria
+  e.preventDefault();
+  if (ariaEstado === 'hablando') { A.callar(); ariaPoner('reposo'); return; }
+  ariaEscucharOrbe(); // en la pantalla de Aria: tocar el orbe es hablarle
+});
+$('#dock-mic').addEventListener('click', () => {
+  if (ariaEstado === 'hablando') { A.callar(); ariaPoner('reposo'); }
+  ariaEscucharOrbe();
+});
+
+// lo que comparten la pantalla del orbe y el chat
+function montarAriaComun() {
   ariaPoner(ariaEstado);
-  clearInterval(ariaReloj); ariaReloj = setInterval(hudHora, 15000); hudClima();
-  ariaAbajo();
-  const txt = $('#aria-txt');
-  $('#aria-form').onsubmit = (e) => { e.preventDefault(); const t = txt.value; txt.value = ''; ariaEnviar(t); };
-  $('#aria-voz').onclick = () => { const on = !A.vozActiva(); A.ponerVoz(on); if (!on) A.callar(); $('#aria-voz').innerHTML = ic(on ? 'volumen' : 'silencio'); toast(on ? 'Aria te contesta en voz alta' : 'Aria solo escribe (si le hablas con el micrófono, igual te contesta en voz)'); };
-  $('#aria-nueva').onclick = () => { if (ariaOcupada) return; A.reiniciar(); A.callar(); render(); toast('Conversación nueva'); };
-  $('.aria-orbe').onclick = () => { ariaPulso = 0.5; if (ariaEstado === 'hablando') { A.callar(); ariaPoner('reposo'); } };
-  const mic = $('#aria-mic');
-  if (mic) mic.onclick = () => {
-    if (ariaEstado === 'escuchando') { detener(); return; }
-    A.callar();
-    mic.classList.add('on'); ariaPoner('escuchando');
-    escuchar({
-      alParcial: (t) => { txt.value = t; ariaPulso = Math.min(0.6, ariaPulso + 0.15); },
-      alFinal: (t) => { txt.value = ''; ariaEnviar(t, { porVoz: true }); },
-      alError: (c) => { if (c !== 'no-speech' && c !== 'aborted') toast(mensajeError(c)); },
-      alTerminar: () => { mic.classList.remove('on'); if (ariaEstado === 'escuchando') ariaPoner('reposo'); },
-    });
+  const voz = $('#aria-voz');
+  if (voz) voz.onclick = () => {
+    const on = !A.vozActiva(); A.ponerVoz(on); if (!on) A.callar();
+    voz.innerHTML = voz.classList.contains('icono') ? ic(on ? 'volumen' : 'silencio') : `${ic(on ? 'volumen' : 'silencio')} ${on ? 'Con voz' : 'Sin voz'}`;
+    toast(on ? 'Aria te contesta en voz alta' : 'Aria solo escribe (si le hablas con el micrófono, igual te contesta en voz)');
   };
-  $('#aria-chat').onclick = (e) => {
+  const zona = ariaZona();
+  if (zona) zona.onclick = (e) => {
     const b = e.target.closest('[data-aria-deshacer]');
     if (!b) return;
     const it = A.vista()[Number(b.dataset.ariaDeshacer)];
@@ -2117,12 +2236,34 @@ montar.aria = () => {
     b.closest('.msg').outerHTML = burbujaAria(it);
     toast('Deshecho');
   };
-  $('#aria-sug').onclick = (e) => {
+  const sug = $('#aria-sug');
+  if (sug) sug.onclick = (e) => {
     const b = e.target.closest('[data-aria-sug]');
     if (!b) return;
     const t = b.dataset.ariaSug;
-    if (t.endsWith(' ')) { txt.value = t; txt.focus(); } else ariaEnviar(t);
+    if (t.endsWith(' ')) { if (ruta().r !== 'chat') location.hash = '#chat'; setTimeout(() => { const i = $('#aria-txt'); if (i) { i.value = t; i.focus(); } }, 500); }
+    else ariaEnviar(t);
   };
+}
+
+montar.aria = () => {
+  montarAriaComun();
+  clearInterval(ariaReloj); ariaReloj = setInterval(hudHora, 15000); hudClima();
+  ariaAbajo();
+};
+
+montar.chat = () => {
+  montarAriaComun();
+  ariaAbajo();
+  const txt = $('#aria-txt');
+  $('#aria-form').onsubmit = (e) => { e.preventDefault(); const t = txt.value; txt.value = ''; ariaEnviar(t); };
+  $('#aria-nueva').onclick = () => { if (ariaOcupada) return; A.reiniciar(); A.callar(); render(); toast('Conversación nueva'); };
+  const mic = $('#aria-mic');
+  if (mic) mic.onclick = () => ariaEscuchar({
+    boton: mic,
+    alParcial: (t) => { txt.value = t; },
+    alFin: (t) => { txt.value = ''; ariaEnviar(t, { porVoz: true }); },
+  });
 };
 
 function vAriaAjustes() {

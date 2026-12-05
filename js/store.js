@@ -5,33 +5,33 @@ import { uid, hoy } from './util.js';
 const KEY = 'nexo.datos.v1';
 
 export const CATEGORIAS_GASTO = [
-  { id: 'comida', nombre: 'Comida', color: '#f4f4f5' },
-  { id: 'mercado', nombre: 'Mercado', color: '#e4e4e7' },
-  { id: 'transporte', nombre: 'Transporte', color: '#d4d4d8' },
-  { id: 'gasolina', nombre: 'Gasolina', color: '#c4c4c9' },
-  { id: 'moto', nombre: 'Moto', color: '#a1a1aa' },
-  { id: 'universidad', nombre: 'Universidad', color: '#8e8e96' },
-  { id: 'salidas', nombre: 'Salidas', color: '#71717a' },
-  { id: 'juegos', nombre: 'Juegos', color: '#63636b' },
-  { id: 'suscripciones', nombre: 'Suscripciones', color: '#f4f4f5' },
-  { id: 'hogar', nombre: 'Hogar y servicios', color: '#e4e4e7' },
-  { id: 'celular', nombre: 'Celular e internet', color: '#d4d4d8' },
-  { id: 'salud', nombre: 'Salud', color: '#c4c4c9' },
-  { id: 'ropa', nombre: 'Ropa', color: '#a1a1aa' },
-  { id: 'tecnologia', nombre: 'Tecnología', color: '#8e8e96' },
-  { id: 'regalos', nombre: 'Regalos', color: '#71717a' },
-  { id: 'otros', nombre: 'Otros', color: '#63636b' },
+  { id: 'comida', nombre: 'Comida', color: '#fb923c' },
+  { id: 'mercado', nombre: 'Mercado', color: '#4ade80' },
+  { id: 'transporte', nombre: 'Transporte', color: '#38bdf8' },
+  { id: 'gasolina', nombre: 'Gasolina', color: '#facc15' },
+  { id: 'moto', nombre: 'Moto', color: '#f97316' },
+  { id: 'universidad', nombre: 'Universidad', color: '#818cf8' },
+  { id: 'salidas', nombre: 'Salidas', color: '#f472b6' },
+  { id: 'juegos', nombre: 'Juegos', color: '#a78bfa' },
+  { id: 'suscripciones', nombre: 'Suscripciones', color: '#e879f9' },
+  { id: 'hogar', nombre: 'Hogar y servicios', color: '#2dd4bf' },
+  { id: 'celular', nombre: 'Celular e internet', color: '#22d3ee' },
+  { id: 'salud', nombre: 'Salud', color: '#f87171' },
+  { id: 'ropa', nombre: 'Ropa', color: '#fda4af' },
+  { id: 'tecnologia', nombre: 'Tecnología', color: '#60a5fa' },
+  { id: 'regalos', nombre: 'Regalos', color: '#fb7185' },
+  { id: 'otros', nombre: 'Otros', color: '#94a3b8' },
 ];
 export const CATEGORIAS_INGRESO = [
-  { id: 'sueldo', nombre: 'Sueldo', color: '#f4f4f5' },
-  { id: 'picap', nombre: 'Picap', color: '#e4e4e7' },
-  { id: 'otros_ingresos', nombre: 'Otros ingresos', color: '#d4d4d8' },
-  { id: 'saldo_anterior', nombre: 'Plata de antes', color: '#a1a1aa' },
+  { id: 'sueldo', nombre: 'Sueldo', color: '#4ade80' },
+  { id: 'picap', nombre: 'Picap', color: '#a3e635' },
+  { id: 'otros_ingresos', nombre: 'Otros ingresos', color: '#34d399' },
+  { id: 'saldo_anterior', nombre: 'Plata de antes', color: '#5eead4' },
 ];
 const TODAS = [...CATEGORIAS_GASTO, ...CATEGORIAS_INGRESO];
 export const categoria = (id) => TODAS.find((c) => c.id === id) || { id, nombre: id || 'Sin categoría', color: '#c4c4c9' };
 
-export const COLORES_TARJETA = ['#f4f4f5', '#d4d4d8', '#a1a1aa', '#71717a', '#52525b', '#3f3f46', '#27272a', '#18181b'];
+export const COLORES_TARJETA = ['#f4f4f5', '#a1a1aa', '#3f3f46', '#18181b', '#7c3aed', '#2563eb', '#0891b2', '#059669', '#d97706', '#db2777', '#be123c', '#4f46e5'];
 
 function vacio() {
   return {
