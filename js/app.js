@@ -642,7 +642,7 @@ function tcVisual(t, s, grande = false) {
   return `<a class="tc ${grande ? 'grande' : ''}" href="#tarjeta/${t.id}" style="--c:${t.color};--t:${textoSobre(t.color)}">
     <div class="tc-top"><b>${esc(t.nombre)}</b>${t.incompleta ? '<span class="tag">Faltan datos</span>' : `<span>${esc(t.banco || '')}</span>`}</div>
     <div class="tc-mid"><small>Próximo pago · ${fechaBonita(s.proximo.pago)}</small><div class="tc-cifra">${plata(s.proximo.pendiente)}</div></div>
-    <div class="tc-bot"><span>${t.ultimos ? '•••• ' + esc(t.ultimos) : `Corte ${t.diaCorte} · Pago ${t.diaPago}`}</span><span>${s.cupo ? `Libre ${plataCorta(s.disponible)}` : ''}</span></div>
+    <div class="tc-bot"><span>${t.ultimos ? '•••• ' + esc(t.ultimos) : `Corte ${t.diaCorte} · Pago ${t.diaPago}`}</span><span>${s.cupo ? `Libre ${plata(s.disponible)}` : ''}</span></div>
     ${s.cupo ? `<div class="tc-cupo"><i style="width:${Math.min(100, s.pctUsado * 100)}%"></i></div>` : ''}
   </a>`;
 }
@@ -712,7 +712,8 @@ function vTarjeta(id) {
   <a class="volver" href="#tarjetas">${ic('atras')} Tarjetas</a>
   ${tcVisual(t, s, true)}
   <div class="botones"><button class="btn primario" data-pagar-tc="${t.id}">${ic('check')} Registrar pago</button><button class="btn" data-editar-tc="${t.id}">${ic('editar')} Editar</button></div>
-  <section class="kpis card"><div><small>Cupo</small><b>${s.cupo ? plataCorta(s.cupo) : '—'}</b></div><div><small>Usado</small><b>${plataCorta(s.usado)}</b></div><div><small>Disponible</small><b class="verde">${s.cupo ? plataCorta(s.disponible) : '—'}</b></div></section>
+  <section class="kpis card exactos"><div><small>Cupo</small><b>${s.cupo ? plata(s.cupo) : '—'}</b></div><div><small>Usado</small><b>${plata(s.usado)}</b></div><div><small>Disponible</small><b class="verde">${s.cupo ? plata(s.disponible) : '—'}</b></div></section>
+  ${s.proximo.pagado > 0 && s.proximo.pago >= hoy() ? `<p class="muted chico">Ya te descuento ${plata(s.proximo.pagado)} que tienes abonados o de saldo a favor para el extracto que pagas el ${fechaBonita(s.proximo.pago, { dia: true })}. Si en el banco ves menos disponible, es porque las compras de los últimos días salen completas hasta que se asientan (1 a 3 días).</p>` : ''}
   <section class="card datos-tc"><div><small>Corte</small><b>${t.diaCorte >= 31 ? 'último día' : 'día ' + t.diaCorte}</b></div><div><small>Pago</small><b>día ${t.diaPago}</b></div><div><small>Tasa</small><b>${t.tasaEA ? pct(t.tasaEA) + ' EA' : '—'}</b></div><div><small>Manejo</small><b>${plataCorta(t.cuotaManejo || 0)}/mes</b></div>${benef ? `<div class="ancho"><small>Beneficios</small><b>${esc(benef)}</b></div>` : ''}${(t.usos || []).length ? `<div class="ancho"><small>Usarla para</small><b>${t.usos.map((c) => categoria(c).nombre).join(', ')}</b></div>` : ''}</section>
   ${t.nota ? `<p class="banner">${esc(t.nota)}</p>` : ''}
 
@@ -1627,7 +1628,7 @@ function vAjustes() {
   </section>
   <section class="card"><h3>Atajo para anotar</h3><p class="muted chico">Abre <code>${esc(location.origin + location.pathname)}#nuevo?t=25k almuerzo</code> y queda listo para guardar. Sirve para atajos del celular y, más adelante, para el reloj.</p></section>
   <button class="btn peligro ancho" id="borrar-todo">${ic('basura')} Borrar todos los datos</button>
-  <p class="muted chico centro">Aria · versión 25</p>`;
+  <p class="muted chico centro">Aria · versión 26</p>`;
 }
 
 function vNube() {

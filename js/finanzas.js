@@ -81,9 +81,14 @@ export function estadoTarjeta(D, t) {
   let usado = 0, vencido = 0;
   for (const per of pers) {
     const e = extracto(D, t, per, cargos);
-    const futuros = e.items.filter((c) => c.fechaCompra <= h);
-    if (e.pago < h) { usado += e.pendiente; vencido += e.pendiente; }
-    else usado += Math.max(0, sum(futuros, (c) => c.capital) - e.pagado);
+    if (e.pago < h) { usado += e.pendiente; vencido += e.pendiente; continue; }
+    // ciclo en curso: los fijos y la cuota de manejo cuentan desde que arranca el ciclo, porque el banco
+    // los carga en sus fechas (no en el día que uno anotó). Si no, un saldo a favor que ya se los comió
+    // termina descontándose de las compras nuevas (pasó con la Bogotá el 5 dic: decía 76 mil y eran 124 mil).
+    const enCurso = cicloDePeriodo(t, moverPeriodo(per, -1)).corte < h; // ya pasó el corte anterior
+    const cargado = e.items.filter((c) => c.fechaCompra <= h || (enCurso && c.fijo));
+    const manejo = enCurso && cargado.length ? e.manejo : 0;
+    usado += Math.max(0, sum(cargado, (c) => c.capital) + manejo - e.pagado);
   }
   const cupo = Number(t.cupo) || 0;
   // próximo extracto por pagar (el primero cuyo pago es hoy o después)

@@ -407,3 +407,4 @@ body[data-aria="pensando"] #aria-estado, body[data-aria="haciendo"] #aria-estado
 .deseo p { margin: 0; }
 .deseo .botones { align-items: center; } .deseo .botones a { flex: 1; color: var(--muted); }
 .deseos details summary { cursor: pointer; color: var(--muted); }
+.kpis.exactos b { font-size: 15px; white-space: nowrap; }
