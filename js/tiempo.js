@@ -17,7 +17,7 @@ export const TIPOS = {
   ejercicio: { nombre: 'Ejercicio' },
   estudio: { nombre: 'Estudio' },
   proyecto: { nombre: 'Proyecto' },
-  juego: { nombre: 'Juego y descanso' },
+  juego: { nombre: 'Juegos y series' },
   libre: { nombre: 'Libre' },
 };
 // Lo que se reparte solo en los huecos (y se puede marcar como hecho)
@@ -27,7 +27,7 @@ export const METAS = [
   { k: 'ejercicio', nombre: 'Ejercicio', unidad: 'veces' },
   { k: 'estudio', nombre: 'Estudio', unidad: 'h' },
   { k: 'proyecto', nombre: 'Proyecto', unidad: 'h' },
-  { k: 'juego', nombre: 'Juego y descanso', unidad: 'h' },
+  { k: 'juego', nombre: 'Juegos y series', unidad: 'h' },
 ];
 export const HORAS_DIFICULTAD = { 1: 2, 2: 5, 3: 10 };
 
@@ -41,7 +41,7 @@ export const AJUSTES_TIEMPO = {
   picapVentana: '06:00-10:00',
   ejercicioHora: 'manana', // 'manana' (después de Picap) o 'tarde'
   ejercicioMin: 60,
-  metas: { picap: 10, ejercicio: 4, estudio: 6, proyecto: 3, juego: 8 },
+  metas: { picap: 10, ejercicio: 4, estudio: 6, proyecto: 3, juego: 14 },
 };
 export function ajustesTiempo(D) {
   const a = D.ajustes?.tiempo || {};
@@ -262,14 +262,16 @@ export function planear(D, lunes, { desde = hoy() } = {}) {
         if (falta <= 0) break;
         if (saltado(i, k)) continue;
         if (pasada === 0 && bloques.some((x) => x.tipo === k && diaDe(x) === i)) continue;
-        const x = colocar(i, Math.min(sesion, falta), vents, Math.min(minimo, falta), k);
+        const x = colocar(i, Math.min(sesion, falta), typeof vents === 'function' ? vents(i) : vents, Math.min(minimo, falta), k);
         if (x) falta -= x.b - x.a;
       }
     }
   };
   repartir('estudio', 90, VE, 45);
   repartir('proyecto', 90, VP, 45);
-  repartir('juego', 120, VJ, 60);
+  // juegos y series: siempre terminan 30 min antes de la hora de dormir de esa noche
+  const hastaDormir = (i) => { const n = noches[i]; const tope = n ? n.a - i * DIA - 30 : 23 * 60; return VJ.map(([a, b]) => [a, Math.min(b, tope)]).filter(([a, b]) => b - a >= 30); };
+  repartir('juego', 120, hastaDormir, 60);
   for (const k of ['picap', 'estudio', 'proyecto', 'juego']) {
     const hecho = minHechos(k);
     const plan = bloques.filter((x) => x.tipo === k && !x.hecho && enSemana(x)).reduce((s, x) => s + x.b - x.a, 0);

@@ -1399,7 +1399,7 @@ function hojaBloque(x) {
     acciones = '<button class="btn" data-acc="deshacer">Desmarcar</button>';
   } else if (flexible) {
     const tarea = x.tareaId ? D.tareas.find((t) => t.id === x.tareaId) : null;
-    cuerpo = tarea ? `<p class="muted chico">Sesión de la tarea, que se entrega ${fechaRelativa(tarea.entrega)}.</p>` : x.tipo === 'picap' ? '<p class="muted chico">En tu horario bueno para Picap. Si al final no sales, toca "Hoy no" y lo paso a otro día.</p>' : '';
+    cuerpo = tarea ? `<p class="muted chico">Sesión de la tarea, que se entrega ${fechaRelativa(tarea.entrega)}.</p>` : x.tipo === 'juego' ? `<p class="muted chico">Disfrútalo sin culpa: es tiempo tuyo. Pon una alarma para las <b>${T.hora12(x.rb)}</b> y para ahí; si te pasas, lo pagas en sueño.</p>` : x.tipo === 'picap' ? '<p class="muted chico">En tu horario bueno para Picap. Si al final no sales, toca "Hoy no" y lo paso a otro día.</p>' : '';
     acciones = `${x.tipo === 'picap' ? '<button class="btn primario" data-acc="picap">Lo hice y anotar lo que gané</button>' : ''}<button class="btn ${x.tipo === 'picap' ? '' : 'primario'}" data-acc="hecho">${ic('check')} Lo hice</button><button class="btn" data-acc="saltar">${ic('saltar')} Hoy no</button>`;
   } else if (x.tipo === 'turno') {
     const t = D.turnos.find((y) => y.id === x.ref);
@@ -1504,7 +1504,7 @@ function formEvento(e = null) {
   });
 }
 
-const METAS_MODO = { vacaciones: { picap: 10, ejercicio: 4, estudio: 6, proyecto: 3, juego: 8 }, universidad: { picap: 0, ejercicio: 3, estudio: 12, proyecto: 2, juego: 6 } };
+const METAS_MODO = { vacaciones: { picap: 10, ejercicio: 4, estudio: 6, proyecto: 3, juego: 14 }, universidad: { picap: 0, ejercicio: 3, estudio: 12, proyecto: 2, juego: 6 } };
 function formAjustesSemana() {
   const A = T.ajustesTiempo(S.get());
   formulario({
@@ -1519,7 +1519,7 @@ function formAjustesSemana() {
       { k: 'ejercicioHora', label: 'Ejercicio mejor en la', tipo: 'select', opciones: [['manana', 'Mañana (después de Picap)'], ['tarde', 'Tarde (antes del turno)']] },
       { k: 'estudio', label: 'Estudio (horas)', tipo: 'numero', step: 0.5, min: 0, ayuda: 'Para el próximo semestre o lo que quieras aprender. Las tareas con fecha van aparte.' },
       { k: 'proyecto', label: 'Proyecto (horas)', tipo: 'numero', step: 0.5, min: 0 },
-      { k: 'juego', label: 'Juego y descanso (horas)', tipo: 'numero', step: 0.5, min: 0 },
+      { k: 'juego', label: 'Juegos y series (horas)', tipo: 'numero', step: 0.5, min: 0 },
       { html: '<h4 class="sep">Sueño y traslados</h4>' },
       { k: 'sueno', label: 'Horas de sueño', tipo: 'numero', step: 0.5, min: 4, max: 10 },
       { k: 'dormir', label: 'Hora de dormir los días sin turno', tipo: 'hora' },
@@ -1560,7 +1560,7 @@ function vAjustes() {
   </section>
   <section class="card"><h3>Atajo para anotar</h3><p class="muted chico">Abre <code>${esc(location.origin + location.pathname)}#nuevo?t=25k almuerzo</code> y queda listo para guardar. Sirve para atajos del celular y, más adelante, para Nexo.</p></section>
   <button class="btn peligro ancho" id="borrar-todo">${ic('basura')} Borrar todos los datos</button>
-  <p class="muted chico centro">Nexo · fase 2 y 3 (semana, nube y avisos) · versión 17</p>`;
+  <p class="muted chico centro">Nexo · fase 2 y 3 (semana, nube y avisos) · versión 18</p>`;
 }
 
 function vNube() {
