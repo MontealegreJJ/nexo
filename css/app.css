@@ -397,3 +397,13 @@ body[data-aria="pensando"] #aria-estado, body[data-aria="haciendo"] #aria-estado
 .aria-barra input { background: #ffffff0a; border-color: #ffffff2a; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
 .aria-barra .mic { background: #ffffff0a; border-color: #ffffff2a; }
 .aria.vacia .hud .aria-orbe { width: min(300px, 78vw); height: 100%; margin: 0 auto; }
+/* Quiero comprarme */
+.deseo { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--borde); }
+.deseo .fila { align-items: flex-start; }
+.deseo .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; color: inherit; text-align: left; }
+.deseo .txt b { font-weight: 550; }
+.deseo .txt small { color: var(--muted); font-size: 12.5px; }
+.deseo .val { white-space: nowrap; }
+.deseo p { margin: 0; }
+.deseo .botones { align-items: center; } .deseo .botones a { flex: 1; color: var(--muted); }
+.deseos details summary { cursor: pointer; color: var(--muted); }

@@ -51,6 +51,18 @@ function render() {
   montar[r]?.(id);
 }
 window.addEventListener('hashchange', render);
+// Una sola vez: lo primero que Juan pidió para su lista "Quiero comprarme" (ids fijos: si otro
+// celular también lo agrega, se juntan en vez de duplicarse; si los borra, no vuelven)
+if (!S.get().ajustes.deseosIniciales) {
+  const ya = new Set((S.get().deseos || []).map((d) => d.id));
+  const t = Date.now();
+  [
+    { id: 'deseo-ram', nombre: 'RAM DDR5 16 GB', precio: 1050000, prioridad: 1, cuotas: 9, sinInteres: true, link: '', nota: 'XPG 5600 MHz en Mercado Libre', creado: t, comprado: null },
+    { id: 'deseo-cargador', nombre: 'Cargador', precio: 180000, prioridad: 2, cuotas: null, link: '', nota: '', creado: t + 1, comprado: null },
+    { id: 'deseo-tapete', nombre: 'Tapete', precio: 0, prioridad: 3, cuotas: null, link: '', nota: '', creado: t + 2, comprado: null },
+  ].filter((d) => !ya.has(d.id) && !(S.get().borrados || {})[d.id]).forEach((d) => S.guardarDeseo(d));
+  S.guardarAjustes({ deseosIniciales: true });
+}
 S.alCambiar(() => { if (ruta().r === 'aria') return; if (!document.querySelector('.hoja-fondo:not(.saliendo)')) render(); else render.pendiente = true; });
 
 const sinMovimiento = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -884,6 +896,7 @@ function vPlan() {
   <div class="fila"><h2 class="titulo">Plan del mes</h2><a class="btn chico" href="#ajustes">${ic('ajustes')} Ajustes</a></div>
   ${(D.metas || []).map(cardMeta).join('')}
   ${(D.metas || []).length ? '' : `<button class="card enlace ancho izq" data-nueva-meta><div class="fila"><h3>${ic('meta')} Meta de ahorro</h3><span class="chico muted">Crear ›</span></div><p class="muted chico">Dime cuánto quieres juntar y para cuándo, y te digo cuánto guardar cada mes con tu sueldo, tus fijos y tus cuotas.</p></button>`}
+  ${cardDeseos(D)}
   <section class="card"><div class="fila"><h3>Ingresos fijos</h3><button class="btn chico" data-nuevo-fijo="ingreso">${ic('mas')} Agregar</button></div>
     ${ing.length ? `<div class="lista">${ing.map(filaFijo).join('')}</div>` : '<p class="muted chico">Si tu sueldo cambia cada mes, no lo pongas aquí: sube tus desprendibles en Nómina y uso tu promedio.</p>'}
     ${(D.desprendibles || []).length && ing.some((f) => f.categoria === 'sueldo') ? '<p class="muted chico">El sueldo fijo de aquí no se cuenta: manda el promedio de Nómina.</p>' : ''}
@@ -918,6 +931,55 @@ function cardMeta(m) {
     ${ult.length ? `<div class="lista">${ult.map((a) => `<div class="item"><span class="txt"><b>${a.monto < 0 ? 'Sacaste' : 'Guardaste'}</b><small>${fechaBonita(a.fecha, { dia: true })}${a.nota ? ' · ' + esc(a.nota) : ''}</small></span><span class="val ${a.monto < 0 ? 'rojo' : 'verde'}">${plata(a.monto)}</span><button class="icono" data-quitar-aporte="${m.id}|${a.id}" aria-label="Quitar">${ic('cerrar')}</button></div>`).join('')}</div>` : ''}
   </section>`;
 }
+// ---------- Quiero comprarme (lista de deseos) ----------
+const PRIORIDADES = [[1, 'Alta'], [2, 'Media'], [3, 'Baja']];
+function cardDeseos(D) {
+  const todos = D.deseos || [];
+  const pend = todos.filter((d) => !d.comprado).sort((a, b) => (a.prioridad || 2) - (b.prioridad || 2) || (a.creado || 0) - (b.creado || 0));
+  const hechos = todos.filter((d) => d.comprado).sort((a, b) => String(b.comprado).localeCompare(String(a.comprado)));
+  const total = sum(pend, (d) => Number(d.precio) || 0);
+  const sinPrecio = pend.filter((d) => !d.precio).length;
+  const fila = (d) => {
+    const c = F.consejoDeseo(D, d);
+    const pr = (PRIORIDADES.find(([n]) => n === (d.prioridad || 2)) || [])[1];
+    let link = '';
+    try { if (d.link) link = `<a class="chico" href="${esc(d.link)}" target="_blank" rel="noopener">Ver en ${esc(new URL(d.link).hostname.replace(/^www\./, ''))} ›</a>`; } catch { /* link mal escrito */ }
+    return `<div class="deseo">
+      <div class="fila"><button class="txt" data-editar-deseo="${d.id}"><b>${esc(d.nombre)}</b><small>prioridad ${pr.toLowerCase()}${d.cuotas > 1 ? ` · ${d.cuotas} cuotas${d.sinInteres ? ' sin interés' : ''}` : ''}${d.nota ? ' · ' + esc(d.nota) : ''}</small></button><span class="val">${d.precio ? plata(d.precio) : '—'}</span></div>
+      <p class="chico ${c.nivel === 'rojo' ? 'rojo' : c.nivel === 'verde' ? 'verde' : 'muted'}">${esc(c.texto)}</p>
+      <div class="botones">${link}<button class="btn chico" data-comprado-deseo="${d.id}">${ic('check')} Ya lo compré</button></div>
+    </div>`;
+  };
+  return `<section class="card deseos"><div class="fila"><h3>${ic('bolsa')} Quiero comprarme</h3><button class="btn chico" data-nuevo-deseo>${ic('mas')} Agregar</button></div>
+    ${pend.length ? `${pend.map(fila).join('')}<p class="muted chico">Todo suma ${plata(total)}${sinPrecio ? ` (y ${sinPrecio} sin precio)` : ''}. Toca el nombre para editarlo.</p>` : '<p class="muted chico">Anota lo que quieres comprarte y te digo si te alcanza de contado o con cuál tarjeta conviene.</p>'}
+    ${hechos.length ? `<details><summary class="chico">Ya comprado (${hechos.length}) ›</summary><div class="lista">${hechos.map((d) => `<div class="item"><button class="txt" data-editar-deseo="${d.id}"><b>${esc(d.nombre)}</b><small>${fechaBonita(d.comprado, { dia: true })}</small></button><span class="val">${d.precio ? plata(d.precio) : ''}</span></div>`).join('')}</div></details>` : ''}
+  </section>`;
+}
+function formDeseo(d = null) {
+  formulario({
+    titulo: d ? 'Editar' : 'Quiero comprarme…',
+    valores: d || { prioridad: 2 },
+    campos: [
+      { k: 'nombre', label: '¿Qué es?', ph: 'RAM, cargador, tapete…' },
+      { k: 'precio', label: 'Precio (opcional)', tipo: 'plata', ph: 'Si no sabes, déjalo vacío' },
+      { k: 'prioridad', label: '¿Qué tanto lo necesitas?', tipo: 'select', opciones: PRIORIDADES },
+      { k: 'cuotas', label: 'Cuotas si lo pagas con tarjeta (opcional)', tipo: 'numero', min: 1, max: 48, step: 1, ph: '1' },
+      { k: 'sinInteres', label: 'Esas cuotas son sin interés (promoción de la tienda)', tipo: 'check' },
+      { k: 'link', label: 'Link (opcional)', ph: 'https://…' },
+      { k: 'nota', label: 'Nota (opcional)', ph: 'Tienda, color, 0 % interés…' },
+      ...(d?.comprado ? [{ k: 'comprado', label: 'Ya lo compraste', tipo: 'check', ayuda: 'Quita la marca si al final no lo compraste.' }] : []),
+    ],
+    guardar: (v) => {
+      if (!v.nombre) return 'Ponle un nombre';
+      v.prioridad = Number(v.prioridad) || 2;
+      if (d?.comprado) v.comprado = v.comprado ? d.comprado : null;
+      S.guardarDeseo(v);
+      toast(d ? 'Actualizado' : 'Anotado en tu lista');
+    },
+    borrar: d ? () => S.borrarDeseo(d.id) : null,
+  });
+}
+
 function formMeta(m = null) {
   const h = hoy().slice(0, 7);
   const meses = Array.from({ length: 48 }, (_, i) => moverPeriodo(h, i + 1)).map((p) => [p, nombreMes(p)]);
@@ -1565,7 +1627,7 @@ function vAjustes() {
   </section>
   <section class="card"><h3>Atajo para anotar</h3><p class="muted chico">Abre <code>${esc(location.origin + location.pathname)}#nuevo?t=25k almuerzo</code> y queda listo para guardar. Sirve para atajos del celular y, más adelante, para el reloj.</p></section>
   <button class="btn peligro ancho" id="borrar-todo">${ic('basura')} Borrar todos los datos</button>
-  <p class="muted chico centro">Aria · versión 24</p>`;
+  <p class="muted chico centro">Aria · versión 25</p>`;
 }
 
 function vNube() {
@@ -1716,6 +1778,17 @@ montar.plan = () => {
     if (a && confirm(`¿Quitar ${plata(a.monto)} del ${fechaBonita(a.fecha)}?`)) S.quitarAporte(mid, aid);
   }));
   $$('[data-presu]').forEach((i) => i.addEventListener('change', () => { const n = leerPlata(i.value); S.guardarPresupuesto(i.dataset.presu, n); }));
+  const deseo = (id) => (D.deseos || []).find((x) => x.id === id);
+  $$('[data-nuevo-deseo]').forEach((b) => (b.onclick = () => formDeseo()));
+  $$('[data-editar-deseo]').forEach((b) => (b.onclick = () => formDeseo(deseo(b.dataset.editarDeseo))));
+  $$('[data-comprado-deseo]').forEach((b) => (b.onclick = () => {
+    const d = deseo(b.dataset.compradoDeseo);
+    if (!d) return;
+    S.guardarDeseo({ ...d, comprado: hoy() });
+    // de una vez queda listo el gasto para anotarlo (se puede cancelar)
+    hojaMovimiento({ linea: `${d.precio ? Math.round(d.precio) + ' ' : ''}${d.nombre}` });
+    toast(`${d.nombre}: comprado`, () => S.guardarDeseo({ ...d, comprado: null }));
+  }));
 };
 
 // ---------- clics globales ----------
@@ -1797,11 +1870,11 @@ function burbujaAria(it, k) {
   if (it.de === 'aria') return `<div class="msg ella">${esc(it.texto).replace(/\n/g, '<br>')}${it.por ? `<small class="msg-por">${esc(A.NOMBRE_IA[it.por] || it.por)}</small>` : ''}</div>`;
   if (it.de === 'error') return `<div class="msg error">${ic('alerta')} ${esc(it.texto)}</div>`;
   const a = it.accion;
-  const icono = { movimiento: 'rayo', recordatorio: 'reloj', tarea: 'reloj', evento: 'reloj', whatsapp: 'whatsapp', memoria: 'check' }[a.tipo] || 'check';
+  const icono = { movimiento: 'rayo', recordatorio: 'reloj', tarea: 'reloj', evento: 'reloj', whatsapp: 'whatsapp', memoria: 'check', deseo: 'bolsa' }[a.tipo] || 'check';
   const botones = a.tipo === 'abrir' ? `<a class="btn chico primario" href="${esc(a.url)}">Revisar</a>` : a.tipo === 'whatsapp'
     ? `<a class="btn chico primario" href="${esc(a.url)}" target="_blank" rel="noopener">Abrir WhatsApp</a>`
     : a.deshecho ? '<span class="chico muted">Deshecho</span>'
-    : ['movimiento', 'recordatorio', 'tarea', 'evento'].includes(a.tipo) ? `<button class="btn chico" data-aria-deshacer="${k}">Deshacer</button>` : '';
+    : ['movimiento', 'recordatorio', 'tarea', 'evento'].includes(a.tipo) || (a.tipo === 'deseo' && a.id) ? `<button class="btn chico" data-aria-deshacer="${k}">Deshacer</button>` : a.tipo === 'deseo' ? '<a class="btn chico" href="#plan">Ver lista</a>' : '';
   return `<div class="msg accion ${a.deshecho ? 'off' : ''}"><span class="acc-ic">${ic(icono)}</span><span class="txt"><b>${esc(a.titulo)}</b><small>${esc(a.detalle || '')}</small></span>${botones}</div>`;
 }
 

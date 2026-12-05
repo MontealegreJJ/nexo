@@ -52,6 +52,7 @@ function vacio() {
     hechos: [],        // {id,fecha,a,b,tipo,tareaId,titulo,salto} lo que hiciste (o te saltaste) del plan; a y b en minutos del día
     recordatorios: [], // {id,texto,fecha,hora,hecho} avisos a una hora exacta (los crea Aria o tú)
     memoria: [],       // {id,texto,creado} lo que Aria sabe de ti
+    deseos: [],        // {id,nombre,precio,prioridad:1|2|3,link,nota,cuotas,creado,comprado:'AAAA-MM-DD'|null} cosas que quieres comprarte
     borrados: {},      // {id: cuándo se borró} para que el borrado llegue a los otros dispositivos
     _mk: {},           // {ajustes: cuándo cambió, ...} para lo que no es lista
   };
@@ -318,6 +319,9 @@ export const guardarRecordatorio = (r) => upsert('recordatorios', { hecho: false
 export const borrarRecordatorio = (id) => quitar('recordatorios', id);
 export const guardarMemoria = (m) => upsert('memoria', { creado: Date.now(), ...m });
 export const borrarMemoria = (id) => quitar('memoria', id);
+// los valores por defecto solo al crear (al editar no se pisa "comprado" ni "creado")
+export const guardarDeseo = (d) => upsert('deseos', d.id ? d : { creado: Date.now(), prioridad: 2, comprado: null, ...d });
+export const borrarDeseo = (id) => quitar('deseos', id);
 export const quitarHecho = (id) => quitar('hechos', id);
 
 export function guardarAjustes(a) { datos.ajustes = { ...datos.ajustes, ...a }; guardar(); }

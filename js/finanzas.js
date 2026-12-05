@@ -216,11 +216,11 @@ export function beneficioPct(t, cat) {
   return Math.max(0, ...exacto, ...general);
 }
 
-export function recomendar(D, { monto, categoria: cat, cuotas = 1, fecha = hoy() }) {
+export function recomendar(D, { monto, categoria: cat, cuotas = 1, fecha = hoy(), sinInteres = false }) {
   const n = Math.max(1, parseInt(cuotas, 10) || 1);
   const res = D.tarjetas.map((t) => {
     const s = estadoTarjeta(D, t);
-    const cs = cuotasDe(t, { monto, fecha, cuotas: n });
+    const cs = cuotasDe(t, { monto, fecha, cuotas: n, sinInteres });
     const interes = sum(cs, (c) => c.interes);
     const dias = diasEntre(fecha, cs[0].pago);
     const pct = beneficioPct(t, cat);
@@ -340,6 +340,32 @@ export function planAhorro(D, meta) {
     // lo máximo que puedes gastar en lo demás cada mes y aun así llegar
     vidaMax: meses.length ? Math.max(0, (sum(meses, (m) => m.libre) - faltaInicio) / meses.length) : 0,
   };
+}
+
+// ---- Lista de deseos: ¿te alcanza para comprarlo? ----
+// Mira la plata disponible hoy, cómo cierras el mes y con qué tarjeta conviene (si la hay)
+export function consejoDeseo(D, d) {
+  const precio = Number(d.precio) || 0;
+  if (!precio) return { texto: 'Ponle precio y te digo si te alcanza.', nivel: 'muted' };
+  const per = hoy().slice(0, 7);
+  const caja = cajaHoy(D, per);
+  const R = resumenMes(D, per);
+  const cierre = R.proyeccion;
+  const partes = [];
+  let nivel = 'muted';
+  if (caja !== null && caja >= precio) {
+    if (cierre !== null && cierre - precio < 0) { partes.push(`Tienes la plata hoy, pero cerrarías el mes en ${pesos(cierre - precio)}`); nivel = 'rojo'; }
+    else { partes.push(`Te alcanza de contado${cierre !== null ? ` y cierras el mes con ≈ ${pesos(cierre - precio)}` : ''}`); nivel = 'verde'; }
+  } else if (cierre !== null && cierre >= precio) {
+    partes.push(`Hoy no lo tienes, pero a fin de mes sí (cerrarías con ≈ ${pesos(cierre - precio)})`);
+  } else partes.push('Este mes no alcanza de contado');
+  const n = Math.max(1, parseInt(d.cuotas, 10) || 1);
+  if (D.tarjetas.length) {
+    const r = recomendar(D, { monto: precio, categoria: d.categoria || 'otros', cuotas: n, sinInteres: !!d.sinInteres })[0];
+    if (!r || r.sinCupo) partes.push('ninguna tarjeta tiene cupo para esto');
+    else partes.push(`con tarjeta, mejor ${r.t.nombre}${n > 1 ? ` a ${n} cuotas${d.sinInteres ? ' sin interés' : ''} (≈ ${pesos(r.primeraCuota)} la primera${r.interes > 0 ? `, ${pesos(r.interes)} de intereses` : ''})` : ` (la pagas el ${diaMes(r.cs[0].pago)})`}`);
+  }
+  return { texto: partes.join('; ') + '.', nivel };
 }
 
 // ---- Avisos al celular: qué avisar y cuándo, para los próximos días ----

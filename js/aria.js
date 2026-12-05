@@ -71,6 +71,7 @@ Cómo trabajas:
 - Si dice que gastó o recibió plata, lo anotas de una con anotar_movimiento, eligiendo la categoría más lógica. Si no dice con qué pagó, no pones el método: se usa el último. Luego lo confirmas en una frase.
 - Si dice "recuérdame…", usas crear_recordatorio con fecha y hora de Colombia. Si no dice la hora, le preguntas.
 - Para mensajes de WhatsApp, preparas el texto con mensaje_whatsapp. Tú no lo puedes enviar: él toca el botón.
+- Si dice que quiere comprarse algo, lo anotas con agregar_deseo (no es un gasto todavía). Cuando lo compre, ahí sí anotar_movimiento.
 - Si te cuenta algo de sí mismo que sirva a futuro (personas, gustos, metas, rutinas), lo guardas con recordar_dato.
 - La plata va en pesos colombianos ($25.000) y las horas en formato de 12 horas (7:30 p. m.).
 - Nunca pides ni guardas contraseñas, claves de bancos ni códigos.
@@ -183,6 +184,25 @@ export const HERRAMIENTAS = [
     name: 'olvidar_dato',
     description: 'Borra un dato guardado con recordar_dato o un recordatorio pendiente, cuando Juan lo pida.',
     input_schema: { type: 'object', properties: { buscar: { type: 'string', description: 'Palabras del dato o recordatorio a borrar' } }, required: ['buscar'] },
+  },  {
+    name: 'agregar_deseo',
+    description: 'Anota algo que Juan quiere comprarse (lista "Quiero comprarme" en Plan). NO es un gasto: úsala cuando diga "quiero comprarme…", "me quiero comprar…", "anota que quiero…". Devuelve si le alcanza y con cuál tarjeta conviene.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        nombre: { type: 'string', description: 'Qué es, corto ("RAM DDR5 16 GB")' },
+        precio: { type: 'number', description: 'Pesos colombianos, si lo dijo' },
+        prioridad: { type: 'integer', enum: [1, 2, 3], description: '1 alta, 2 media, 3 baja' },
+        cuotas: { type: 'integer', description: 'Cuotas si piensa pagarlo con tarjeta' },
+        nota: { type: 'string', description: 'Tienda, detalle, link…' },
+      },
+      required: ['nombre'],
+    },
+  },
+  {
+    name: 'ver_deseos',
+    description: 'La lista de cosas que Juan quiere comprarse, con precio, prioridad y si le alcanza para cada una. Úsala para "¿qué me puedo comprar?", "¿me alcanza para la RAM?" o para priorizar compras.',
+    input_schema: { type: 'object', properties: {} },
   },
 ];
 
@@ -343,11 +363,37 @@ export const EJECUTAR = {
     if (r) { S.borrarRecordatorio(r.id); Nube.sincronizar(); return { texto: `Quité el recordatorio "${r.texto}" del ${fechaBonita(r.fecha)} a las ${T.hora12(T.hm(r.hora))}.` }; }
     return { error: `No encontré nada con "${i.buscar}"` };
   },
+  agregar_deseo(i) {
+    const nombre = String(i.nombre || '').trim();
+    if (!nombre) return { error: 'Falta qué es' };
+    const ya = (S.get().deseos || []).find((d) => !d.comprado && sinTildes(d.nombre) === sinTildes(nombre));
+    const d = S.guardarDeseo({
+      ...(ya || {}), nombre,
+      ...(Number(i.precio) > 0 ? { precio: Math.round(Number(i.precio)) } : {}),
+      ...([1, 2, 3].includes(i.prioridad) ? { prioridad: i.prioridad } : {}),
+      ...(Number(i.cuotas) > 0 ? { cuotas: Math.min(48, Math.round(Number(i.cuotas))) } : {}),
+      ...(i.nota ? { nota: String(i.nota) } : {}),
+    });
+    const c = F.consejoDeseo(S.get(), d);
+    return {
+      texto: `${ya ? 'Actualizado' : 'Anotado'} en "Quiero comprarme": ${d.nombre}${d.precio ? ` por ${plata(d.precio)}` : ' (sin precio)'}. ${c.texto}`,
+      accion: { tipo: 'deseo', id: ya ? null : d.id, titulo: 'Quiero comprarme', detalle: `${d.nombre}${d.precio ? ' · ' + plata(d.precio) : ''}` },
+    };
+  },
+
+  ver_deseos() {
+    const D = S.get();
+    const pend = (D.deseos || []).filter((d) => !d.comprado).sort((a, b) => (a.prioridad || 2) - (b.prioridad || 2));
+    if (!pend.length) return { texto: 'La lista "Quiero comprarme" está vacía.' };
+    const pr = { 1: 'alta', 2: 'media', 3: 'baja' };
+    const total = pend.reduce((s, d) => s + (Number(d.precio) || 0), 0);
+    return { texto: [`Quiere comprarse (${pend.length}, suman ${plata(total)}):`, ...pend.map((d) => `- ${d.nombre}: ${d.precio ? plata(d.precio) : 'sin precio'}, prioridad ${pr[d.prioridad || 2]}${d.cuotas > 1 ? `, piensa ${d.cuotas} cuotas${d.sinInteres ? ' sin interés' : ''}` : ''}${d.nota ? ` (${d.nota})` : ''}. ${F.consejoDeseo(D, d).texto}`)].join('\n') };
+  },
 };
 
 // Deshacer lo que hizo una herramienta (desde la tarjeta del chat)
 export function deshacer(accion) {
-  const quitarDe = { movimiento: S.borrarMovimiento, recordatorio: S.borrarRecordatorio, tarea: S.borrarTarea, evento: S.borrarEvento };
+  const quitarDe = { movimiento: S.borrarMovimiento, recordatorio: S.borrarRecordatorio, tarea: S.borrarTarea, evento: S.borrarEvento, deseo: S.borrarDeseo };
   quitarDe[accion.tipo]?.(accion.id);
   accion.deshecho = true;
   guardar();

@@ -159,6 +159,25 @@ export async function responder(textoOriginal, EJECUTAR) {
     return out;
   }
 
+  // lista de deseos: "quiero comprarme una RAM de 1.050.000" (no es un gasto todavía)
+  const QUIERO = /\b(?:quiero comprarme|me quiero comprar|quiero comprar|me gustaria comprar(?:me)?|anota que quiero(?: comprarme| comprar)?|agrega a (?:la|mi) lista(?: de (?:deseos|compras))?)\b\s*/;
+  if (QUIERO.test(n) && !/\?|\b(alcanza|puedo|deberia|conviene)\b/.test(n)) {
+    // el precio: "de 180 mil", "por 1.050.000", "que vale 50k" (no "de 16 gb")
+    const PRECIO = /\s*(?:,\s*)?\b(?:(?:que )?(?:cuesta|vale|sale|esta)(?: (?:en|por|a))?|de|por|a|en)\s+\$?\s*(?:\d[\d.,]*\s*(?:k|mil|millones?|millon|palos?|lucas?)\b|\d{1,3}(?:[.,]\d{3})+\b|\d{4,}\b).*$/;
+    const mp = n.match(PRECIO);
+    const monto = mp ? interpretar(mp[0].replace(/^\s*,?\s*(?:que\s+)?\S+\s+(?:(?:en|por|a)\s+)?/, ''), D).monto || 0 : 0;
+    let nombre = cortar(orig, n, [QUIERO, /\b(aria|nexo|por favor|porfa)\b/]);
+    nombre = cortar(nombre, sinTildes(nombre), [PRECIO]);
+    nombre = cap(nombre.replace(/^(?:un|una|unos|unas|el|la|los|las)\s+/i, '').replace(/[\s,.]+$/, ''));
+    if (!nombre) { di('¿Qué quieres comprarte? Dime por ejemplo "quiero comprarme un tapete de 50 mil".'); return out; }
+    await usar('agregar_deseo', { nombre, ...(monto > 0 ? { precio: monto } : {}) }, (x) => x.texto.replace(/^(Anotado|Actualizado) en "Quiero comprarme": /, '$1 en tu lista: '));
+    return out;
+  }
+  if (/\b(que quiero comprar(?:me)?|lista de (?:deseos|compras)|mis deseos|cosas que quiero)\b/.test(n)) {
+    await usar('ver_deseos', {}, (x) => x.texto.replace(/^Quiere comprarse/, 'Quieres comprarte').replace(/piensa (\d+) cuotas/g, 'a $1 cuotas'));
+    return out;
+  }
+
   // plata: gastos e ingresos
   const r = interpretar(orig, D);
   if (r.monto > 0 && !/\b(cuanto|como voy|queda)\b/.test(n)) {
