@@ -24,7 +24,7 @@ const cors = {
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 
 type Bloque = { type: string; text?: string; id?: string; name?: string; input?: unknown; tool_use_id?: string; content?: unknown; is_error?: boolean };
-type Msg = { role: 'user' | 'assistant'; content: string | Bloque[]; _gemini?: { role: string; parts: unknown[] } };
+type Msg = { role: 'user' | 'assistant'; content: string | Bloque[]; _gemini?: { role: string; parts: unknown[]; modelo?: string } };
 type Herr = { name: string; description: string; input_schema: { properties?: Record<string, unknown> } };
 
 // ---------- Claude ----------
@@ -58,6 +58,35 @@ async function conClaude(system: string, tools: Herr[], messages: Msg[]) {
 
 // ---------- Gemini: traduce del formato de Claude y de vuelta ----------
 const sinId = (id?: string) => !id || id.startsWith('gx_');
+const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const saturado = (e: unknown) => { const m = String((e as Error)?.message || e); const st = (e as { status?: number }).status; return st === 503 || st === 500 || /UNAVAILABLE|overloaded|high demand|INTERNAL/i.test(m); };
+let respaldos: string[] | null = null;
+// modelos "flash" que tenga la cuenta, para cuando el principal esté lleno (los más livianos primero)
+async function modelosRespaldo(ai: GoogleGenAI) {
+  if (respaldos) return respaldos;
+  const fijo = (Deno.env.get('GEMINI_RESPALDO') || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const hallados: string[] = [];
+  try {
+    const pager = await ai.models.list();
+    for await (const m of pager as AsyncIterable<{ name?: string; supportedActions?: string[] }>) {
+      const n = (m.name || '').replace(/^models\//, '');
+      if (!/^gemini-[\d.]+-flash(-lite)?$/.test(n) || n === MODELO_GEMINI) continue;
+      if (m.supportedActions && !m.supportedActions.includes('generateContent')) continue;
+      hallados.push(n);
+    }
+  } catch { /* si no se puede listar, solo los fijos */ }
+  const ver = (n: string) => parseFloat(n.split('-')[1]) || 0;
+  hallados.sort((a, b) => (Number(b.endsWith('lite')) - Number(a.endsWith('lite'))) || ver(b) - ver(a));
+  respaldos = [...fijo, ...hallados.filter((n) => !fijo.includes(n))].slice(0, 2);
+  return respaldos;
+}
+// las firmas de razonamiento son del modelo que las creó: al cambiar de modelo se reemplazan por la de "saltar validación"
+function sinFirmas(contents: { role: string; parts: Record<string, unknown>[] }[]) {
+  return contents.map((c) => ({ ...c, parts: c.parts.filter((p) => !p.thought).map((p) => {
+    const { thoughtSignature: _f, ...resto } = p;
+    return resto.functionCall ? { ...resto, thoughtSignature: 'skip_thought_signature_validator' } : resto;
+  }) }));
+}
 async function conGemini(system: string, tools: Herr[], messages: Msg[]) {
   const ai = new GoogleGenAI({ apiKey: Deno.env.get('GEMINI_API_KEY')! });
   const nombres: Record<string, string> = {};
@@ -65,7 +94,7 @@ async function conGemini(system: string, tools: Herr[], messages: Msg[]) {
     // la respuesta de Gemini se guarda tal cual (con sus firmas de razonamiento) y se devuelve igual
     if (m.role === 'assistant' && m._gemini?.parts) {
       for (const b of (m.content as Bloque[]) || []) if (b.type === 'tool_use' && b.id) nombres[b.id] = b.name!;
-      return m._gemini;
+      return { role: m._gemini.role, parts: m._gemini.parts };
     }
     const bloques: Bloque[] = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content;
     const parts: unknown[] = [];
@@ -83,12 +112,32 @@ async function conGemini(system: string, tools: Herr[], messages: Msg[]) {
     name: t.name, description: t.description,
     ...(t.input_schema?.properties && Object.keys(t.input_schema.properties).length ? { parametersJsonSchema: t.input_schema } : {}),
   }));
+  const pedir = (model: string, cont: unknown[]) => ai.models.generateContent({
+    model,
+    contents: cont,
+    config: {
+      systemInstruction: system, tools: [{ functionDeclarations: declaraciones }], maxOutputTokens: 8000,
+      // pensar poco: responde más rápido y alcanza para lo que hace Aria
+      ...(/^gemini-3/.test(model) ? { thinkingConfig: { thinkingLevel: 'LOW' } } : {}),
+    },
+  } as Parameters<typeof ai.models.generateContent>[0]);
   try {
-    const r = await ai.models.generateContent({
-      model: MODELO_GEMINI,
-      contents,
-      config: { systemInstruction: system, tools: [{ functionDeclarations: declaraciones }], maxOutputTokens: 8000 },
-    } as Parameters<typeof ai.models.generateContent>[0]);
+    // si el modelo está lleno: reintenta una vez y luego prueba modelos de respaldo
+    let r: Awaited<ReturnType<typeof pedir>> | undefined, usado = MODELO_GEMINI, ultimo: unknown;
+    const intentos: [string, number][] = [[MODELO_GEMINI, 0], [MODELO_GEMINI, 1500]];
+    for (const m of await modelosRespaldo(ai)) intentos.push([m, 0]);
+    for (const [m, pausa] of intentos) {
+      if (pausa) await esperar(pausa);
+      // firmas de otro modelo en el historial → se reemplazan
+      const ajenas = messages.some((x) => x._gemini && (x._gemini.modelo || MODELO_GEMINI) !== m);
+      try { r = await pedir(m, ajenas ? sinFirmas(contents as never) : contents); usado = m; break; }
+      catch (e) {
+        ultimo = e;
+        const limite = (e as { status?: number }).status === 429 || /RESOURCE_EXHAUSTED/.test(String((e as Error)?.message));
+        if (!saturado(e) && !limite) throw e; // cada modelo tiene su propio cupo gratis
+      }
+    }
+    if (!r) throw ultimo;
     const cand = r.candidates?.[0];
     const parts = (cand?.content?.parts || []) as { text?: string; thought?: boolean; functionCall?: { id?: string; name: string; args?: unknown } }[];
     const content: Bloque[] = [];
@@ -102,15 +151,16 @@ async function conGemini(system: string, tools: Herr[], messages: Msg[]) {
       : /SAFETY|PROHIBITED|BLOCKLIST|SPII|RECITATION/.test(fin) || (!cand && r.promptFeedback?.blockReason) ? 'refusal' : 'end_turn';
     const u = r.usageMetadata || {};
     return json({
-      content, stop_reason, model: MODELO_GEMINI,
+      content, stop_reason, model: usado,
       usage: { input_tokens: u.promptTokenCount || 0, cache_read_input_tokens: u.cachedContentTokenCount || 0, output_tokens: (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0) },
-      _gemini: cand?.content ? { role: 'model', parts: cand.content.parts || [] } : null,
+      _gemini: cand?.content ? { role: 'model', parts: cand.content.parts || [], modelo: usado } : null,
     });
   } catch (e) {
     const msg = String((e as Error)?.message || e);
     const st = (e as { status?: number }).status;
     if (st === 429 || /RESOURCE_EXHAUSTED|429/.test(msg)) return json({ error: 'Gemini llegó a su límite gratis por ahora: intenta en un rato o usa el modo básico' }, 429);
     if (/API key|API_KEY_INVALID|PERMISSION_DENIED|401|403/.test(msg)) return json({ error: 'La clave de Gemini no sirve: revísala en los secretos' }, 502);
+    if (saturado(e)) return json({ error: 'Gemini gratis está lleno en este momento: intenta en un minuto o usa el modo básico' }, 503);
     return json({ error: 'Error de Gemini: ' + msg.slice(0, 400) }, 502);
   }
 }
