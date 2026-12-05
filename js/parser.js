@@ -27,6 +27,7 @@ const PALABRAS = {
 };
 const INGRESOS = new Set(['picap', 'sueldo', 'otros_ingresos']);
 const EFECTIVO = ['efectivo', 'cash', 'billete', 'plata'];
+const GENERICAS_TJ = new Set(['banco', 'tarjeta', 'credito', 'colombia', 'card', 'visa', 'mastercard', 'oro', 'platinum', 'clasica']);
 const CUENTA = ['nequi', 'daviplata', 'debito', 'transferencia', 'cuenta', 'pse', 'bre-b', 'breb', 'llave'];
 
 const RE_MONTO = /(?<![\w.,])(\d+(?:[.,]\d+)*)\s*(k|mil|lucas?|luca|m|mill?on(?:es)?|palos?)?(?![\w])/gi;
@@ -107,11 +108,18 @@ export function interpretar(texto, D) {
 
   // tarjeta: por alias, nombre o banco
   let mejorT = null;
+  const escRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   for (const tj of D.tarjetas) {
     const claves = [tj.nombre, ...(String(tj.alias || '').split(','))].map((x) => sinTildes(x).trim()).filter((x) => x.length >= 2);
     for (const c of claves) {
-      const re = new RegExp(`(^|\\s)${c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\s)`);
+      const re = new RegExp(`(^|\\s)${escRe(c)}(?=\\s)`);
       if (re.test(t) && (!mejorT || c.length > mejorT.c.length)) mejorT = { tj, c, re };
+    }
+    // la palabra que distingue la tarjeta ("bogota" de "Banco de Bogotá"), si va después de "con", "la", "tarjeta", "banco"…
+    const palabras = new Set([tj.nombre, tj.banco].flatMap((x) => sinTildes(x).split(/\s+/)).filter((w) => w.length >= 4 && !GENERICAS_TJ.has(w)));
+    for (const w of palabras) {
+      const re = new RegExp(`(^|\\s)(?:(?:con|la|el|tarjeta|tc|de|del|banco)\\s+)+${escRe(w)}(?=\\s)`);
+      if (re.test(t) && !mejorT) mejorT = { tj, c: w, re };
     }
   }
   if (mejorT) { r.metodo = 'tarjeta'; r.tarjetaId = mejorT.tj.id; quitar(mejorT.re); quitar(/\b(con la|con)\s+(tarjeta\s+)?(?=\s)/); }
@@ -199,7 +207,12 @@ function notaLimpia(original, r, mejorT) {
   let n = ' ' + original + ' ';
   n = n.replace(RE_MONTO, (m, num, suf) => (convertir(num, suf) === r.monto ? ' ' : m));
   n = n.replace(/\b(a\s+)?\d{1,2}\s*cuotas?\b/gi, ' ').replace(/\b(anteayer|antier|ayer|hoy)\b/gi, ' ');
-  if (mejorT) n = n.replace(new RegExp(`(con la |con )?\\b${mejorT.c}\\b`, 'i'), ' ');
+  if (mejorT) {
+    // la clave viene sin tildes: se busca igual con o sin ellas ("bogota" = "Bogotá"), con lo que va antes ("con la tarjeta de…")
+    const TIL = { a: '[aá]', e: '[eé]', i: '[ií]', o: '[oó]', u: '[uúü]', n: '[nñ]' };
+    const k = [...mejorT.c].map((ch) => TIL[ch] || ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('');
+    n = n.replace(new RegExp(`(^|\\s)(?:(?:con|la|el|tarjeta|tc|de|del|banco)\\s+)*${k}(?=\\s)`, 'i'), ' ');
+  }
   n = n.replace(/\b(en|con)\s+(efectivo|nequi|daviplata|tarjeta)\b/gi, ' ');
   if (r.metodo === 'efectivo' || r.metodo === 'cuenta') {
     const ws = r.metodo === 'efectivo' ? EFECTIVO : CUENTA;

@@ -1565,7 +1565,7 @@ function vAjustes() {
   </section>
   <section class="card"><h3>Atajo para anotar</h3><p class="muted chico">Abre <code>${esc(location.origin + location.pathname)}#nuevo?t=25k almuerzo</code> y queda listo para guardar. Sirve para atajos del celular y, más adelante, para el reloj.</p></section>
   <button class="btn peligro ancho" id="borrar-todo">${ic('basura')} Borrar todos los datos</button>
-  <p class="muted chico centro">Aria · versión 22</p>`;
+  <p class="muted chico centro">Aria · versión 23</p>`;
 }
 
 function vNube() {
