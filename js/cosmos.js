@@ -7,6 +7,8 @@ const ORO = [255, 150, 40];
 export const PLANETAS = {
   inicio: { nombre: 'Inicio', rgb: ORO },
   semana: { nombre: 'Semana', rgb: [255, 170, 60] },
+  domicilios: { nombre: 'Domicilios', rgb: [255, 130, 30] },
+  salud: { nombre: 'Salud', rgb: [255, 160, 70] },
   movimientos: { nombre: 'Registro', rgb: ORO },
   tarjetas: { nombre: 'Tarjetas', rgb: [255, 130, 30] },
   deudas: { nombre: 'Deudas', rgb: [255, 120, 40] },

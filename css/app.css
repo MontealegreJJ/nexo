@@ -582,3 +582,51 @@ main.arrastrando { transition: none; animation: none; will-change: transform; }
 .aria-barra .mic.on { background: #f97316; color: #fff; }
 body.en-chat main { padding-bottom: calc(250px + env(safe-area-inset-bottom)); }
 @media (prefers-reduced-motion: reduce) { .nucleo, .dock-mic, .dial { transition: none; } .rejilla::after, .aro { animation: none; } }
+
+/* ---- v29: domicilios, salud y resumen ---- */
+.titulo-fila { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.grande-b { padding: 16px; font-size: 16px; font-weight: 650; justify-content: center; }
+.pedido { display: flex; flex-direction: column; gap: 8px; padding: 12px 0; border-top: 1px solid var(--borde); }
+.pedido:first-of-type { border-top: 0; }
+.pedido.sig { background: linear-gradient(90deg, rgba(255, 150, 40, .10), transparent 70%); margin: 0 -14px; padding: 12px 14px; border-left: 2px solid var(--p1); }
+.pedido.listo { opacity: .55; }
+.ped-cab { display: flex; gap: 10px; align-items: flex-start; }
+.ped-cab .txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ped-cab small { color: var(--muted); font-size: 12.5px; }
+.ped-n { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-family: var(--mono); font-size: 12px; font-weight: 700; color: var(--sobre); background: var(--p1); box-shadow: 0 0 10px rgba(var(--prgb), .5); }
+.pedido.listo .ped-n { background: var(--verde); }
+.ped-nota, .ped-tip { display: flex; gap: 6px; align-items: flex-start; font-size: 12.5px; margin: 0; }
+.ped-nota .ic, .ped-tip .ic { width: 15px; height: 15px; margin-top: 2px; }
+.ped-tip { color: var(--acento2); }
+.ped-botones { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.ped-botones .btn { flex: 1; min-width: 90px; justify-content: center; }
+.ped-form { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--borde); }
+.ped-form .fila { gap: 6px; }
+.ped-form .fila input { min-width: 0; }
+.ped-form .pf-num { flex: .7; } .ped-form .pf-tel { flex: 1.3; }
+.ped-lista { display: flex; flex-direction: column; }
+.hz-dia.leido { border-left: 2px solid var(--verde); padding-left: 8px; }
+.hz-dia.duda { border-left: 2px solid var(--amarillo); padding-left: 8px; }
+.etapas { display: flex; height: 12px; border-radius: 3px; overflow: hidden; gap: 2px; }
+.etapas i, .etapas-l i { display: block; }
+.et-profundo { background: #ff7a10; } .et-rem { background: #ffc46b; } .et-ligero { background: rgba(255, 190, 110, .45); } .et-despierto { background: rgba(255, 255, 255, .25); }
+.etapas-l { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); }
+.etapas-l span { display: flex; align-items: center; gap: 5px; }
+.etapas-l i { width: 9px; height: 9px; border-radius: 2px; }
+.sueno-barras { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; text-align: center; }
+.sueno-barras > div { display: flex; flex-direction: column; gap: 3px; align-items: center; }
+.sueno-barras small { font-size: 10.5px; color: var(--muted); }
+.sb { position: relative; width: 100%; max-width: 30px; height: 110px; background: rgba(255, 150, 40, .06); border-radius: 3px; overflow: hidden; }
+.sb i { position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(var(--p1), var(--p2)); border-radius: 3px 3px 0 0; box-shadow: 0 0 10px rgba(var(--prgb), .45); }
+.sb i.corta { background: linear-gradient(#ffe08a, #b8860b); }
+.sb b { position: absolute; left: -2px; right: -2px; height: 0; border-top: 1px dashed rgba(255, 243, 226, .6); }
+.kpis small + small { display: block; font-size: 11px; color: var(--muted); }
+.consejos { gap: 8px; }
+.consejo { display: flex; gap: 8px; align-items: flex-start; margin: 0; font-size: 14px; line-height: 1.4; }
+.consejo .ic { width: 17px; height: 17px; margin-top: 2px; color: var(--p1); }
+.consejo.c-alerta .ic { color: var(--rojo); }
+.pasos-reloj { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; color: var(--muted); }
+.pasos-reloj b { color: var(--texto); }
+.cats-sem { display: flex; flex-direction: column; gap: 8px; }
+.cats-sem .punto { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
+body[data-planeta="domicilios"] .fab { display: none; }

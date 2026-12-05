@@ -11,6 +11,9 @@ import { ic } from './icons.js';
 import { vozDisponible, escuchar, detener, mensajeError } from './voz.js';
 import * as A from './aria.js';
 import { iniciarCosmos, PLANETAS } from './cosmos.js';
+import * as Dm from './domicilios.js';
+import * as Sa from './salud.js';
+import * as Rs from './resumen.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -35,8 +38,8 @@ function ruta() {
 // Las secciones van en un dial que gira alrededor del orbe. Al cambiar, la vista sale hacia un
 // lado y la nueva entra por el otro (como deslizar); hacia Aria se acerca desde el orbe.
 const cosmos = iniciarCosmos($('#cosmos'));
-const GRUPO = { tarjeta: 'tarjetas', deuda: 'deudas', ajustes: 'plan', nomina: 'plan' };
-const ORDEN = ['inicio', 'semana', 'movimientos', 'tarjetas', 'deudas', 'plan', 'chat'];
+const GRUPO = { tarjeta: 'tarjetas', deuda: 'deudas', ajustes: 'plan', nomina: 'plan', resumen: 'semana' };
+const ORDEN = ['inicio', 'semana', 'domicilios', 'salud', 'movimientos', 'tarjetas', 'deudas', 'plan', 'chat'];
 const ANIMS = ['sale', 'sale-izq', 'sale-der', 'aterriza', 'entra', 'entra-der', 'entra-izq'];
 const dial = $('#dial');
 const modulos = $$('.modulo');
@@ -85,7 +88,7 @@ function pintar(viaje) {
   const { r, id, q } = ruta();
   if (r === 'aria' && q.get('t')) { const t = q.get('t'); history.replaceState(null, '', '#aria'); render(); ariaEnviar(t); return; }
   if (r === 'nuevo' || r === 'voz') { history.replaceState(null, '', '#inicio'); render(); hojaMovimiento({ linea: q.get('t') || '', voz: r === 'voz' }); return; }
-  const vistas = { inicio: vInicio, movimientos: vMovimientos, tarjetas: vTarjetas, tarjeta: vTarjeta, deudas: vDeudas, deuda: vDeuda, plan: vPlan, ajustes: vAjustes, nomina: vNomina, semana: vSemana, aria: vAria, chat: vChat };
+  const vistas = { inicio: vInicio, movimientos: vMovimientos, tarjetas: vTarjetas, tarjeta: vTarjeta, deudas: vDeudas, deuda: vDeuda, plan: vPlan, ajustes: vAjustes, nomina: vNomina, semana: vSemana, aria: vAria, chat: vChat, domicilios: vDomicilios, salud: vSalud, resumen: vResumen };
   const f = vistas[r] || vInicio;
   const nueva = r !== pintar.ultima || id !== pintar.ultimoId;
   const y = nueva ? 0 : window.scrollY;
@@ -663,6 +666,8 @@ function vInicio() {
     ${ya.actual ? `<p class="ahora t-${ya.actual.tipo}"><i class="sw"></i><span>Ahora: <b>${esc(nomB(ya.actual))}</b> hasta ${T.hora12(ya.actual.rb)}</span></p>` : ''}
     ${ya.siguientes.length ? ya.siguientes.map((x) => `<p class="luego t-${x.tipo}"><i class="sw"></i><span>${T.hora12(x.ra)} · ${esc(nomB(x))}</span></p>`).join('') : '<p class="muted chico">Nada más planeado hoy.</p>'}
   </a>` : ''}
+
+  ${cardsInicioExtra(D)}
 
   ${R.sueldo ? `<a class="card enlace" href="#nomina"><div class="fila"><h3>${ic('billetera')} Sueldo de ${nombreMes(per).split(' ')[0]}</h3><span class="chico muted">Nómina ›</span></div>
     <div class="fila"><div><small class="muted">Recibido</small><div class="grande">${plata(R.sueldo.recibido)}</div></div><div class="der"><small class="muted">Esperado</small><div class="grande">≈ ${plataCorta(R.sueldo.esperado)}</div></div></div>
@@ -1513,6 +1518,7 @@ function vSemana() {
   </section>
 
   <div class="botones"><button class="btn" data-horario>${ic('plan')} Horario de Domino's</button><button class="btn" data-evento>${ic('mas')} Cita o clase</button></div>
+  <a class="btn ancho" href="#resumen/${semanaVista}">${ic('grafico')} Resumen de esta semana</a>
   <button class="btn ancho" data-ajustes-sem>${ic('ajustes')} Metas y horas de la semana</button>`;
 }
 
@@ -1547,8 +1553,9 @@ function hojaHorario(lunes) {
       <div class="hz-otro" ${otro ? '' : 'hidden'}><input type="time" step="300" class="hz-ini" value="${t?.ini || '19:00'}"><span>a</span><input type="time" step="300" class="hz-fin" value="${t?.fin || '23:00'}"></div></div>`;
   };
   abrirHoja(`${cabHoja('Horario de la semana')}
-    <p class="muted chico">${fechaBonita(fechas[0])} – ${fechaBonita(fechas[6])}. Abre la foto del horario para tenerla a la vista y toca tu turno de cada día.</p>
-    <div class="botones"><label class="btn">${ic('subir')} Ver la foto<input type="file" accept="image/*" id="hz-archivo" hidden></label><button type="button" class="btn" id="hz-girar" hidden>Girar</button></div>
+    <p class="muted chico">${fechaBonita(fechas[0])} – ${fechaBonita(fechas[6])}. Sube la foto del horario y toca <b>Leer mi turno</b>: busco tu fila (MENDOZA, JUAN) y lleno los días. Revisa y guarda.</p>
+    <div class="botones"><label class="btn">${ic('subir')} Foto del horario<input type="file" accept="image/*" id="hz-archivo" hidden></label><button type="button" class="btn primario" id="hz-leer" hidden>${ic('chispa')} Leer mi turno</button><button type="button" class="btn" id="hz-girar" hidden>Girar</button></div>
+    <p class="chico" id="hz-estado" hidden></p>
     <div class="hz-img" id="hz-img" hidden><img alt="Foto del horario"></div>
     <div class="hz-lista">${fechas.map(fila).join('')}</div>
     <p class="muted chico">Si sales más tarde por extras, después tocas el turno en la semana y pones a qué hora saliste.</p>
@@ -1559,7 +1566,37 @@ function hojaHorario(lunes) {
       const f = e.target.files[0];
       if (!f) return;
       img.src = URL.createObjectURL(f);
-      hj.querySelector('#hz-img').hidden = false; hj.querySelector('#hz-girar').hidden = false;
+      hj.querySelector('#hz-img').hidden = false; hj.querySelector('#hz-girar').hidden = false; hj.querySelector('#hz-leer').hidden = false;
+    };
+    // poner un turno en la fila de un día (como si lo hubieras tocado)
+    const ponerDia = (d, r) => {
+      const chips = $$('.chip', d);
+      let v = r.descanso ? '' : `${r.ini}-${r.fin}`;
+      let chip = chips.find((c) => c.dataset.v === v);
+      if (!chip) { chip = chips.find((c) => c.dataset.v === 'otro'); d.querySelector('.hz-ini').value = r.ini; d.querySelector('.hz-fin').value = r.fin; }
+      chip.click();
+      d.classList.add('leido');
+    };
+    hj.querySelector('#hz-leer').onclick = async () => {
+      const est = hj.querySelector('#hz-estado'), btn = hj.querySelector('#hz-leer');
+      est.hidden = false; btn.disabled = true;
+      const girada = (grados) => { const c = document.createElement('canvas'); const r = grados % 180 !== 0; c.width = r ? img.naturalHeight : img.naturalWidth; c.height = r ? img.naturalWidth : img.naturalHeight; const g = c.getContext('2d'); g.translate(c.width / 2, c.height / 2); g.rotate((grados * Math.PI) / 180); g.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2); return c; };
+      try {
+        let r = null;
+        for (const [k, grados] of [0, 90, 270].entries()) {
+          est.textContent = k ? `No te encontré así; pruebo con la foto girada (${k + 1} de 3)…` : (N.lectorListo() ? 'Leyendo la foto…' : 'Preparando el lector (la primera vez tarda un poco)…');
+          r = T.leerHorario(await N.palabrasDeImagen(girada(grados), 2, { largoV: 0.15 }));
+          if (r) break;
+        }
+        if (!r) { est.innerHTML = '<span class="rojo">No encontré tu fila en la foto.</span> Prueba con una foto más cerca y derecha, o toca tus turnos a mano.'; return; }
+        const filas = $$('.hz-dia', hj);
+        let n = 0;
+        r.dias.forEach((x, i) => { if (x && filas[i]) { ponerDia(filas[i], x); n++; } else filas[i]?.classList.add('duda'); });
+        est.innerHTML = n === 7 ? `Listo: leí los 7 días de tu fila. <b>Revisa</b> que estén bien y guarda.` : `Leí ${n} de 7 días. Los que tienen borde amarillo no los pude leer: tócalos a mano.`;
+        vibrar(15);
+      } catch (e) {
+        est.innerHTML = `<span class="rojo">No pude leer la foto</span> (${esc(e.message || e)}). Revisa la conexión: el lector se descarga la primera vez.`;
+      } finally { btn.disabled = false; }
     };
     hj.querySelector('#hz-girar').onclick = () => {
       const c = document.createElement('canvas');
@@ -1770,7 +1807,7 @@ function vAjustes() {
   </section>
   <section class="card"><h3>Atajo para anotar</h3><p class="muted chico">Abre <code>${esc(location.origin + location.pathname)}#nuevo?t=25k almuerzo</code> y queda listo para guardar. Sirve para atajos del celular y, más adelante, para el reloj.</p></section>
   <button class="btn peligro ancho" id="borrar-todo">${ic('basura')} Borrar todos los datos</button>
-  <p class="muted chico centro">Aria · versión 28</p>`;
+  <p class="muted chico centro">Aria · versión 29</p>`;
 }
 
 function vNube() {
@@ -2421,6 +2458,327 @@ function vAriaAjustes() {
     ${recs.length ? `<p class="muted chico">Recordatorios pendientes:</p><div class="lista">${recs.map((r) => `<div class="item"><span class="txt"><b>${esc(r.texto)}</b><small>${fechaBonita(r.fecha, { dia: true })} · ${T.hora12(T.hm(r.hora))}</small></span><button class="icono" data-quitar-rec="${r.id}" aria-label="Quitar">${ic('basura')}</button></div>`).join('')}</div>` : ''}
     <p class="muted chico">Hoy: ${(u.entrada + u.cache).toLocaleString('es-CO')} tokens leídos (${u.cache.toLocaleString('es-CO')} de caché) y ${u.salida.toLocaleString('es-CO')} escritos.</p>
   </section>`;
+}
+
+// =====================================================================
+// Domicilios (Domino's): foto de la pantalla → pedidos → ruta en Waze
+// =====================================================================
+const minTxt = (m) => (m == null ? '—' : m < 1 ? 'menos de 1 min' : `${Math.round(m)} min`);
+const telBonito = (t) => (t && t.length === 10 ? `${t.slice(0, 3)} ${t.slice(3, 6)} ${t.slice(6)}` : t || '');
+let domLeyendo = false;
+
+function vDomicilios() {
+  const d = Dm.cargar();
+  const s = d.actual;
+  const tienda = Dm.ubicar(d.tienda);
+  const st7 = Dm.estadisticas(d, sumarDias(hoy(), -6));
+  const st30 = Dm.estadisticas(d, sumarDias(hoy(), -29));
+
+  const cardTienda = `<section class="card">
+    <h3>${ic('inicio')} Tu tienda</h3>
+    <form class="fila-voz" id="dm-tienda"><input name="tienda" placeholder="Ej.: Calle 38 Sur # 78-20" value="${esc(d.tienda)}" autocomplete="off"><button class="btn">Guardar</button></form>
+    <p class="muted chico">${d.tienda ? (tienda ? `La ubico en la Calle ${Math.abs(Math.round(tienda.y))}${tienda.y < 0 ? ' Sur' : ''} con Carrera ${Math.round(tienda.x)}. Desde aquí ordeno las rutas.` : '<span class="rojo">No entiendo esa dirección.</span> Escríbela como "Calle 38 Sur # 78-20".') : 'Escribe la dirección de la tienda de donde sales: desde ahí ordeno los pedidos de la más cerca a la más lejos.'}</p>
+  </section>`;
+
+  if (s) {
+    const sig = s.pedidos.find((p) => !p.entregado);
+    let desde = tienda;
+    const filas = s.pedidos.map((p, i) => {
+      const dist = p.pos && desde ? Dm.km(Dm.distancia(desde, p.pos)) : null;
+      if (p.pos) desde = p.pos;
+      const c = Dm.cliente(d, p);
+      const tip = Dm.esperaTipica(d, p);
+      const es = p === sig;
+      const estado = p.entregado ? `entregado${p.llegada ? ` · bajaron en ${minTxt((p.entregado - p.llegada) / 60000)}` : ''}` : p.llegada ? `llegaste ${new Date(p.llegada).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' })} · esperando` : dist != null ? `a ${dist.toLocaleString('es-CO', { maximumFractionDigits: 1 })} km${i ? ' del anterior' : ' de la tienda'}` : 'no la pude ubicar: va al final';
+      return `<div class="pedido ${es ? 'sig' : ''} ${p.entregado ? 'listo' : ''}">
+        <div class="ped-cab"><span class="ped-n">${i + 1}</span><div class="txt"><b>${esc(p.dir || 'Sin dirección')}</b>
+          <small>${p.num ? `Orden ${esc(p.num)} · ` : ''}${p.tel ? telBonito(p.tel) : 'sin celular'}${p.detalle ? ' · ' + esc(p.detalle) : ''}</small>
+          <small class="${p.entregado ? 'verde' : ''}">${estado}</small></div></div>
+        ${c?.dificil || c?.notas ? `<p class="ped-nota ${c.dificil ? 'rojo' : ''}">${ic('alerta')} ${c.dificil ? 'Cliente difícil. ' : ''}${esc(c.notas || '')}</p>` : ''}
+        ${!p.entregado && tip ? `<p class="ped-tip">${ic('reloj')} Suele tardar <b>${minTxt(tip.min)}</b> en bajar (${tip.veces} ${tip.veces === 1 ? 'vez' : 'veces'}): llámalo cuando te falten ${minTxt(tip.min)}.</p>` : ''}
+        ${p.entregado ? '' : `<div class="ped-botones">
+          ${p.dir ? `<a class="btn ${es ? 'primario' : ''}" href="${Dm.enlaceWaze(p.dir)}" target="_blank" rel="noopener">${ic('moto')} Waze</a>` : ''}
+          ${p.tel ? `<a class="btn" href="tel:${esc(p.tel)}">${ic('telefono')} Llamar</a>` : ''}
+          ${es && s.inicio ? (p.llegada ? `<button class="btn primario" data-entregado="${p.id}">${ic('check')} Entregado</button>` : `<button class="btn" data-llegue="${p.id}">Llegué</button>`) : ''}
+          <button class="icono" data-dm-nota="${p.id}" aria-label="Nota del cliente">${ic('editar')}</button></div>`}
+      </div>`;
+    }).join('');
+    const hechos = s.pedidos.filter((p) => p.entregado).length;
+    return `
+    <div class="titulo-fila"><h1 class="titulo">Domicilios</h1><span class="tag">${hechos}/${s.pedidos.length}</span></div>
+    ${!s.inicio ? `<button class="btn primario ancho grande-b" data-dm-sali>${ic('moto')} Salí de la tienda</button><p class="muted chico centro">Marca cuando salgas: así mido cuánto te demoras por pedido.</p>` : ''}
+    ${sig?.tel && s.inicio ? `<a class="btn primario ancho grande-b" href="tel:${esc(sig.tel)}">${ic('telefono')} Llamar al ${s.pedidos.indexOf(sig) + 1} · ${telBonito(sig.tel)}</a>` : ''}
+    <section class="card"><h3>${ic('lista')} Ruta: de la más cerca a la más lejos</h3>${filas}
+      <div class="botones"><a class="btn" href="${Dm.enlaceMapsRuta(d.tienda, s.pedidos.filter((p) => !p.entregado))}" target="_blank" rel="noopener">Toda la ruta en Google Maps</a><button class="btn" data-dm-editar>${ic('editar')} Cambiar pedidos</button></div>
+      <p class="muted chico">Waze solo deja una parada a la vez: toca Waze en cada pedido. Google Maps sí abre toda la ruta.</p>
+    </section>
+    <button class="btn ancho" data-dm-fin>${hechos === s.pedidos.length ? `${ic('check')} Terminar y volver a la tienda` : 'Terminar salida'}</button>`;
+  }
+
+  return `
+  <div class="titulo-fila"><h1 class="titulo">Domicilios</h1></div>
+  <section class="card dm-nueva">
+    <h3>${ic('moto')} Nueva salida</h3>
+    <p class="muted chico">Tómale foto a la pantalla con las comandas: saco las direcciones, el número de cada orden y el celular del cliente, y te armo la ruta de la más cerca a la más lejos.</p>
+    <div class="botones"><label class="btn primario">${ic('subir')} Tomar foto<input type="file" accept="image/*" capture="environment" data-dm-foto hidden></label><label class="btn">Elegir foto<input type="file" accept="image/*" data-dm-foto hidden></label></div>
+    <button class="btn ancho" data-dm-mano>${ic('editar')} Escribir los pedidos a mano</button>
+    <p class="chico" id="dm-estado" ${domLeyendo ? '' : 'hidden'}>${domLeyendo ? 'Leyendo la foto…' : ''}</p>
+  </section>
+  ${cardTienda}
+  ${st30.pedidos ? `<section class="card"><h3>${ic('grafico')} Cómo te va</h3>
+    <div class="kpis"><div><small>Pedidos (7 días)</small><b>${st7.pedidos}</b></div><div><small>Min por pedido</small><b>${st7.pedidos ? Math.round(st7.minPorPedido) : '—'}</b></div>
+    <div><small>Espera promedio</small><b>${st7.pedidos ? minTxt(st7.esperaProm) : '—'}</b></div><div><small>Esperando (total)</small><b>${minTxt(st7.esperaTotal)}</b></div></div>
+    <p class="muted chico">En 30 días: ${st30.pedidos} pedidos en ${st30.salidas} salidas, ${Math.round(st30.minPorPedido)} min por pedido y ${minTxt(st30.esperaTotal)} esperando a que bajen.</p>
+    ${st30.zonas.length ? `<p class="chico"><b>Zonas con más pedidos</b></p><div class="lista">${st30.zonas.map((z) => `<div class="item"><span class="txt"><b>${esc(z.nombre)}</b><small>${z.pedidos} pedidos · esperas ${minTxt(z.espera / z.pedidos)} en promedio</small></span></div>`).join('')}</div>` : ''}
+    ${st30.lentos.length ? `<p class="chico"><b>Los que más se demoran en bajar</b> (llámalos antes)</p><div class="lista">${st30.lentos.map((c) => `<div class="item"><span class="txt"><b>${esc(c.dir || telBonito(c.tel))}</b><small>${minTxt(c.mediana)} · ${c.esperas.length} pedidos${c.dificil ? ' · <span class="rojo">difícil</span>' : ''}${c.notas ? ' · ' + esc(c.notas) : ''}</small></span></div>`).join('')}</div>` : ''}
+  </section>` : ''}
+  ${d.salidas.length ? `<section class="card"><h3>Historial</h3><div class="lista">${d.salidas.slice(0, 8).map((x) => { const n = x.pedidos.filter((p) => p.entregado).length; const min = x.inicio && x.fin ? Math.round((x.fin - x.inicio) / 60000) : null;
+    return `<div class="item"><span class="txt"><b>${fechaBonita(x.fecha, { dia: true })} · ${n} ${n === 1 ? 'pedido' : 'pedidos'}</b><small>${min != null ? `${min} min la salida` : ''}${x.pedidos.map((p) => p.espera).filter((e) => e != null).length ? ` · esperaste ${minTxt(sum(x.pedidos, (p) => p.espera || 0))}` : ''}</small></span></div>`; }).join('')}</div></section>` : ''}
+  <p class="muted chico centro">Las direcciones y los celulares de los clientes se quedan solo en este celular.</p>`;
+}
+
+// Revisar o escribir los pedidos antes de armar la ruta
+function hojaPedidos(pedidos, { editar = false } = {}) {
+  const fila = (p, i) => `<div class="ped-form" data-id="${p.id}"><div class="fila"><b class="ped-n">${i + 1}</b><input class="pf-num" placeholder="N.º orden" value="${esc(p.num)}" inputmode="numeric"><input class="pf-tel" placeholder="Celular" value="${esc(p.tel)}" inputmode="tel"><button type="button" class="icono" data-quitar aria-label="Quitar">${ic('cerrar')}</button></div>
+    <input class="pf-dir" placeholder="Dirección: Calle 38 Sur # 72F-15" value="${esc(p.dir)}"><input class="pf-det" placeholder="Torre, apto, conjunto… (opcional)" value="${esc(p.detalle)}">
+    <small class="pf-ok muted"></small></div>`;
+  const lista = pedidos.length ? pedidos : [{ id: uid(), num: '', dir: '', detalle: '', tel: '' }];
+  abrirHoja(`${cabHoja(editar ? 'Cambiar pedidos' : pedidos.length ? `Leí ${pedidos.length} ${pedidos.length === 1 ? 'pedido' : 'pedidos'}` : 'Pedidos')}
+    ${pedidos.length && !editar ? '<p class="muted chico">Revisa que las direcciones y los celulares estén bien (el lector a veces confunde números). Luego armo la ruta.</p>' : ''}
+    <div class="ped-lista">${lista.map(fila).join('')}</div>
+    <button type="button" class="btn" data-otro>${ic('mas')} Otro pedido</button>
+    <div class="acciones"><button class="btn primario" data-armar>${ic('moto')} Armar la ruta</button></div>`, (hj) => {
+    hj.querySelector('[data-cerrar]').onclick = cerrarHoja;
+    const revisar = () => $$('.ped-form', hj).forEach((f, i) => {
+      f.querySelector('.ped-n').textContent = i + 1;
+      const dir = f.querySelector('.pf-dir').value, ok = f.querySelector('.pf-ok');
+      const pos = Dm.ubicar(dir), c = Dm.cliente(Dm.cargar(), { dir, tel: Dm.telDe(f.querySelector('.pf-tel').value) });
+      ok.innerHTML = !dir ? '' : pos ? `Ubicada ✓${c ? ` · ya le has llevado ${c.pedidos || 1} ${c.pedidos === 1 ? 'vez' : 'veces'}${c.dificil ? ' · <span class="rojo">difícil</span>' : ''}` : ''}` : '<span class="amarillo">No la ubico en el mapa: irá al final (Waze sí la busca)</span>';
+    });
+    const atar = () => { $$('[data-quitar]', hj).forEach((b) => (b.onclick = () => { b.closest('.ped-form').remove(); revisar(); })); $$('input', hj).forEach((x) => (x.oninput = revisar)); };
+    hj.querySelector('[data-otro]').onclick = () => {
+      const n = $$('.ped-form', hj).length;
+      hj.querySelector('.ped-lista').insertAdjacentHTML('beforeend', fila({ id: uid(), num: '', dir: '', detalle: '', tel: '' }, n));
+      atar(); revisar(); $$('.pf-dir', hj).pop().focus();
+    };
+    hj.querySelector('[data-armar]').onclick = () => {
+      const ps = $$('.ped-form', hj).map((f) => ({ id: f.dataset.id, num: f.querySelector('.pf-num').value.trim(), tel: Dm.telDe(f.querySelector('.pf-tel').value) || f.querySelector('.pf-tel').value.replace(/\D/g, ''), dir: Dm.limpiarDir(f.querySelector('.pf-dir').value), detalle: f.querySelector('.pf-det').value.trim() })).filter((p) => p.dir || p.tel);
+      if (!ps.length) { toast('Pon al menos una dirección'); return; }
+      const d = Dm.cargar();
+      const antes = d.actual;
+      const s = Dm.nuevaSalida(d, ps);
+      if (editar && antes) { // conserva lo que ya hiciste en esa salida
+        s.inicio = antes.inicio; s.creada = antes.creada;
+        for (const p of s.pedidos) { const v = antes.pedidos.find((x) => x.id === p.id); if (v) { p.llegada = v.llegada; p.entregado = v.entregado; } }
+        Dm.guardar(d);
+      }
+      cerrarHoja(); vibrar(15);
+      if (ruta().r !== 'domicilios') location.hash = '#domicilios'; else render();
+      toast(`Ruta lista: ${s.pedidos.length} ${s.pedidos.length === 1 ? 'pedido' : 'pedidos'}`);
+    };
+    atar(); revisar();
+  });
+}
+
+function hojaNotaCliente(p) {
+  const d = Dm.cargar();
+  const c = Dm.cliente(d, p);
+  abrirHoja(`${cabHoja('Nota del cliente')}
+    <p class="chico">${esc(p.dir)}${p.tel ? ' · ' + telBonito(p.tel) : ''}</p>
+    <div class="campo"><label>Nota (sale la próxima vez que llegue esta dirección o este celular)</label><textarea id="dm-nota" rows="3" placeholder="Ej.: portería lenta, dejar en recepción, timbre no sirve">${esc(c?.notas || '')}</textarea></div>
+    <label class="check"><input type="checkbox" id="dm-dificil" ${c?.dificil ? 'checked' : ''}> <span>Cliente difícil</span></label>
+    <div class="acciones"><button class="btn primario" id="dm-guardar-nota">Guardar</button></div>`, (hj) => {
+    hj.querySelector('[data-cerrar]').onclick = cerrarHoja;
+    hj.querySelector('#dm-guardar-nota').onclick = () => {
+      Dm.anotarCliente(d, p, { notas: hj.querySelector('#dm-nota').value.trim(), dificil: hj.querySelector('#dm-dificil').checked });
+      Dm.guardar(d); cerrarHoja(); render(); toast('Nota guardada');
+    };
+  });
+}
+
+montar.domicilios = () => {
+  const d = Dm.cargar();
+  $('#dm-tienda')?.addEventListener('submit', (e) => { e.preventDefault(); d.tienda = e.target.tienda.value.trim(); Dm.guardar(d); render(); toast(Dm.ubicar(d.tienda) ? 'Tienda guardada' : 'No la entiendo: revisa la dirección'); });
+  $$('[data-dm-foto]').forEach((inp) => (inp.onchange = async () => {
+    const f = inp.files[0];
+    if (!f) return;
+    const est = $('#dm-estado');
+    domLeyendo = true; est.hidden = false;
+    est.textContent = N.lectorListo() ? 'Leyendo la foto…' : 'Preparando el lector (la primera vez tarda un poco)…';
+    try {
+      const lineas = await N.textoDeImagen(f, 2);
+      const ps = Dm.extraerPedidos(lineas);
+      domLeyendo = false; est.hidden = true;
+      if (!ps.length) toast('No encontré direcciones en la foto: escríbelas a mano o toma la foto más cerca', null, 5000);
+      hojaPedidos(ps);
+    } catch (e) {
+      domLeyendo = false;
+      est.innerHTML = `<span class="rojo">No pude leer la foto</span> (${esc(e.message || e)}).`;
+    }
+  }));
+  $('[data-dm-mano]')?.addEventListener('click', () => hojaPedidos([]));
+  $('[data-dm-sali]')?.addEventListener('click', () => { d.actual.inicio = Date.now(); Dm.guardar(d); vibrar(15); render(); });
+  $$('[data-llegue]').forEach((b) => (b.onclick = () => { const p = d.actual.pedidos.find((x) => x.id === b.dataset.llegue); p.llegada = Date.now(); Dm.guardar(d); vibrar(10); render(); }));
+  $$('[data-entregado]').forEach((b) => (b.onclick = () => {
+    const p = d.actual.pedidos.find((x) => x.id === b.dataset.entregado); p.entregado = Date.now(); Dm.guardar(d); vibrar(20); render();
+    const sig = d.actual.pedidos.find((x) => !x.entregado);
+    toast(sig ? `Entregado. Sigue el ${d.actual.pedidos.indexOf(sig) + 1}` : '¡Todos entregados!');
+  }));
+  $$('[data-dm-nota]').forEach((b) => (b.onclick = () => hojaNotaCliente(d.actual.pedidos.find((x) => x.id === b.dataset.dmNota))));
+  $('[data-dm-editar]')?.addEventListener('click', () => hojaPedidos(d.actual.pedidos, { editar: true }));
+  $('[data-dm-fin]')?.addEventListener('click', () => {
+    const faltan = d.actual.pedidos.filter((p) => !p.entregado).length;
+    if (faltan && !confirm(`Faltan ${faltan} por entregar. ¿Terminar igual?`)) return;
+    if (!d.actual.inicio) d.actual.inicio = d.actual.creada;
+    Dm.terminarSalida(d); render(); toast('Salida guardada');
+  });
+};
+
+// =====================================================================
+// Salud: sueño y signos vitales del reloj
+// =====================================================================
+function vSalud() {
+  const D = S.get();
+  const n = Sa.ultimaNoche(D);
+  const r = Sa.resumenSueno(D, n?.fecha || hoy(), 7);
+  const meta = r.meta;
+  const ultimo = Sa.ultimoDato(D);
+  const viejo = ultimo && diasEntre(ultimo, hoy()) > 2;
+  const h = (m) => T.duracion(Math.round(m));
+  // lo que el plan tenía para esa noche
+  let plan = null;
+  if (n) { const P = T.planear(D, T.lunesDe(sumarDias(n.fecha, -1))); plan = P.dias.find((x) => x.fecha === sumarDias(n.fecha, -1))?.noche || null; }
+  const etapas = n && n.profundo + n.rem + n.ligero ? [['profundo', 'Profundo', n.profundo], ['rem', 'REM', n.rem], ['ligero', 'Ligero', n.ligero], ['despierto', 'Despierto', n.despierto]] : null;
+  const totalEt = etapas ? sum(etapas, (e) => e[2]) : 0;
+  const dias7 = [...Array(7)].map((_, i) => sumarDias(n?.fecha || hoy(), i - 6));
+  const maxMin = Math.max(meta + 60, ...dias7.map((f) => D.noches?.find((x) => x.fecha === f)?.min || 0));
+  const vit = [...(D.vitales || [])].filter((v) => v.fecha >= sumarDias(hoy(), -7)).sort((a, b) => b.fecha.localeCompare(a.fecha));
+
+  return `
+  <div class="titulo-fila"><h1 class="titulo">Salud</h1>${ultimo ? `<span class="tag ${viejo ? 'amarillo' : ''}">datos al ${fechaBonita(ultimo)}</span>` : ''}</div>
+
+  ${n ? `<section class="card noche">
+    <div class="fila"><h3>${ic('reloj')} ${n.fecha === hoy() ? 'Anoche' : `Noche al ${fechaBonita(n.fecha, { dia: true })}`}</h3>${n.score ? `<span class="tag">puntaje ${n.score}</span>` : ''}</div>
+    <div class="cifra ${n.min < meta - 30 ? 'amarillo' : ''}">${h(n.min)}</div>
+    <p class="muted chico">De ${T.hora12(Sa.minDe(n.ini))} a ${T.hora12(Sa.minDe(n.fin))} · tu meta es ${h(meta)}${plan ? ` · el plan tenía ${h(plan.min)} (${T.hora12(plan.a < 0 ? plan.a + 1440 : plan.a % 1440)} a ${T.hora12(plan.b % 1440)})` : ''}${n.siestaMin ? ` · siesta de ${h(n.siestaMin)}` : ''}</p>
+    ${etapas ? `<div class="etapas">${etapas.map(([k, l, m]) => `<i class="et-${k}" style="flex:${m}"></i>`).join('')}</div>
+    <div class="etapas-l">${etapas.map(([k, l, m]) => `<span><i class="et-${k}"></i>${l} ${h(m)} (${Math.round((m / totalEt) * 100)} %)</span>`).join('')}</div>` : ''}
+  </section>` : ''}
+
+  ${!r.vacio ? `<section class="card">
+    <div class="fila"><h3>${ic('grafico')} Últimos 7 días</h3><span class="chico muted">promedio ${h(r.prom)}</span></div>
+    <div class="sueno-barras">${dias7.map((f) => { const x = D.noches?.find((y) => y.fecha === f); return `<div><span class="sb"><i class="${x && x.min < meta - 30 ? 'corta' : ''}" style="height:${x ? ((x.min / maxMin) * 100).toFixed(1) : 0}%"></i><b style="bottom:${((meta / maxMin) * 100).toFixed(1)}%"></b></span><small>${NOMBRE_DIA[(new Date(f + 'T12:00').getDay() + 6) % 7]}</small><small>${x ? T.horas(x.min) : '—'}</small></div>`; }).join('')}</div>
+    <div class="kpis">
+      <div><small>Noches cortas</small><b class="${r.cortas ? 'amarillo' : ''}">${r.cortas} de ${r.ns.length}</b></div>
+      <div><small>Te faltó dormir</small><b>${h(r.deuda)}</b></div>
+      <div><small>Te levantas</small><b>${T.hora12(r.despierta.mediana)}</b><small>±${Math.round(r.despierta.varia)} min</small></div>
+      <div><small>Te acuestas</small><b>${T.hora12((r.acuesta.mediana + 1440) % 1440)}</b><small>±${Math.round(r.acuesta.varia)} min</small></div>
+    </div>
+    <p class="muted chico">${r.despierta.varia <= 30 ? 'Tu hora de levantarte es pareja: muy bien, eso es lo que más ayuda al sueño.' : r.despierta.varia <= 60 ? 'Tu hora de levantarte varía un poco. Intenta que sea la misma todos los días (incluso cuando descansas).' : `Te levantas a horas muy distintas. Lo que más ayuda es fijar una hora para levantarte, ${T.hora12(r.despierta.mediana)} por ejemplo, y acomodar lo demás.`}${r.profundoPct != null ? ` Sueño profundo: ${Math.round(r.profundoPct * 100)} % (lo normal es 13–23 %).` : ''}</p>
+  </section>` : ''}
+
+  ${vit.length ? `<section class="card"><h3>${ic('rayo')} Signos vitales</h3>
+    <div class="kpis">
+      <div><small>Pulso en reposo</small><b>${r.fcMin != null ? Math.round(r.fcMin) + ' lpm' : '—'}</b></div>
+      <div><small>Estrés</small><b class="${r.estres >= 50 ? 'amarillo' : ''}">${r.estres != null ? Math.round(r.estres) + '/100' : '—'}</b></div>
+      <div><small>Oxígeno</small><b>${r.spo2 != null ? Math.round(r.spo2) + ' %' : '—'}</b></div>
+      <div><small>Pasos al día</small><b>${r.pasos != null ? Math.round(r.pasos).toLocaleString('es-CO') : '—'}</b></div>
+    </div>
+    <div class="lista">${vit.slice(0, 7).map((v) => `<div class="item"><span class="txt"><b>${fechaBonita(v.fecha, { dia: true })}</b><small>${[v.fc ? `pulso ${Math.round(v.fc)} (mín ${v.fcMin ?? '—'}, máx ${v.fcMax ?? '—'})` : '', v.estres != null ? `estrés ${Math.round(v.estres)}` : '', v.spo2 != null ? `oxígeno ${Math.round(v.spo2)} %${v.spo2Min ? ` (mín ${v.spo2Min})` : ''}` : '', v.pasos ? `${v.pasos.toLocaleString('es-CO')} pasos` : ''].filter(Boolean).join(' · ')}</small></span></div>`).join('')}</div>
+    <p class="muted chico">Es lo que mide el reloj; no reemplaza a un médico.</p>
+  </section>` : ''}
+
+  <section class="card">
+    <h3>${ic('subir')} ${ultimo ? 'Actualizar' : 'Traer'} los datos del reloj</h3>
+    <ol class="chico pasos-reloj">
+      <li>En el celular abre <b>Samsung Health</b> → los tres puntos o el menú → <b>Ajustes</b>.</li>
+      <li>Toca <b>Descargar datos personales</b> → <b>Descargar</b> (te pide la cuenta de Samsung).</li>
+      <li>Cuando termine, toca abajo y elige <b>todos los archivos .csv</b> de la carpeta <i>Download/Samsung Health</i> (o el .zip si salió así).</li>
+    </ol>
+    <label class="btn primario ancho">${ic('subir')} Subir archivos del reloj<input type="file" multiple accept=".csv,.zip,text/csv,application/zip,application/x-zip-compressed" data-salud hidden></label>
+    <p class="chico" id="salud-estado" hidden></p>
+    <p class="muted chico">Se guarda solo un resumen por día (sueño, pulso, estrés, oxígeno y pasos), sincronizado a tu cuenta. Para que llegue solo sin descargar nada hace falta una app nativa de Android (está en la hoja de ruta).</p>
+  </section>`;
+}
+montar.salud = () => {
+  $('[data-salud]').onchange = async (e) => {
+    const fs = [...e.target.files];
+    if (!fs.length) return;
+    const est = $('#salud-estado');
+    est.hidden = false; est.textContent = `Leyendo ${fs.length} ${fs.length === 1 ? 'archivo' : 'archivos'}…`;
+    try {
+      const r = await Sa.leerArchivos(fs);
+      if (!r.noches.length && !r.vitales.length) { est.innerHTML = `<span class="rojo">No encontré datos de sueño ni de pulso</span> en ${r.leidos ? `los ${r.leidos} archivos que reconocí` : 'esos archivos'}. Elige los .csv de Samsung Health (los que empiezan por "com.samsung").`; return; }
+      S.guardarSalud(r);
+      toast(`Listo: ${r.noches.length} noches y ${r.vitales.length} días de signos vitales`);
+      render();
+    } catch (err) { est.innerHTML = `<span class="rojo">No pude leerlos</span> (${esc(err.message || err)}).`; }
+  };
+};
+
+// =====================================================================
+// Resumen de la semana (el domingo)
+// =====================================================================
+function vResumen(lunes) {
+  const D = S.get();
+  const l = lunes && /^\d{4}-\d{2}-\d{2}$/.test(lunes) ? T.lunesDe(lunes) : Rs.lunesResumen();
+  const r = Rs.resumenSemana(D, l);
+  const h = (m) => T.duracion(Math.round(m));
+  const maxCat = Math.max(1, ...r.cats.map((c) => c.v));
+  const ICON = { plata: 'billetera', tarjeta: 'tarjeta', alerta: 'alerta', cobro: 'personas', tiempo: 'reloj', sueno: 'reloj', domicilios: 'moto' };
+  return `
+  <div class="mes-nav"><a class="icono" href="#resumen/${sumarDias(l, -7)}" aria-label="Semana anterior">${ic('atras')}</a><div class="centro"><h2>${Rs.tituloSemana(r)}</h2><small class="muted">Resumen de la semana</small></div>${sumarDias(l, 7) <= hoy() ? `<a class="icono" href="#resumen/${sumarDias(l, 7)}" aria-label="Semana siguiente">${ic('adelante')}</a>` : '<span class="icono"></span>'}</div>
+
+  ${r.consejos.length ? `<section class="card consejos"><h3>${ic('chispa')} Lo que te digo</h3>${r.consejos.map((c) => `<p class="consejo c-${c.tipo}">${ic(ICON[c.tipo] || 'info')}<span>${esc(c.texto)}</span></p>`).join('')}</section>` : '<section class="card"><p class="muted">Semana tranquila: no tengo consejos. Sigue así.</p></section>'}
+
+  ${!r.horarioNuevo && r.siguienteLunes > hoy() ? `<button class="alerta amarillo" data-horario-nuevo="${r.siguienteLunes}">${ic('alerta')}<span>Sube el horario de Domino's de la semana que viene. <b>Ponerlo</b></span></button>` : ''}
+
+  <section class="card">
+    <div class="fila"><h3>${ic('billetera')} Plata</h3><a class="chico" href="#movimientos">Movimientos ›</a></div>
+    <div class="kpis"><div><small>Gastaste</small><b>${plata(r.total)}</b>${r.cambio != null ? `<small class="${r.cambio > 15 ? 'amarillo' : r.cambio < -10 ? 'verde' : 'muted'}">${r.cambio > 0 ? '+' : ''}${r.cambio} % vs la anterior</small>` : ''}</div>
+      <div><small>Entró</small><b class="verde">${plata(r.ingresos)}</b>${r.picap ? `<small class="muted">Picap ${plataCorta(r.picap)}</small>` : ''}</div></div>
+    ${r.cats.length ? `<div class="cats-sem">${r.cats.slice(0, 6).map((c) => `<div class="presu"><div class="fila chico"><span><i class="punto" style="background:${c.color}"></i> ${esc(c.nombre)}</span><span><b>${plataCorta(c.v)}</b>${c.cambio != null ? ` <span class="${c.cambio >= 30 ? 'amarillo' : 'muted'}">${c.cambio > 0 ? '+' : ''}${c.cambio} %</span>` : ''}</span></div>${barra(c.v / maxCat, c.color)}</div>`).join('')}</div>` : '<p class="muted chico">No anotaste gastos esta semana.</p>'}
+    ${r.pagos.length ? `<p class="chico"><b>Pagos que vienen</b></p><div class="lista">${r.pagos.map(({ t, e }) => `<a class="item" href="#tarjeta/${t.id}"><span class="punto" style="background:${t.color}"></span><span class="txt"><b>${esc(t.nombre)}</b><small>${fechaRelativa(e.pago)}</small></span><span class="val">${plata(e.pendiente)}</span></a>`).join('')}</div>` : ''}
+    ${r.abonos.length ? `<p class="chico verde">Te abonaron ${plata(sum(r.abonos, (a) => a.monto))} (${[...new Set(r.abonos.map((a) => a.persona))].map(esc).join(', ')}).</p>` : ''}
+    ${r.teDeben ? `<p class="muted chico">Todavía te deben ${plata(r.teDeben)}.</p>` : ''}
+  </section>
+
+  <section class="card">
+    <div class="fila"><h3>${ic('reloj')} Tiempo</h3><a class="chico" href="#semana">Semana ›</a></div>
+    <p class="muted chico">Trabajaste <b>${T.duracion(r.abasto.trabajo)}</b> en Domino's.</p>
+    ${r.metas.length ? `<div class="metas-sem">${r.metas.map((m) => `<div class="ms"><div class="fila chico"><span><i class="sw t-${m.k}"></i>${m.nombre}</span><span class="${m.hecho >= m.meta ? 'verde' : 'muted'}">${String(m.hecho).replace('.', ',')} de ${String(m.meta).replace('.', ',')} ${m.unidad}</span></div>${barra(m.meta ? m.hecho / m.meta : 0)}</div>`).join('')}</div>` : ''}
+  </section>
+
+  <a class="card enlace" href="#salud">
+    <div class="fila"><h3>${ic('reloj')} Sueño</h3><span class="chico muted">Salud ›</span></div>
+    ${r.sueno.vacio ? '<p class="muted chico">Sin datos del reloj esta semana.</p>' : `<div class="kpis"><div><small>Promedio</small><b class="${r.sueno.prom < r.sueno.meta - 30 ? 'amarillo' : ''}">${h(r.sueno.prom)}</b></div><div><small>Noches cortas</small><b>${r.sueno.cortas} de ${r.sueno.ns.length}</b></div><div><small>Te levantas</small><b>${T.hora12(r.sueno.despierta.mediana)}</b><small>±${Math.round(r.sueno.despierta.varia)} min</small></div>${r.sueno.estres != null ? `<div><small>Estrés</small><b>${Math.round(r.sueno.estres)}/100</b></div>` : ''}</div>`}
+  </a>
+
+  ${r.dm.pedidos ? `<a class="card enlace" href="#domicilios"><div class="fila"><h3>${ic('moto')} Domicilios</h3><span class="chico muted">›</span></div>
+    <div class="kpis"><div><small>Pedidos</small><b>${r.dm.pedidos}</b></div><div><small>Min por pedido</small><b>${Math.round(r.dm.minPorPedido)}</b></div><div><small>Esperando</small><b>${minTxt(r.dm.esperaTotal)}</b></div></div></a>` : ''}`;
+}
+montar.resumen = () => {
+  $('[data-horario-nuevo]')?.addEventListener('click', (e) => hojaHorario(e.currentTarget.dataset.horarioNuevo));
+};
+
+// Tarjetas pequeñas para Inicio: el resumen (domingo y lunes) y la noche de ayer
+function cardsInicioExtra(D) {
+  const out = [];
+  const dia = new Date().getDay();
+  if (dia === 0 || dia === 1) {
+    const r = Rs.resumenSemana(D);
+    out.push(`<a class="card enlace" href="#resumen"><div class="fila"><h3>${ic('grafico')} Resumen de la semana</h3><span class="chico muted">Ver ›</span></div>
+      <p class="chico">Gastaste <b>${plata(r.total)}</b>${r.cambio != null ? ` (${r.cambio > 0 ? '+' : ''}${r.cambio} % vs la anterior)` : ''}${r.sueno.vacio ? '' : ` · dormiste ${T.duracion(Math.round(r.sueno.prom))} en promedio`}.</p>
+      ${r.consejos[0] ? `<p class="muted chico">${esc(r.consejos[0].texto)}</p>` : ''}</a>`);
+  }
+  const n = Sa.ultimaNoche(D);
+  if (n && diasEntre(n.fecha, hoy()) <= 1) {
+    const meta = (D.ajustes?.tiempo?.sueno || 7.5) * 60;
+    out.push(`<a class="card enlace fila" href="#salud"><div><small class="muted">${n.fecha === hoy() ? 'Anoche dormiste' : 'Antenoche dormiste'}</small><div class="grande ${n.min < meta - 30 ? 'amarillo' : ''}">${T.duracion(n.min)}</div></div><div class="der"><small class="muted">${n.score ? 'Puntaje' : 'Meta'}</small><div class="grande">${n.score || T.duracion(meta)}</div></div></a>`);
+  }
+  const dm = Dm.cargar();
+  if (dm.actual) out.unshift(`<a class="card enlace fila" href="#domicilios"><div><small class="muted">Salida en curso</small><div class="grande">${dm.actual.pedidos.filter((p) => p.entregado).length}/${dm.actual.pedidos.length} entregados</div></div><div class="der">${ic('moto')}</div></a>`);
+  return out.join('');
 }
 
 // ---------- arranque ----------

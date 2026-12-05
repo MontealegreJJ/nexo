@@ -68,7 +68,7 @@ function soltarLector() {
 }
 
 // Agranda la imagen, la pasa a grises y borra las líneas de la tabla, que confunden al lector
-async function prepararImagen(file, escala = 3) {
+async function prepararImagen(file, escala = 3, { borrarLineas = true, largoV = 0 } = {}) {
   const img = await createImageBitmap(file);
   const s = Math.min(escala, (1400 * escala) / img.width, Math.sqrt(12e6 / (img.width * img.height)));
   const W = Math.round(img.width * s), H = Math.round(img.height * s);
@@ -79,20 +79,22 @@ async function prepararImagen(file, escala = 3) {
   cx.drawImage(img, 0, 0, W, H);
   const d = cx.getImageData(0, 0, W, H), p = d.data;
   const g = new Float32Array(W * H);
-  for (let i = 0; i < W * H; i++) g[i] = p[i * 4] * 0.3 + p[i * 4 + 1] * 0.59 + p[i * 4 + 2] * 0.11;
+  let suma = 0;
+  for (let i = 0; i < W * H; i++) { g[i] = p[i * 4] * 0.3 + p[i * 4 + 1] * 0.59 + p[i * 4 + 2] * 0.11; suma += g[i]; }
+  if (suma / (W * H) < 110) for (let i = 0; i < W * H; i++) g[i] = 255 - g[i]; // pantalla oscura con letras claras
   const borrar = new Uint8Array(W * H);
-  for (let y = 0; y < H; y++) {
+  if (borrarLineas) for (let y = 0; y < H; y++) {
     let run = 0;
     for (let x = 0; x <= W; x++) {
       if (x < W && g[y * W + x] < 165) run++;
       else { if (run > W * 0.12) for (let k = x - run; k < x; k++) borrar[y * W + k] = 1; run = 0; }
     }
   }
-  for (let x = 0; x < W; x++) {
+  if (borrarLineas) for (let x = 0; x < W; x++) {
     let run = 0;
     for (let y = 0; y <= H; y++) {
       if (y < H && g[y * W + x] < 165) run++;
-      else { if (run > 14 * s) for (let k = y - run; k < y; k++) borrar[k * W + x] = 1; run = 0; }
+      else { if (run > Math.max(14 * s, H * largoV)) for (let k = y - run; k < y; k++) borrar[k * W + x] = 1; run = 0; }
     }
   }
   for (let i = 0; i < W * H; i++) {
@@ -153,6 +155,22 @@ export async function lineasDeImagen(file, escala = 3) {
     }
     return out;
   } finally { soltarLector(); }
+}
+
+// Renglones con cada palabra y su posición (para tablas: el horario de Domino's)
+export async function palabrasDeImagen(fuente, escala = 2, { borrarLineas = true, largoV = 0 } = {}) {
+  const w = await lector();
+  try {
+    const { data } = await w.recognize(await prepararImagen(fuente, escala, { borrarLineas, largoV }));
+    return (data.lines || []).map((l) => ({
+      texto: l.text.replace(/\s+/g, ' ').trim(),
+      words: (l.words || []).map((x) => ({ t: x.text, x0: x.bbox.x0, x1: x.bbox.x1, y0: x.bbox.y0, y1: x.bbox.y1 })),
+    })).filter((l) => l.texto);
+  } finally { soltarLector(); }
+}
+// Solo el texto, renglón por renglón (pantallas, comandas)
+export async function textoDeImagen(fuente, escala = 2) {
+  return (await palabrasDeImagen(fuente, escala, { borrarLineas: false })).map((l) => l.texto);
 }
 
 // ---------- números escritos en letras ("UN MILLÓN CUARENTA Y DOS MIL…") ----------

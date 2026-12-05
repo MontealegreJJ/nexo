@@ -8,7 +8,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon.svg">
-  <link rel="stylesheet" href="css/app.css?v=27">
+  <link rel="stylesheet" href="css/app.css?v=28">
 </head>
 <body>
   <canvas id="cosmos" aria-hidden="true"></canvas>
@@ -25,17 +25,19 @@
     <div class="dial-rueda" id="dial-rueda">
       <a class="modulo" href="#inicio" data-r="inicio" style="--i:0" aria-label="Inicio"><b><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/></svg></b><span>Inicio</span></a>
       <a class="modulo" href="#semana" data-r="semana" style="--i:1" aria-label="Semana"><b><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16" rx="2"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4M7 14h3M7 17h3M14 14h3"/></svg></b><span>Semana</span></a>
-      <a class="modulo" href="#movimientos" data-r="movimientos" style="--i:2" aria-label="Registro"><b><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/></svg></b><span>Registro</span></a>
-      <a class="modulo" href="#tarjetas" data-r="tarjetas" style="--i:3" aria-label="Tarjetas"><b><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19M6 15h4"/></svg></b><span>Tarjetas</span></a>
-      <a class="modulo" href="#deudas" data-r="deudas" style="--i:4" aria-label="Deudas"><b><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.8c1.6.8 2.6 2.6 3 5.2"/></svg></b><span>Deudas</span></a>
-      <a class="modulo" href="#plan" data-r="plan" style="--i:5" aria-label="Plan"><b><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg></b><span>Plan</span></a>
-      <a class="modulo" href="#chat" data-r="chat" style="--i:6" aria-label="Chat"><b><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/></svg></b><span>Chat</span></a>
+      <a class="modulo" href="#domicilios" data-r="domicilios" style="--i:2" aria-label="Domicilios"><b><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="17" r="3"/><circle cx="18.5" cy="17" r="3"/><path d="M8.5 17h6l3-6h-4l-2-3H9M14.5 11 12 17"/></svg></b><span>Domicilios</span></a>
+      <a class="modulo" href="#salud" data-r="salud" style="--i:3" aria-label="Salud"><b><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.4 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z"/><path d="M4 12.5h4l1.5-2.5 2 5 1.5-2.5h7"/></svg></b><span>Salud</span></a>
+      <a class="modulo" href="#movimientos" data-r="movimientos" style="--i:4" aria-label="Registro"><b><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/></svg></b><span>Registro</span></a>
+      <a class="modulo" href="#tarjetas" data-r="tarjetas" style="--i:5" aria-label="Tarjetas"><b><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19M6 15h4"/></svg></b><span>Tarjetas</span></a>
+      <a class="modulo" href="#deudas" data-r="deudas" style="--i:6" aria-label="Deudas"><b><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.8c1.6.8 2.6 2.6 3 5.2"/></svg></b><span>Deudas</span></a>
+      <a class="modulo" href="#plan" data-r="plan" style="--i:7" aria-label="Plan"><b><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg></b><span>Plan</span></a>
+      <a class="modulo" href="#chat" data-r="chat" style="--i:8" aria-label="Chat"><b><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/></svg></b><span>Chat</span></a>
     </div>
     <div class="dial-nombre" id="dial-nombre" aria-hidden="true"></div>
     <button class="dock-mic" id="dock-mic" type="button" aria-label="Hablarle a Aria"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3.5M8.5 21.5h7"/></svg></button>
   </nav>
   <a class="nucleo" id="nucleo" href="#aria" aria-label="Aria"><canvas id="orbe" aria-hidden="true"></canvas></a>
   <div class="toast" id="toast" role="status"></div>
-  <script type="module" src="js/app.js?v=27"></script>
+  <script type="module" src="js/app.js?v=28"></script>
 </body>
 </html>

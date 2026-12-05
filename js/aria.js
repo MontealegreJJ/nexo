@@ -9,6 +9,7 @@ import * as Nube from './nube.js';
 import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO, categoria } from './store.js';
 import { plata, hoy, sumarDias, fechaBonita, sinTildes, diasEntre } from './util.js';
 import { responder } from './aria-local.js';
+import { ultimaNoche, resumenSueno } from './salud.js';
 
 const LLAVE = 'nexo.aria.chat';
 const LLAVE_VOZ = 'nexo.aria.voz';
@@ -95,6 +96,13 @@ function contexto() {
       const a = T.ahora(D);
       if (a.actual) partes.push(`Ahora le toca: ${nomBloque(a.actual)} (${T.rango(a.actual.ia, a.actual.ib)}).`);
       if (a.siguientes.length) partes.push(`Lo que sigue hoy: ${a.siguientes.map((x) => `${nomBloque(x)} ${T.rango(x.ia, x.ib)}`).join('; ')}.`);
+    }
+  } catch {}
+  try { // sueño del reloj (para el saludo de la mañana)
+    const n = ultimaNoche(D);
+    if (n && diasEntre(n.fecha, hoy()) <= 1) {
+      const r7 = resumenSueno(D, n.fecha, 7);
+      partes.push(`Sueño (reloj): ${n.fecha === hoy() ? 'anoche' : 'antenoche'} durmió ${T.duracion(n.min)} (${n.ini}–${n.fin}${n.score ? `, puntaje ${n.score}` : ''}); promedio de 7 noches ${T.duracion(Math.round(r7.prom))}, meta ${T.duracion(r7.meta)}${r7.estres != null ? `; estrés promedio ${Math.round(r7.estres)}/100` : ''}.`);
     }
   } catch {}
   const recs = (D.recordatorios || []).filter((r) => !r.hecho && r.fecha === hoy());

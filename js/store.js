@@ -53,6 +53,8 @@ function vacio() {
     recordatorios: [], // {id,texto,fecha,hora,hecho} avisos a una hora exacta (los crea Aria o tú)
     memoria: [],       // {id,texto,creado} lo que Aria sabe de ti
     deseos: [],        // {id,nombre,precio,prioridad:1|2|3,link,nota,cuotas,creado,comprado:'AAAA-MM-DD'|null} cosas que quieres comprarte
+    noches: [],        // {id:'noche-AAAA-MM-DD',fecha (día en que te despiertas),ini,fin,min,siestaMin,score,efic,profundo,rem,ligero,despierto} del reloj
+    vitales: [],       // {id:'vital-AAAA-MM-DD',fecha,fc,fcMin,fcMax,estres,spo2,spo2Min,pasos} del reloj
     borrados: {},      // {id: cuándo se borró} para que el borrado llegue a los otros dispositivos
     _mk: {},           // {ajustes: cuándo cambió, ...} para lo que no es lista
   };
@@ -322,6 +324,15 @@ export const borrarMemoria = (id) => quitar('memoria', id);
 // los valores por defecto solo al crear (al editar no se pisa "comprado" ni "creado")
 export const guardarDeseo = (d) => upsert('deseos', d.id ? d : { creado: Date.now(), prioridad: 2, comprado: null, ...d });
 export const borrarDeseo = (id) => quitar('deseos', id);
+// Sueño y signos vitales importados del reloj: se reemplaza el día si ya estaba (ids por fecha)
+export function guardarSalud({ noches = [], vitales = [] }) {
+  for (const [k, xs] of [['noches', noches], ['vitales', vitales]]) {
+    const m = new Map((datos[k] || []).map((x) => [x.id, x]));
+    for (const x of xs) m.set(x.id, { ...(m.get(x.id) || {}), ...x });
+    datos[k] = [...m.values()].sort((a, b) => a.fecha.localeCompare(b.fecha)).slice(-150);
+  }
+  guardar();
+}
 export const quitarHecho = (id) => quitar('hechos', id);
 
 export function guardarAjustes(a) { datos.ajustes = { ...datos.ajustes, ...a }; guardar(); }

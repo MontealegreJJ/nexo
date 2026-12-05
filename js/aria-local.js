@@ -5,6 +5,8 @@ import * as F from './finanzas.js';
 import * as T from './tiempo.js';
 import { interpretar, numerosEnPalabras } from './parser.js';
 import { plata, hoy, sumarDias, fechaBonita, sinTildes } from './util.js';
+import * as Sa from './salud.js';
+import * as Rs from './resumen.js';
 
 const DIAS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
 const DIAS_TXT = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
@@ -175,6 +177,31 @@ export async function responder(textoOriginal, EJECUTAR) {
   }
   if (/\b(que quiero comprar(?:me)?|lista de (?:deseos|compras)|mis deseos|cosas que quiero)\b/.test(n)) {
     await usar('ver_deseos', {}, (x) => x.texto.replace(/^Quiere comprarse/, 'Quieres comprarte').replace(/piensa (\d+) cuotas/g, 'a $1 cuotas'));
+    return out;
+  }
+
+  // sueño (datos del reloj)
+  if (/\b(como dormi|cuanto dormi|dormi bien|mi sueno|como estoy durmiendo|como he dormido)\b/.test(n)) {
+    const x = Sa.ultimaNoche(D);
+    if (!x) di('Todavía no tengo datos del reloj. En Salud te explico cómo bajarlos de Samsung Health (toma un minuto).');
+    else {
+      const r7 = Sa.resumenSueno(D, x.fecha, 7);
+      di(`${x.fecha === hoy() ? 'Anoche' : 'La última noche que tengo'} dormiste ${T.duracion(x.min)}${x.score ? `, con puntaje ${x.score}` : ''}. En la semana vas en ${T.duracion(Math.round(r7.prom))} por noche y tu meta es ${T.duracion(r7.meta)}${r7.cortas ? `; ${r7.cortas} ${r7.cortas === 1 ? 'noche fue corta' : 'noches fueron cortas'}` : ''}.`);
+    }
+    out.push({ de: 'accion', accion: { tipo: 'abrir', titulo: 'Salud', detalle: 'Sueño y signos vitales', url: '#salud' } });
+    return out;
+  }
+  // resumen de la semana
+  if (/\b(resumen de (la|mi|esta) semana|como me fue (esta|la|en la) semana|como fue (la|mi) semana)\b/.test(n)) {
+    const rs = Rs.resumenSemana(D);
+    di(`Esta semana gastaste ${plata(rs.total)}${rs.cambio != null ? ` (${rs.cambio > 0 ? '+' : ''}${rs.cambio} % que la anterior)` : ''}.${rs.consejos[0] ? ' ' + rs.consejos[0].texto : ''}`);
+    out.push({ de: 'accion', accion: { tipo: 'abrir', titulo: 'Resumen de la semana', detalle: Rs.tituloSemana(rs), url: '#resumen' } });
+    return out;
+  }
+  // domicilios
+  if (/\b(domicilios?|nueva salida|tengo \w+ pedidos|ruta de (los )?pedidos|modo trabajo)\b/.test(n) && !/\b(gaste|pague|compre)\b/.test(n)) {
+    di('Abre Domicilios, tómale foto a la pantalla de las comandas y te armo la ruta.');
+    out.push({ de: 'accion', accion: { tipo: 'abrir', titulo: 'Domicilios', detalle: 'Foto de la pantalla → ruta en Waze', url: '#domicilios' } });
     return out;
   }
 

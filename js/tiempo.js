@@ -1,6 +1,6 @@
 // Fase 2: semana y tiempo. Reparte la semana alrededor de los turnos de trabajo.
 // Todo se calcula en minutos contados desde el lunes 00:00 de la semana (así lo que pasa de medianoche no estorba).
-import { aFecha, hoy, sumarDias, diasEntre, fechaBonita } from './util.js';
+import { aFecha, hoy, sumarDias, diasEntre, fechaBonita, sum } from './util.js';
 import { avisosProximos } from './finanzas.js';
 
 const DIA = 1440;
@@ -363,6 +363,78 @@ export function avisosTiempo(D, dias = 10) {
   }
   return out;
 }
+// El domingo en la noche: el resumen de la semana (y subir el horario nuevo)
+function avisoDomingo() {
+  const h = hoy(), d = aFecha(h).getDay();
+  const domingo = sumarDias(h, (7 - d) % 7);
+  return [{ id: `resumen-${domingo}`, fecha: domingo, turno: 'noche', titulo: 'Tu resumen de la semana', texto: 'Cómo te fue con la plata, el tiempo y el sueño, con consejos. Y sube el horario de Domino\'s que llegó hoy.', url: '#resumen' }];
+}
+
+// ---- leer el horario de Domino's de una foto ----
+// lineas: [{texto, words:[{t,x0,x1}]}] del lector. Busca la fila "MENDOZA, JUAN" y lee un turno por día.
+// Los turnos de Domino's son de tarde/noche: "7-10" = 7 p. m. a 10 p. m.; "11-4" = 11 a. m. a 4 p. m.
+export function turnoDeTexto(s) {
+  const t = String(s || '').replace(/[oO](?=\d)|(?<=\d)[oO]/g, '0').replace(/[lI|](?=\d)|(?<=\d)[lI|]/g, '1').replace(/\s+/g, ' ').trim();
+  if (!t || /^(desc|libre|x|-+|—|vac|inc|off|d)\b/i.test(t)) return { descanso: true };
+  const m = t.match(/(\d{1,2})(?:[:.,;](\d{2}))?\s*(?:[ap]\.?\s?m\.?)?\s*(?:-|–|—|a|al|to|~)\s*(\d{1,2}|c(?:ierre)?)(?:[:.,;](\d{2}))?/i);
+  if (!m) return null;
+  const h1 = Number(m[1]);
+  if (h1 > 24) return null;
+  const ini = h1 >= 1 && h1 <= 9 ? h1 + 12 : h1 === 24 ? 0 : h1;
+  let finH, finM = Number(m[4] || 0);
+  if (/^c/i.test(m[3])) { finH = 0; finM = 0; } // "C" = cierre: hasta la medianoche
+  else {
+    const h2 = Number(m[3]);
+    const opciones = [h2 % 24, (h2 + 12) % 24];
+    const dur = (h) => ((h * 60 + finM - (ini * 60 + Number(m[2] || 0))) % 1440 + 1440) % 1440;
+    finH = opciones.filter((h) => dur(h) >= 90 && dur(h) <= 13 * 60).sort((a, b) => dur(a) - dur(b))[0];
+    if (finH == null) return null;
+  }
+  return { ini: `${dos(ini)}:${dos(Number(m[2] || 0))}`, fin: `${dos(finH)}:${dos(finM)}` };
+}
+export function leerHorario(lineas, { nombre = 'MENDOZA' } = {}) {
+  const norm = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
+  const clave = norm(nombre);
+  // la fila: la que tenga "MENDOZA" (o algo parecido, el lector a veces cambia una letra)
+  const parecido = (w) => { const a = norm(w).replace(/[^A-Z]/g, ''); if (a.length < 5) return false; let iguales = 0; for (let i = 0; i < Math.min(a.length, clave.length); i++) if (a[i] === clave[i]) iguales++; return a.includes(clave.slice(0, 5)) || iguales >= clave.length - 2; };
+  const fila = lineas.find((l) => l.words.some((w) => parecido(w.t)));
+  if (!fila) return null;
+  // columnas: un renglón de arriba con los días (LUN MAR MIE… o los números de la fecha)
+  const DIAS = [/^LU/, /^MA/, /^MI/, /^JU/, /^VI/, /^SA/, /^DO/];
+  let centros = null;
+  for (const l of lineas) {
+    if (l === fila) break;
+    const ws = l.words.map((w) => ({ ...w, n: norm(w.t).replace(/[^A-Z]/g, '') }));
+    const hallados = DIAS.map((re) => ws.find((w) => re.test(w.n)) || null);
+    if (hallados.filter(Boolean).length >= 4) {
+      centros = hallados.map((w) => (w ? (w.x0 + w.x1) / 2 : null));
+      // los que falten, repartidos entre los vecinos
+      for (let i = 0; i < 7; i++) if (centros[i] == null) { const a = centros.findLastIndex((x, j) => j < i && x != null), b = centros.findIndex((x, j) => j > i && x != null); if (a >= 0 && b >= 0) centros[i] = centros[a] + ((centros[b] - centros[a]) * (i - a)) / (b - a); }
+    }
+  }
+  const iNom = fila.words.findIndex((w) => parecido(w.t));
+  let resto = fila.words.slice(iNom + 1).filter((w) => !/^JUAN|^[A-Z]{2,},?$/.test(norm(w.t)) || /\d/.test(w.t));
+  const dias = Array(7).fill(null);
+  if (centros && centros.every((x) => x != null)) {
+    const celdas = Array.from({ length: 7 }, () => []);
+    for (const w of resto) {
+      const c = (w.x0 + w.x1) / 2;
+      let k = 0; for (let i = 1; i < 7; i++) if (Math.abs(centros[i] - c) < Math.abs(centros[k] - c)) k = i;
+      celdas[k].push(w.t);
+    }
+    celdas.forEach((c, i) => { dias[i] = turnoDeTexto(c.join(' ')) || (c.length ? null : { descanso: true }); });
+  } else {
+    // sin encabezado: las celdas se separan por los espacios grandes entre palabras
+    const celdas = [];
+    let cur = [], fin = null;
+    const ancho = resto.length ? sum(resto.map((w) => (w.x1 - w.x0) / Math.max(1, w.t.length))) / resto.length : 10;
+    for (const w of resto) { if (fin != null && w.x0 - fin > ancho * 2.5) { celdas.push(cur); cur = []; } cur.push(w.t); fin = w.x1; }
+    if (cur.length) celdas.push(cur);
+    celdas.slice(0, 7).forEach((c, i) => { dias[i] = turnoDeTexto(c.join(' ')); });
+  }
+  return { fila: fila.texto, dias, conColumnas: !!centros };
+}
+
 export function avisosTodos(D) {
-  return [...avisosProximos(D), ...avisosTiempo(D)].sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.turno === b.turno ? 0 : a.turno === 'manana' ? -1 : 1));
+  return [...avisosProximos(D), ...avisosTiempo(D), ...avisoDomingo()].sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.turno === b.turno ? 0 : a.turno === 'manana' ? -1 : 1));
 }
