@@ -7,6 +7,7 @@ import { interpretar, numerosEnPalabras } from './parser.js';
 import { plata, hoy, sumarDias, fechaBonita, sinTildes } from './util.js';
 import * as Sa from './salud.js';
 import * as Rs from './resumen.js';
+import * as Dm from './domicilios.js';
 
 const DIAS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
 const DIAS_TXT = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
@@ -120,6 +121,15 @@ async function climaTexto(n) {
   return `${cuando} no se ve lluvia (máximo ${max} %). Entre ${tmin}° y ${tmax}°${tmin <= 11 ? ', eso sí, abrígate para la madrugada' : ''}.`;
 }
 
+// ¿Juan dictó direcciones para una ruta? (una sola con "voy", "ruta", "pedido"…; dos o más, siempre)
+function pedidosRuta(texto) {
+  const ps = Dm.pedidosDeTexto(texto);
+  if (!ps.length) return null;
+  const n = sinTildes(texto);
+  return ps.length > 1 || /\b(voy|vamos|ruta|direccion(es)?|pedidos?|domicilios?|entregas?|entregar|llevo|llevar|salgo|arma|armame|navega|llevame)\b/.test(n) ? ps : null;
+}
+export const esRuta = (t) => !!pedidosRuta(numerosEnPalabras(String(t || '')));
+
 // ---- la entrada: devuelve una lista de cosas para mostrar ----
 export async function responder(textoOriginal, EJECUTAR) {
   const orig = numerosEnPalabras(String(textoOriginal).normalize('NFC').trim());
@@ -180,6 +190,17 @@ export async function responder(textoOriginal, EJECUTAR) {
     return out;
   }
 
+  // ruta de domicilios: "voy para la carrera 114A 151D 09, la calle 145A 143 12 y…" → arma la salida y la ruta en Maps
+  const ped = pedidosRuta(orig);
+  if (ped) {
+    const d = Dm.cargar();
+    const s = Dm.nuevaSalida(d, ped);
+    const lista = s.pedidos.map((p, i) => `${i + 1}. ${p.dir}${p.detalle ? ` (${p.detalle})` : ''}${p.pos ? '' : ' — esta no la ubico, va al final'}`).join('\n');
+    di(`Listo, ${s.pedidos.length === 1 ? 'una parada' : `${s.pedidos.length} paradas`}, de la más cerca a la más lejos${d.tienda ? ' de la tienda' : ''}:\n${lista}${d.tienda ? '' : '\nOjo: pon la dirección de tu tienda en Domicilios para ordenarlas desde ahí.'}`);
+    out.push({ de: 'accion', accion: { tipo: 'mapa', titulo: 'Ruta en Google Maps', detalle: `${s.pedidos.length} ${s.pedidos.length === 1 ? 'parada' : 'paradas'} en ese orden`, url: Dm.enlaceMapsRuta(d.tienda, s.pedidos) } });
+    out.push({ de: 'accion', accion: { tipo: 'abrir', titulo: 'Domicilios', detalle: 'Waze, llamar y tiempos de cada pedido', url: '#domicilios' } });
+    return out;
+  }
   // sueño (datos del reloj)
   if (/\b(como dormi|cuanto dormi|dormi bien|mi sueno|como estoy durmiendo|como he dormido)\b/.test(n)) {
     const x = Sa.ultimaNoche(D);

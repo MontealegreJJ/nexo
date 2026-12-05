@@ -8,7 +8,7 @@ import * as T from './tiempo.js';
 import * as Nube from './nube.js';
 import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO, categoria } from './store.js';
 import { plata, hoy, sumarDias, fechaBonita, sinTildes, diasEntre } from './util.js';
-import { responder } from './aria-local.js';
+import { responder, esRuta } from './aria-local.js';
 import { ultimaNoche, resumenSueno } from './salud.js';
 
 const LLAVE = 'nexo.aria.chat';
@@ -415,12 +415,12 @@ export async function enviar(texto, { alPaso = () => {}, alEstado = () => {} } =
   const cer = cerebro();
   const dificil = cer === 'auto' && esDificil(texto);
   // básico, o automático con algo fácil: se intenta aquí mismo, gratis y al instante
-  if (cer === 'basico' || (cer === 'auto' && !dificil && !paraIA(texto))) {
+  if (cer === 'basico' || esRuta(texto) || (cer === 'auto' && !dificil && !paraIA(texto))) {
     alEstado('pensando');
     let items;
     try { items = await responder(texto, EJECUTAR); } catch (e) { items = [{ de: 'error', texto: 'Algo falló: ' + (e.message || e) }]; }
     const noEntendio = items.length && items[items.length - 1].noEntendi;
-    if (cer === 'basico' || !noEntendio) {
+    if (cer === 'basico' || !noEntendio || esRuta(texto)) {
       conv.vista.push({ de: 'yo', texto });
       for (const it of items) { if (cer === 'auto' && it.de === 'aria') it.por = 'basico'; conv.vista.push(it); alPaso(it); }
       guardar();

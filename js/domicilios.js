@@ -3,6 +3,7 @@
 // Bogotá (calles y carreras, sin internet) y arma la ruta de la más cerca a la más lejos.
 // Lo de los clientes se queda SOLO en este celular (no va a la nube).
 import { uid, sinTildes, hoy, sum } from './util.js';
+import { numerosEnPalabras } from './parser.js';
 
 const KEY = 'nexo.domicilios.v1';
 const vacio = () => ({ tienda: '', salidas: [], clientes: {}, actual: null });
@@ -15,19 +16,23 @@ export function guardar(d) { localStorage.setItem(KEY, JSON.stringify(d)); }
 // "Calle 38 Sur # 72F-15", "Cra 78 No. 40-20 sur", "Dg 42 bis A sur 78-11", "Tv 78 G # 41 B - 30"
 const VIA_CALLE = 'calle|cll|cle|clle|cl|cal|diagonal|diag|dg|av(?:enida)?\\.?\\s*calle|ac';
 const VIA_CARRERA = 'carrera|carrea|cra|crr|kra|kr|cr|k|transversal|transv|trans|tv|tr|av(?:enida)?\\.?\\s*carrera|ak';
-const NUM = '(\\d{1,3})\\s*((?:[a-h](?![a-z]))?)\\s*(bis)?\\s*((?:[a-h](?![a-z]))?)';
-const RE_DIR = new RegExp(`\\b(${VIA_CALLE}|${VIA_CARRERA})\\b\\.?\\s*${NUM}\\s*(sur|este)?\\s*(?:#|n[o°º]\\.?|num(?:ero)?\\.?|n\\.)?\\s*${NUM}\\s*(?:sur|este)?\\s*(?:-|–|—|\\s)\\s*(\\d{1,3})\\s*(sur|este)?`, 'i');
+const NUM = '(\\d{1,3})(?!\\d)\\s*((?:[a-h](?![a-z]))?)\\s*(bis)?\\s*((?:[a-h](?![a-z]))?)';
+const RE_DIR = new RegExp(`\\b(${VIA_CALLE}|${VIA_CARRERA})\\b\\.?\\s*${NUM}\\s*(sur|este)?\\s*(?:#|n[o°º]\\.?|num(?:ero)?\\.?|n\\.)?\\s*${NUM}\\s*(?:sur|este)?\\s*(?:-|–|—|\\s|(?<=[a-h]))\\s*(\\d{1,2}(?=\\d{3,})|\\d{1,3}(?!\\d))\\s*(sur|este)?`, 'i');
 const RE_VIA = new RegExp(`\\b(${VIA_CALLE}|${VIA_CARRERA})\\b\\.?\\s*\\d`, 'i');
 const letra = (l) => (l ? (l.toLowerCase().charCodeAt(0) - 96) * 0.15 : 0);
 const valor = (n, l1, bis, l2) => Number(n) + letra(l1) + (bis ? 0.08 : 0) + letra(l2) * 0.5;
 
-// el lector lee el "#" como 4, £, H o +: "Calle 38 Sur 4 72F-15" → "Calle 38 Sur # 72F-15"
-const RE_NUMERAL = new RegExp(`(\\b(?:${VIA_CALLE}|${VIA_CARRERA})\\b\\.?\\s*\\d{1,3}(?!\\d)\\s*(?:[a-h](?![a-z]))?\\s*(?:bis)?\\s*(?:[a-h](?![a-z]))?\\s*(?:sur|este)?)(?:\\s+4|\\s*[£€+*#])\\s*(?=\\d)`, 'gi');
+// Domino's escribe sin "#": "CARRERA 114A 151D -09", "CALLE 145A 143 12 00 #CASA" (lo que va después del "#" es el apto o la casa).
+// El lector lee el "#" como £, €, + o *, y pegado al número como un 4: "DG 146 4136A 59" → "DG 146 # 136A 59".
+const VIA_NUM = `\\b(?:${VIA_CALLE}|${VIA_CARRERA})\\b\\.?\\s*\\d{1,3}(?!\\d)\\s*(?:[a-h](?![a-z]))?\\s*(?:bis)?\\s*(?:[a-h](?![a-z]))?\\s*(?:sur|este)?`;
+const RE_NUMERAL = new RegExp(`(${VIA_NUM})\\s*[£€+*#]\\s*(?=\\d)`, 'gi');
+const RE_CUATRO = new RegExp(`(${VIA_NUM})\\s+4(\\d{2,3}(?:[a-h](?![a-z]))?)(?=\\s)`, 'gi');
 export function limpiarDir(s) {
   return String(s || '')
     .replace(/(\d)\s*[oO](?=\d)/g, '$10').replace(/(?<=\d)[lI](?=\d)/g, '1') // el lector confunde 0/O y 1/l
+    .replace(/\b([12]\d{2})8\b(?=\s+\d)/g, '$1B') // "1318 41": la B leída como 8 (no hay calles de 4 cifras)
     .replace(/[“”"]/g, '').replace(/\s+/g, ' ').trim()
-    .replace(RE_NUMERAL, '$1 # ').replace(/\s+/g, ' ');
+    .replace(RE_NUMERAL, '$1 # ').replace(RE_CUATRO, '$1 # $2').replace(/\s+/g, ' ');
 }
 
 // Devuelve {x, y} en "cuadras" (x = carrera, y = calle; sur y este negativos) o null
@@ -46,20 +51,42 @@ export function ubicar(dir) {
   if (esCalle) return { x: (cruce + placa) * (este ? -1 : 1), y: principal * (sur ? -1 : 1), texto: m[0] };
   return { x: principal * (este ? -1 : 1), y: (cruce + placa) * (sur ? -1 : 1), texto: m[0] };
 }
+// "CARRERA 114A 151D -09" o "kr 114 a 151 d 9" → "Carrera 114A # 151D-09" (así la encuentran Maps y Waze)
+const NOMBRE_VIA = [[/^(calle|cll|cle|clle|cl|cal)$/, 'Calle'], [/^(diagonal|diag|dg)$/, 'Diagonal'], [/^(av(enida)?\.?\s*calle|ac)$/, 'Avenida Calle'],
+  [/^(carrera|carrea|cra|crr|kra|kr|cr|k)$/, 'Carrera'], [/^(transversal|transv|trans|tv|tr)$/, 'Transversal'], [/^(av(enida)?\.?\s*carrera|ak)$/, 'Avenida Carrera']];
+export function dirBonita(dir, { conResto = true } = {}) {
+  const l = limpiarDir(dir), t = sinTildes(l);
+  const m = t.match(RE_DIR);
+  if (!m) return l;
+  const via = NOMBRE_VIA.find(([re]) => re.test(m[1].replace(/\s+/g, ' ')))?.[1] || m[1];
+  const n = (a, b, c, d) => `${a}${(b || '').toUpperCase()}${c ? ' Bis' : ''}${d ? ' ' + d.toUpperCase() : ''}`;
+  const zona = (x) => (x ? ' ' + x[0].toUpperCase() + x.slice(1) : '');
+  const despues = t.slice(m.index + m[0].length);
+  // sur o este que no va pegado a la vía ("Cra 80 # 42 Sur - 11", "… 11 sur") va al final
+  const fin = m[6] ? null : (/\b(sur|este)\b/.exec(m[0].slice(m[1].length)) || /^\s*(sur|este)\b/.exec(despues))?.[1];
+  const resto = conResto ? l.slice(m.index + m[0].length).replace(/^\s*(sur|este)\b/i, '').trim() : '';
+  return `${via} ${n(m[2], m[3], m[4], m[5])}${zona(m[6])} # ${n(m[7], m[8], m[9], m[10])}-${m[11].padStart(2, '0')}${zona(fin)}${resto ? ' ' + resto : ''}`;
+}
 export const distancia = (a, b) => (a && b ? Math.hypot(a.x - b.x, a.y - b.y) : Infinity);
 export const km = (cuadras) => cuadras * 0.1;
 
 // ---------- leer la pantalla de comandas ----------
-const RE_TEL = /(?:\+?57[\s.-]?)?(3\d{2})[\s.-]?(\d{3})[\s.-]?(\d{4})\b|(?:\+?57[\s.-]?)?(60\d)[\s.-]?(\d{3})[\s.-]?(\d{4})\b/;
-const RE_ORDEN = /(?:orden|pedido|order|comanda|ticket|#|n[°º]|no\.)\s*:?\s*(\d{2,7})\b/i;
-const RE_DETALLE = /\b(torre|tor|to|apto|apt|ap|int|interior|casa|cs|conj|conjunto|bloque|blq|bl|piso|barrio|br|edificio|ed|local|manzana|mz|porteria|etapa|unidad)\b/i;
+// teléfonos: "3164985452", "(316) 498-54-52", "316 498 5452", "+57 316…", fijos "601 234 5678"
+const RE_TEL = /(?:\+?\s?57[\s.-]*)?\(?\s*(?:3\d{2}|60\d)\s*\)?(?:[\s.-]*\d){7}(?!\d)/g;
+const RE_ORDEN = /(?:orden|pedido|order|comanda|ticket|#|n[°º]|no\.)\s*:?\s*(\d{2,7})\b|\bD(\d{3,6})\b|^\W{0,3}(\d{5,7})\b(?![.,:]\d)/i;
+const RE_DETALLE = /\b(torre|tor|to|apto|apt|ap|int|interior|casa|cs|conj|conjunto|bloque|blq|bl|piso|barrio|br|edificio|ed|local|manzana|mz|porteria|etapa|unidad|lote)\b/i;
 const RE_NOMBRE = /(?:cliente|nombre|nom)\s*:?\s*([a-zñáéíóú .]{3,40})/i;
 
 export function telDe(s) {
-  const m = String(s || '').replace(/[oO](?=\d)/g, '0').match(RE_TEL);
-  if (!m) return '';
-  return m[1] ? `${m[1]}${m[2]}${m[3]}` : `${m[4]}${m[5]}${m[6]}`;
+  const t = String(s || '').replace(/(?<=\d)[oO]|[oO](?=\d)/g, '0');
+  for (const m of t.matchAll(RE_TEL)) {
+    let d = m[0].replace(/\D/g, '');
+    if (d.length === 12 && d.startsWith('57')) d = d.slice(2);
+    if (d.length === 10 && /^(3|60)/.test(d)) return d;
+  }
+  return '';
 }
+const quitarTel = (s) => String(s || '').replace(RE_TEL, (m) => (telDe(m) ? ' ' : m));
 
 // lineas: textos del lector. Devuelve [{num, dir, detalle, tel, nombre}]
 export function extraerPedidos(lineas) {
@@ -73,9 +100,12 @@ export function extraerPedidos(lineas) {
     const mDir = t.match(RE_DIR);
     const tel = telDe(l);
     let num = '';
-    // en una dirección el "#" es de la placa, no el número de la orden
-    const mo = RE_VIA.test(t) ? l.match(/(?:orden|pedido|order|comanda|ticket)\s*:?\s*(\d{2,7})\b/i) : l.match(RE_ORDEN);
-    if (mo && !(tel && tel.includes(mo[1]))) num = mo[1];
+    // en una dirección el "#" es de la placa, no el número de la orden; en la lista de Domino's la orden va antes: "466665 CALLE 145A…"
+    const mo = RE_VIA.test(t)
+      ? l.match(/(?:orden|pedido|order|comanda|ticket)\s*:?\s*(\d{2,7})\b/i) || (mDir ? l.slice(0, t.search(RE_VIA)).match(/\bD?(\d{3,7})\b/) : null)
+      : l.match(RE_ORDEN);
+    const vo = mo ? mo[1] || mo[2] || (tel ? mo[3] : '') : ''; // "485927 (323) 964-53-14"; sin teléfono puede ser un precio mal leído
+    if (vo && !(tel && tel.includes(vo))) num = vo;
     const mn = l.match(RE_NOMBRE);
     if (num && cur && (cur.num || (cur.dir && cur.tel))) nuevo();
     if (mDir && cur && cur.dir) nuevo();
@@ -83,14 +113,45 @@ export function extraerPedidos(lineas) {
     if (!cur) continue;
     if (num && !cur.num) cur.num = num;
     if (mDir) {
-      cur.dir = l.slice(mDir.index, mDir.index + mDir[0].length).replace(/\s+/g, ' ').trim();
-      const resto = l.slice(mDir.index + mDir[0].length).replace(RE_TEL, '').replace(/^[\s,.;:-]+/, '').trim();
-      if (resto && RE_DETALLE.test(sinTildes(resto))) cur.detalle = resto;
+      cur.dir = dirBonita(l.slice(mDir.index), { conResto: false });
+      const resto = quitarTel(l.slice(mDir.index + mDir[0].length)).replace(/\$\s?[\d.,]+.*$/, '').replace(/\bDIDI\b.*$/i, '').replace(/^\s*0{2}\b/, '').replace(/^[\s,.;:#-]+/, '').replace(/\s+/g, ' ').trim();
+      if (resto && (RE_DETALLE.test(sinTildes(resto)) || /#/.test(l.slice(mDir.index + mDir[0].length)))) cur.detalle = resto;
     } else if (cur.dir && !cur.detalle && RE_DETALLE.test(t) && !tel) cur.detalle = l;
     if (tel) { if (cur.tel && cur.tel !== tel && cur.dir) { nuevo(); cur.tel = tel; } else cur.tel ||= tel; }
     if (mn && !cur.nombre) cur.nombre = mn[1].trim();
   }
   return out.filter((p) => p.dir || p.tel);
+}
+
+// ---------- por voz o escrito: "carrera 114 a 151 de 09 apto 301 y calle 145 a número 143 guion 12" ----------
+const LETRA_VOZ = { a: 'A', be: 'B', b: 'B', ce: 'C', c: 'C', de: 'D', d: 'D', e: 'E', efe: 'F', f: 'F', ge: 'G', g: 'G', hache: 'H', h: 'H' };
+export function normalizarVoz(s) {
+  let t = numerosEnPalabras(String(s || '').normalize('NFC').replace(/[.,;](?=\s|$)/g, ' $& ')).replace(/\s+([.,;])/g, '$1');
+  t = t.replace(/\bn[uú]mero\b|\bnro\.?(?=\s)/gi, '#').replace(/\b(?:gui[oó]n|menos|raya)\b/gi, '-')
+    .replace(/(\d[a-h]?)\s+con\s+(?=\d)/gi, '$1 # ')
+    .replace(/\bbis\b/gi, 'bis');
+  // letras dichas después de un número: "114 a" → 114A, "151 de" → 151D, "107 be" → 107B
+  for (let k = 0; k < 2; k++) t = t.replace(/(\d)\s*(?:letra\s+)?\b(a|be|b|ce|c|de|d|e|efe|f|ge|g|hache|h)\b(?=\s*(?:bis\b|sur\b|este\b|#|-|\d|$|[,;.]|y\b|apto|apartamento|casa|torre|piso|interior|tel))/gi, (m, n, l) => n + LETRA_VOZ[l.toLowerCase()]);
+  return t.replace(/\bapartamento\b/gi, 'apto').replace(/\s+/g, ' ').trim();
+}
+const RE_VIA_G = new RegExp(`\\b(?:${VIA_CALLE}|${VIA_CARRERA})\\b\\.?\\s*\\d`, 'gi');
+export function pedidosDeTexto(texto) {
+  const t = normalizarVoz(texto);
+  const inicios = [...sinTildes(t).matchAll(RE_VIA_G)].map((m) => m.index);
+  const out = [];
+  inicios.forEach((ini, i) => {
+    const seg = t.slice(ini, inicios[i + 1] ?? t.length);
+    const l = limpiarDir(seg), s = sinTildes(l);
+    const m = s.match(RE_DIR);
+    if (!m || m.index > 0) return;
+    const dir = dirBonita(l, { conResto: false });
+    const tel = telDe(seg);
+    let detalle = quitarTel(l.slice(m[0].length)).replace(/(?:\bn[uú]mero de )?(?:\btel[eé]fono|\bcelular|\bcel|\btel)(?![a-zñáéíóú])\.?/gi, ' ')
+      .replace(/^[\s,.;:#-]+/, '').replace(/(?:^|[\s,.;:-]+)(?:y|luego|despu[eé]s|otra|la otra|y la otra|y luego|y despu[eé]s)?[\s,.;:-]*$/i, '').replace(/\s+/g, ' ').trim();
+    for (let k = 0; k < 4; k++) detalle = detalle.replace(/(?:^|[\s,.;:-]+)(?:y|e|la|el|las|los|a|al|para|por|luego|despu[eé]s|otra|tambi[eé]n|de|en)[\s,.;:-]*$/i, '').trim();
+    out.push({ id: uid(), num: '', dir, detalle, tel, nombre: '' });
+  });
+  return out;
 }
 
 // ---------- la ruta ----------
@@ -123,14 +184,14 @@ export function rutaMasCorta(tienda, pedidos) {
   return [...mejor, ...sin];
 }
 
-export const enlaceWaze = (dir) => `https://waze.com/ul?q=${encodeURIComponent(`${limpiarDir(dir)}, Bogotá, Colombia`)}&navigate=yes`;
+export const enlaceWaze = (dir) => `https://waze.com/ul?q=${encodeURIComponent(`${dirBonita(dir, { conResto: false })}, Bogotá, Colombia`)}&navigate=yes`;
 export function enlaceMapsRuta(tienda, pedidos) {
-  const lugar = (p) => `${limpiarDir(p.dir)}, Bogotá, Colombia`;
+  const lugar = (p) => `${dirBonita(p.dir, { conResto: false })}, Bogotá, Colombia`;
   const ps = pedidos.filter((p) => p.dir);
   if (!ps.length) return '';
   const destino = ps[ps.length - 1];
   const paradas = ps.slice(0, -1).map(lugar).join('|');
-  return `https://www.google.com/maps/dir/?api=1${tienda ? `&origin=${encodeURIComponent(`${tienda}, Bogotá, Colombia`)}` : ''}&destination=${encodeURIComponent(lugar(destino))}${paradas ? `&waypoints=${encodeURIComponent(paradas)}` : ''}&travelmode=driving`;
+  return `https://www.google.com/maps/dir/?api=1${tienda ? `&origin=${encodeURIComponent(`${dirBonita(tienda, { conResto: false })}, Bogotá, Colombia`)}` : ''}&destination=${encodeURIComponent(lugar(destino))}${paradas ? `&waypoints=${encodeURIComponent(paradas)}` : ''}&travelmode=driving`;
 }
 
 // ---------- clientes: cuánto tardan en bajar y notas ----------

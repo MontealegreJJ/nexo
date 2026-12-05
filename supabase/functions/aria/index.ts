@@ -24,7 +24,7 @@ const cors = {
 };
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 
-type Bloque = { type: string; text?: string; id?: string; name?: string; input?: unknown; tool_use_id?: string; content?: unknown; is_error?: boolean };
+type Bloque = { type: string; text?: string; id?: string; name?: string; input?: unknown; tool_use_id?: string; content?: unknown; is_error?: boolean; source?: { type?: string; media_type?: string; data?: string } };
 type Msg = { role: 'user' | 'assistant'; content: string | Bloque[]; _gemini?: { role: string; parts: unknown[]; modelo?: string } };
 type Herr = { name: string; description: string; input_schema: { properties?: Record<string, unknown> } };
 
@@ -43,7 +43,7 @@ async function conClaude(system: string, tools: Herr[], messages: Msg[]) {
       output_config: { effort: 'low' },
       cache_control: { type: 'ephemeral' },
       system,
-      tools: tools as unknown as Anthropic.Beta.BetaToolUnion[],
+      ...(tools.length ? { tools: tools as unknown as Anthropic.Beta.BetaToolUnion[] } : {}),
       messages: messages.map((m) => ({ role: m.role, content: m.content })) as Anthropic.Beta.BetaMessageParam[],
     } as Anthropic.Beta.MessageCreateParamsNonStreaming);
     return json({ content: r.content, stop_reason: r.stop_reason, stop_details: r.stop_details ?? null, usage: r.usage, model: r.model });
@@ -101,6 +101,8 @@ async function conGemini(system: string, tools: Herr[], messages: Msg[]) {
     const parts: unknown[] = [];
     for (const b of bloques) {
       if (b.type === 'text' && b.text) parts.push({ text: b.text });
+      // fotos (las comandas de domicilios): mismo formato de Claude, Gemini las recibe como inlineData
+      else if (b.type === 'image' && b.source?.data) parts.push({ inlineData: { mimeType: b.source.media_type || 'image/jpeg', data: b.source.data } });
       // una llamada que no vino de Gemini (la hizo Claude) no trae firma: se marca para que no la valide
       else if (b.type === 'tool_use') { nombres[b.id!] = b.name!; parts.push({ functionCall: { ...(sinId(b.id) ? {} : { id: b.id }), name: b.name, args: b.input || {} }, thoughtSignature: 'skip_thought_signature_validator' }); }
       else if (b.type === 'tool_result') {
@@ -118,7 +120,7 @@ async function conGemini(system: string, tools: Herr[], messages: Msg[]) {
     model,
     contents: cont,
     config: {
-      systemInstruction: system, tools: [{ functionDeclarations: declaraciones }], maxOutputTokens: 8000,
+      systemInstruction: system, ...(declaraciones.length ? { tools: [{ functionDeclarations: declaraciones }] } : {}), maxOutputTokens: 8000,
       // pensar poco: responde más rápido y alcanza para lo que hace Aria
       ...(/^gemini-3/.test(model) ? { thinkingConfig: { thinkingLevel: 'LOW' } } : {}),
     },

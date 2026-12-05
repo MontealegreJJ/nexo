@@ -8,7 +8,7 @@ import * as Nube from './nube.js';
 import * as T from './tiempo.js';
 import { interpretar, leerMonto } from './parser.js';
 import { ic } from './icons.js';
-import { vozDisponible, escuchar, detener, mensajeError } from './voz.js';
+import { vozDisponible, escuchar, detener, escuchando, mensajeError } from './voz.js';
 import * as A from './aria.js';
 import { iniciarCosmos, PLANETAS } from './cosmos.js';
 import * as Dm from './domicilios.js';
@@ -1807,7 +1807,7 @@ function vAjustes() {
   </section>
   <section class="card"><h3>Atajo para anotar</h3><p class="muted chico">Abre <code>${esc(location.origin + location.pathname)}#nuevo?t=25k almuerzo</code> y queda listo para guardar. Sirve para atajos del celular y, más adelante, para el reloj.</p></section>
   <button class="btn peligro ancho" id="borrar-todo">${ic('basura')} Borrar todos los datos</button>
-  <p class="muted chico centro">Aria · versión 29</p>`;
+  <p class="muted chico centro">Aria · versión 30</p>`;
 }
 
 function vNube() {
@@ -2052,8 +2052,8 @@ function burbujaAria(it, k) {
   if (it.de === 'aria') return `<div class="msg ella">${esc(it.texto).replace(/\n/g, '<br>')}${it.por ? `<small class="msg-por">${esc(A.NOMBRE_IA[it.por] || it.por)}</small>` : ''}</div>`;
   if (it.de === 'error') return `<div class="msg error">${ic('alerta')} ${esc(it.texto)}</div>`;
   const a = it.accion;
-  const icono = { movimiento: 'rayo', recordatorio: 'reloj', tarea: 'reloj', evento: 'reloj', whatsapp: 'whatsapp', memoria: 'check', deseo: 'bolsa' }[a.tipo] || 'check';
-  const botones = a.tipo === 'abrir' ? `<a class="btn chico primario" href="${esc(a.url)}">Revisar</a>` : a.tipo === 'whatsapp'
+  const icono = { movimiento: 'rayo', recordatorio: 'reloj', tarea: 'reloj', evento: 'reloj', whatsapp: 'whatsapp', memoria: 'check', deseo: 'bolsa', mapa: 'moto' }[a.tipo] || 'check';
+  const botones = a.tipo === 'abrir' ? `<a class="btn chico primario" href="${esc(a.url)}">Revisar</a>` : a.tipo === 'mapa' ? `<a class="btn chico primario" href="${esc(a.url)}" target="_blank" rel="noopener">Abrir Maps</a>` : a.tipo === 'whatsapp'
     ? `<a class="btn chico primario" href="${esc(a.url)}" target="_blank" rel="noopener">Abrir WhatsApp</a>`
     : a.deshecho ? '<span class="chico muted">Deshecho</span>'
     : ['movimiento', 'recordatorio', 'tarea', 'evento'].includes(a.tipo) || (a.tipo === 'deseo' && a.id) ? `<button class="btn chico" data-aria-deshacer="${k}">Deshacer</button>` : a.tipo === 'deseo' ? '<a class="btn chico" href="#plan">Ver lista</a>' : '';
@@ -2521,7 +2521,8 @@ function vDomicilios() {
     <h3>${ic('moto')} Nueva salida</h3>
     <p class="muted chico">Tómale foto a la pantalla con las comandas: saco las direcciones, el número de cada orden y el celular del cliente, y te armo la ruta de la más cerca a la más lejos.</p>
     <div class="botones"><label class="btn primario">${ic('subir')} Tomar foto<input type="file" accept="image/*" capture="environment" data-dm-foto hidden></label><label class="btn">Elegir foto<input type="file" accept="image/*" data-dm-foto hidden></label></div>
-    <button class="btn ancho" data-dm-mano>${ic('editar')} Escribir los pedidos a mano</button>
+    <div class="botones">${vozDisponible ? `<button class="btn" data-dm-voz>${ic('mic')} Dictar direcciones</button>` : ''}<button class="btn" data-dm-mano>${ic('editar')} Escribir a mano</button></div>
+    <p class="muted chico">Por voz di, por ejemplo: "carrera 114 A 151 D guion 09, y calle 145 A 143 12". También puedes decirle a Aria "voy para…" con las direcciones.</p>
     <p class="chico" id="dm-estado" ${domLeyendo ? '' : 'hidden'}>${domLeyendo ? 'Leyendo la foto…' : ''}</p>
   </section>
   ${cardTienda}
@@ -2537,6 +2538,66 @@ function vDomicilios() {
   <p class="muted chico centro">Las direcciones y los celulares de los clientes se quedan solo en este celular.</p>`;
 }
 
+// Dictar direcciones: escucha una vez y devuelve los pedidos que entendió
+function dictarPedidos(estado, boton, alListo) {
+  if (escuchando()) { detener(); return; }
+  estado.hidden = false; estado.textContent = 'Te escucho… di las direcciones (y el celular si quieres).';
+  boton?.classList.add('oyendo');
+  escuchar({
+    alParcial: (t) => { estado.textContent = t; },
+    alFinal: (t) => {
+      const ps = Dm.pedidosDeTexto(t);
+      estado.innerHTML = ps.length ? `Entendí ${ps.length} ${ps.length === 1 ? 'dirección' : 'direcciones'}: <i>${esc(t)}</i>` : `<span class="amarillo">No entendí direcciones en:</span> <i>${esc(t)}</i>. Di por ejemplo "carrera 114 A 151 D guion 09".`;
+      if (ps.length) { vibrar(15); alListo(ps, t); }
+    },
+    alError: (code) => { estado.textContent = mensajeError(code); },
+    alTerminar: () => boton?.classList.remove('oyendo'),
+  });
+}
+
+// La foto de las comandas: primero con la IA (Gemini lee hasta los tiquetes arrugados y girados);
+// si no hay sesión o internet, con el lector del celular probando la foto derecha y girada.
+const PROMPT_COMANDAS = `Lees fotos de comandas de domicilios de Domino's en Bogotá: tiquetes impresos (a veces arrugados o girados) o fotos de la pantalla del sistema.
+Responde SOLO con JSON, sin explicaciones: {"pedidos":[{"num":"486601","dir":"Carrera 114A # 151D-09","detalle":"Apto / casa","tel":"3181437062","nombre":"Natalia"}]}
+Reglas:
+- Un elemento por cada orden de domicilio que tenga dirección. Si es una lista, inclúyelas todas, en el orden en que aparecen.
+- num: el número de la orden (en el tiquete va con "#", en pantalla al inicio de la fila o como "D913"). Solo dígitos.
+- dir: Domino's escribe la dirección sin "#": "CARRERA 114A 151D -09" es "Carrera 114A # 151D-09"; "CALLE 145A 143 12 00" es "Calle 145A # 143-12"; "CARRERA 108 A 143 13" es "Carrera 108A # 143-13". Escríbela así: vía, número, "#", cruce, "-", placa. Conserva Sur o Este si aparecen.
+- detalle: lo que va después de la dirección ("#CASA", "#4 PISO", "Ap to 3 PISO", conjunto, torre, apto) y las instrucciones de reparto cortas. Sin precios ni códigos de DiDi.
+- tel: celular de 10 dígitos sin espacios ("(316) 498-54-52" es "3164985452"). Si no hay, "".
+- nombre: el nombre del cliente si aparece; si no, "".
+- Si la dirección está cortada en la foto ("CARRERA 128 1..."), ponla como se ve con "…" al final. No inventes nada.`;
+async function fotoBase64(f, lado = 1600) {
+  const img = await createImageBitmap(f);
+  const s = Math.min(1, lado / Math.max(img.width, img.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  let q = 0.85, url = c.toDataURL('image/jpeg', q);
+  while (url.length > 450000 && q > 0.4) { q -= 0.15; url = c.toDataURL('image/jpeg', q); }
+  return url.split(',')[1];
+}
+async function comandasConIA(f) {
+  const data = await fotoBase64(f);
+  const r = await Nube.aria({ proveedor: 'auto', dificil: false, system: PROMPT_COMANDAS, tools: [], messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } }, { type: 'text', text: 'Lee las comandas de esta foto.' }] }] });
+  const txt = r.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
+  const j = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1));
+  return (j.pedidos || []).map((p) => ({ id: uid(), num: String(p.num || '').replace(/\D/g, ''), dir: Dm.dirBonita(p.dir || ''), detalle: String(p.detalle || '').trim(), tel: Dm.telDe(p.tel) || '', nombre: String(p.nombre || '').trim() })).filter((p) => p.dir || p.tel);
+}
+async function comandasLocal(f, est) {
+  const img = await createImageBitmap(f);
+  const girada = (g) => { const c = document.createElement('canvas'); const r = g % 180 !== 0; c.width = r ? img.height : img.width; c.height = r ? img.width : img.height; const x = c.getContext('2d'); x.translate(c.width / 2, c.height / 2); x.rotate((g * Math.PI) / 180); x.drawImage(img, -img.width / 2, -img.height / 2); return c; };
+  let mejor = [], puntos = -1;
+  for (const [k, g] of [0, 90, 270].entries()) {
+    if (k) est.textContent = `Pruebo con la foto girada (${k + 1} de 3)…`;
+    const ps = Dm.extraerPedidos(await N.textoDeImagen(girada(g), 2));
+    const p = ps.filter((x) => Dm.ubicar(x.dir)).length * 2 + ps.length;
+    if (p > puntos) { mejor = ps; puntos = p; }
+    if (ps.some((x) => Dm.ubicar(x.dir))) break;
+  }
+  return mejor;
+}
+
 // Revisar o escribir los pedidos antes de armar la ruta
 function hojaPedidos(pedidos, { editar = false } = {}) {
   const fila = (p, i) => `<div class="ped-form" data-id="${p.id}"><div class="fila"><b class="ped-n">${i + 1}</b><input class="pf-num" placeholder="N.º orden" value="${esc(p.num)}" inputmode="numeric"><input class="pf-tel" placeholder="Celular" value="${esc(p.tel)}" inputmode="tel"><button type="button" class="icono" data-quitar aria-label="Quitar">${ic('cerrar')}</button></div>
@@ -2546,7 +2607,8 @@ function hojaPedidos(pedidos, { editar = false } = {}) {
   abrirHoja(`${cabHoja(editar ? 'Cambiar pedidos' : pedidos.length ? `Leí ${pedidos.length} ${pedidos.length === 1 ? 'pedido' : 'pedidos'}` : 'Pedidos')}
     ${pedidos.length && !editar ? '<p class="muted chico">Revisa que las direcciones y los celulares estén bien (el lector a veces confunde números). Luego armo la ruta.</p>' : ''}
     <div class="ped-lista">${lista.map(fila).join('')}</div>
-    <button type="button" class="btn" data-otro>${ic('mas')} Otro pedido</button>
+    <div class="botones"><button type="button" class="btn" data-otro>${ic('mas')} Otro pedido</button>${vozDisponible ? `<button type="button" class="btn" data-dictar>${ic('mic')} Dictar</button>` : ''}</div>
+    <p class="chico muted" id="pf-voz" hidden></p>
     <div class="acciones"><button class="btn primario" data-armar>${ic('moto')} Armar la ruta</button></div>`, (hj) => {
     hj.querySelector('[data-cerrar]').onclick = cerrarHoja;
     const revisar = () => $$('.ped-form', hj).forEach((f, i) => {
@@ -2561,8 +2623,17 @@ function hojaPedidos(pedidos, { editar = false } = {}) {
       hj.querySelector('.ped-lista').insertAdjacentHTML('beforeend', fila({ id: uid(), num: '', dir: '', detalle: '', tel: '' }, n));
       atar(); revisar(); $$('.pf-dir', hj).pop().focus();
     };
+    // dictar: cada dirección que digas queda como un pedido más (si la primera fila está vacía, la usa)
+    const bDict = hj.querySelector('[data-dictar]');
+    if (bDict) bDict.onclick = () => dictarPedidos(hj.querySelector('#pf-voz'), bDict, (ps) => {
+      const vacias = $$('.ped-form', hj).filter((f) => !f.querySelector('.pf-dir').value && !f.querySelector('.pf-tel').value);
+      vacias.forEach((f) => f.remove());
+      const n = $$('.ped-form', hj).length;
+      hj.querySelector('.ped-lista').insertAdjacentHTML('beforeend', ps.map((p, i) => fila(p, n + i)).join(''));
+      atar(); revisar();
+    });
     hj.querySelector('[data-armar]').onclick = () => {
-      const ps = $$('.ped-form', hj).map((f) => ({ id: f.dataset.id, num: f.querySelector('.pf-num').value.trim(), tel: Dm.telDe(f.querySelector('.pf-tel').value) || f.querySelector('.pf-tel').value.replace(/\D/g, ''), dir: Dm.limpiarDir(f.querySelector('.pf-dir').value), detalle: f.querySelector('.pf-det').value.trim() })).filter((p) => p.dir || p.tel);
+      const ps = $$('.ped-form', hj).map((f) => ({ id: f.dataset.id, num: f.querySelector('.pf-num').value.trim(), tel: Dm.telDe(f.querySelector('.pf-tel').value) || f.querySelector('.pf-tel').value.replace(/\D/g, ''), dir: Dm.dirBonita(f.querySelector('.pf-dir').value), detalle: f.querySelector('.pf-det').value.trim() })).filter((p) => p.dir || p.tel);
       if (!ps.length) { toast('Pon al menos una dirección'); return; }
       const d = Dm.cargar();
       const antes = d.actual;
@@ -2604,12 +2675,18 @@ montar.domicilios = () => {
     if (!f) return;
     const est = $('#dm-estado');
     domLeyendo = true; est.hidden = false;
-    est.textContent = N.lectorListo() ? 'Leyendo la foto…' : 'Preparando el lector (la primera vez tarda un poco)…';
     try {
-      const lineas = await N.textoDeImagen(f, 2);
-      const ps = Dm.extraerPedidos(lineas);
+      let ps = [], aviso = '';
+      if (Nube.estado.usuario && navigator.onLine !== false) {
+        est.textContent = 'Leyendo la foto con IA…';
+        try { ps = await comandasConIA(f); } catch (e) { aviso = e.message || String(e); }
+      }
+      if (!ps.length) {
+        est.textContent = N.lectorListo() ? 'Leyendo la foto en el celular…' : 'Preparando el lector del celular (la primera vez tarda un poco)…';
+        ps = await comandasLocal(f, est);
+      }
       domLeyendo = false; est.hidden = true;
-      if (!ps.length) toast('No encontré direcciones en la foto: escríbelas a mano o toma la foto más cerca', null, 5000);
+      if (!ps.length) toast(`No encontré direcciones en la foto: díctalas o escríbelas${aviso ? ` (la IA: ${aviso})` : ''}`, null, 6000);
       hojaPedidos(ps);
     } catch (e) {
       domLeyendo = false;
@@ -2617,6 +2694,7 @@ montar.domicilios = () => {
     }
   }));
   $('[data-dm-mano]')?.addEventListener('click', () => hojaPedidos([]));
+  $('[data-dm-voz]')?.addEventListener('click', (e) => dictarPedidos($('#dm-estado'), e.currentTarget, (ps) => hojaPedidos(ps)));
   $('[data-dm-sali]')?.addEventListener('click', () => { d.actual.inicio = Date.now(); Dm.guardar(d); vibrar(15); render(); });
   $$('[data-llegue]').forEach((b) => (b.onclick = () => { const p = d.actual.pedidos.find((x) => x.id === b.dataset.llegue); p.llegada = Date.now(); Dm.guardar(d); vibrar(10); render(); }));
   $$('[data-entregado]').forEach((b) => (b.onclick = () => {
