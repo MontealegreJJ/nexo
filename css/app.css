@@ -263,3 +263,6 @@ button.card.ancho { display: block; width: 100%; font: inherit; color: inherit; 
 .plan-meta summary { cursor: pointer; color: var(--muted); list-style: none; padding: 4px 0; }
 .plan-meta summary::-webkit-details-marker { display: none; }
 .plan-meta[open] summary { color: var(--texto); }
+
+/* lo oculto se oculta siempre, aunque su clase le ponga display */
+[hidden] { display: none !important; }

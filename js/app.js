@@ -1230,7 +1230,7 @@ function vAjustes() {
   </section>
   <section class="card"><h3>Atajo para anotar</h3><p class="muted chico">Abre <code>${esc(location.origin + location.pathname)}#nuevo?t=25k almuerzo</code> y queda listo para guardar. Sirve para atajos del celular y, más adelante, para Nexo.</p></section>
   <button class="btn peligro ancho" id="borrar-todo">${ic('basura')} Borrar todos los datos</button>
-  <p class="muted chico centro">Nexo · fase 3 (sincronizado) · versión 15</p>`;
+  <p class="muted chico centro">Nexo · fase 3 (sincronizado) · versión 16</p>`;
 }
 
 function vNube() {
@@ -1278,16 +1278,20 @@ montar.ajustes = () => {
   if ($('#nube-ya')) $('#nube-ya').onclick = () => Nube.sincronizar();
   if ($('#avisos')) {
     const est = $('#av-estado'), on = $('#av-on'), pr = $('#av-probar'), off = $('#av-off');
+    // el último error se queda escrito debajo del estado (no solo un mensaje que se va)
+    let falla = '';
     const pintar = async () => {
       if (!Nube.avisosSoportados()) { est.textContent = 'Este navegador no permite avisos. Abre Nexo instalado desde Chrome.'; return; }
-      const activos = await Nube.avisosActivos();
-      est.textContent = activos ? 'Activos en este dispositivo.' : Notification.permission === 'denied' ? 'Bloqueados: actívalos en los ajustes del navegador para Nexo.' : 'Apagados en este dispositivo.';
+      let activos = false;
+      try { activos = await Nube.avisosActivos(); } catch (e) { falla = e.message || String(e); }
+      const base = activos ? 'Activos en este dispositivo.' : Notification.permission === 'denied' ? 'Bloqueados: actívalos en los ajustes del navegador para Nexo.' : 'Apagados en este dispositivo.';
+      est.innerHTML = esc(base) + (falla ? `<br><span class="rojo">Falló: ${esc(falla)}</span>` : '');
       on.hidden = activos; pr.hidden = !activos; off.hidden = !activos;
     };
     pintar();
-    on.onclick = async () => { on.disabled = true; try { await Nube.activarAvisos(); toast('Avisos activados'); } catch (e) { toast(e.message || 'No se pudo activar'); } on.disabled = false; pintar(); };
-    pr.onclick = async () => { pr.disabled = true; try { await Nube.probarAviso(); toast('Enviado: debe llegarte en unos segundos'); } catch (e) { toast('No se pudo enviar: ' + (e.message || e)); } pr.disabled = false; };
-    off.onclick = async () => { await Nube.desactivarAvisos(); toast('Avisos apagados aquí'); pintar(); };
+    on.onclick = async () => { on.disabled = true; on.textContent = 'Activando…'; falla = ''; try { await Nube.activarAvisos(); toast('Avisos activados'); } catch (e) { falla = e.message || String(e) || 'No se pudo activar'; } on.disabled = false; on.textContent = 'Activar en este dispositivo'; pintar(); };
+    pr.onclick = async () => { pr.disabled = true; falla = ''; try { await Nube.probarAviso(); toast('Enviado: debe llegarte en unos segundos'); } catch (e) { falla = 'No se pudo enviar: ' + (e.message || e); } pr.disabled = false; pintar(); };
+    off.onclick = async () => { falla = ''; await Nube.desactivarAvisos(); toast('Avisos apagados aquí'); pintar(); };
   }
   if ($('#nube-salir')) $('#nube-salir').onclick = () => { if (confirm('¿Cerrar sesión? Tus datos se quedan en este dispositivo, pero ya no se sincronizan.')) Nube.salir(); };
   $('#aj-form').onsubmit = (e) => { e.preventDefault(); const fd = new FormData(e.target); S.guardarAjustes({ nombre: fd.get('nombre').trim(), alertaPct: Number(fd.get('alertaPct')) }); toast('Guardado'); };

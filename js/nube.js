@@ -117,23 +117,38 @@ async function unaVuelta() {
 // ---- Avisos al celular (push) ----
 export const avisosSoportados = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const bytes = (b64) => { const s = atob(b64.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (b64.length % 4)) % 4)); return Uint8Array.from(s, (c) => c.charCodeAt(0)); };
+// Registra este dispositivo en la nube (si ya estaba, lo deja igual)
+async function registrar(sub) {
+  const j = sub.toJSON();
+  const c = await sb();
+  const { error } = await c.from('nexo_push').upsert({ endpoint: j.endpoint, user_id: estado.usuario, sub: j, dispositivo: /android/i.test(navigator.userAgent) ? 'celular' : 'pc' });
+  if (error) throw new Error('No se pudo registrar este dispositivo en la nube: ' + error.message);
+}
+// Activo = el celular tiene la suscripción Y la nube la conoce. Si falta en la nube, la vuelve a registrar.
 export async function avisosActivos() {
   if (!avisosSoportados() || Notification.permission !== 'granted') return false;
   const reg = await navigator.serviceWorker.getRegistration();
-  return !!(await reg?.pushManager.getSubscription());
+  const sub = await reg?.pushManager.getSubscription();
+  if (!sub) return false;
+  if (!estado.usuario) return true;
+  const c = await sb();
+  const { data } = await c.from('nexo_push').select('endpoint').eq('endpoint', sub.endpoint).maybeSingle();
+  if (!data) await registrar(sub);
+  return true;
 }
+const conTiempo = (p, ms, msg) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error(msg)), ms))]);
 export async function activarAvisos() {
   if (!estado.usuario) throw new Error('Primero entra con tu cuenta');
   if (!avisosSoportados()) throw new Error('Este navegador no permite avisos. Abre Nexo instalado desde Chrome.');
   const permiso = await Notification.requestPermission();
   if (permiso !== 'granted') throw new Error(permiso === 'denied' ? 'Los avisos están bloqueados: actívalos en los ajustes del navegador para Nexo' : 'No diste el permiso');
-  const reg = await navigator.serviceWorker.ready;
+  const reg = await conTiempo(navigator.serviceWorker.ready, 10000, 'La app no terminó de cargar su parte de fondo: ciérrala del todo y ábrela otra vez');
   let sub = await reg.pushManager.getSubscription();
-  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(VAPID_PUBLICA) });
-  const j = sub.toJSON();
-  const c = await sb();
-  const { error } = await c.from('nexo_push').upsert({ endpoint: j.endpoint, user_id: estado.usuario, sub: j, dispositivo: /android/i.test(navigator.userAgent) ? 'celular' : 'pc' });
-  if (error) throw error;
+  if (!sub) {
+    try { sub = await conTiempo(reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(VAPID_PUBLICA) }), 20000, 'El celular no respondió (¿sin internet?)'); }
+    catch (e) { throw new Error('El celular no dejó suscribirse a avisos: ' + (e.name && e.name !== 'Error' ? e.name + ' · ' : '') + (e.message || e)); }
+  }
+  await registrar(sub);
   await subirAvisos(true);
 }
 export async function desactivarAvisos() {
@@ -147,7 +162,12 @@ export async function desactivarAvisos() {
 export async function probarAviso() {
   const c = await sb();
   const { data, error } = await c.functions.invoke('avisos', { body: { prueba: true } });
-  if (error) throw error;
+  if (error) {
+    let detalle = '';
+    try { detalle = (await error.context?.json())?.error || ''; } catch {}
+    throw new Error(detalle || error.message || String(error));
+  }
+  if (!data?.enviados) throw new Error('El servidor no encontró este dispositivo registrado. Toca "Apagar aquí" y luego "Activar" otra vez.');
   return data;
 }
 // Sube la lista de próximos avisos (solo si cambió); el servidor los manda a su hora
