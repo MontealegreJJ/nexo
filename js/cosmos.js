@@ -1,26 +1,28 @@
-// La galaxia de fondo: estrellas en tres capas, nebulosas de colores que se mueven despacio
-// y un "salto" (las estrellas se estiran) cuando viajas de un planeta a otro.
-// Corre a ~40 cuadros por segundo y se detiene sola cuando la app no está a la vista.
+// El fondo: polvo dorado en tres capas, brumas naranjas que se mueven despacio y un barrido
+// (las partículas se estiran de lado) cuando deslizas de una sección a otra.
+// Corre a ~40 cuadros por segundo y se detiene solo cuando la app no está a la vista.
 
+// Todas las secciones comparten el mismo dorado (estilo HUD); el nombre sale en el dial.
+const ORO = [255, 150, 40];
 export const PLANETAS = {
-  inicio: { nombre: 'Inicio', rgb: [56, 189, 248] },
-  semana: { nombre: 'Semana', rgb: [251, 191, 36] },
-  movimientos: { nombre: 'Registro', rgb: [52, 211, 153] },
-  tarjetas: { nombre: 'Tarjetas', rgb: [167, 139, 250] },
-  deudas: { nombre: 'Deudas', rgb: [244, 114, 182] },
-  plan: { nombre: 'Plan', rgb: [34, 211, 238] },
-  chat: { nombre: 'Chat', rgb: [165, 180, 252] },
-  aria: { nombre: 'Aria', rgb: [139, 92, 246] },
+  inicio: { nombre: 'Inicio', rgb: ORO },
+  semana: { nombre: 'Semana', rgb: [255, 170, 60] },
+  movimientos: { nombre: 'Registro', rgb: ORO },
+  tarjetas: { nombre: 'Tarjetas', rgb: [255, 130, 30] },
+  deudas: { nombre: 'Deudas', rgb: [255, 120, 40] },
+  plan: { nombre: 'Plan', rgb: [255, 180, 70] },
+  chat: { nombre: 'Chat', rgb: ORO },
+  aria: { nombre: 'Aria', rgb: [255, 140, 20] },
 };
 
 export function iniciarCosmos(canvas) {
   const ctx = canvas.getContext('2d');
   const quieto = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const neb = document.createElement('canvas'); // nebulosas a baja resolución (el escalado las difumina gratis)
+  const neb = document.createElement('canvas'); // brumas a baja resolución (el escalado las difumina gratis)
   const nctx = neb.getContext('2d');
-  let w = 0, h = 0, dpr = 1, estrellas = [];
-  let warp = 0, wx = 0.5, wy = 0.5;
-  let tinte = [139, 92, 246], tinteObj = [139, 92, 246];
+  let w = 0, h = 0, dpr = 1, motas = [];
+  let warp = 0, wdir = 0; // wdir: -1 izquierda, 1 derecha, 0 hacia el centro (zoom)
+  let tinte = [...ORO], tinteObj = [...ORO];
   let ultimo = 0, cuadroN = 0, t0 = performance.now();
 
   function medir() {
@@ -28,16 +30,16 @@ export function iniciarCosmos(canvas) {
     w = window.innerWidth; h = window.innerHeight;
     canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
     neb.width = Math.max(40, Math.round(w / 6)); neb.height = Math.max(40, Math.round(h / 6));
-    const n = Math.min(380, Math.round((w * h) / 2600));
-    estrellas = Array.from({ length: n }, () => {
+    const n = Math.min(300, Math.round((w * h) / 3200));
+    motas = Array.from({ length: n }, () => {
       const z = Math.random();
       const tono = Math.random();
       return {
         x: Math.random() * w, y: Math.random() * h, z,
-        r: 0.35 + z * z * 1.5,
+        r: 0.3 + z * z * 1.4,
         fase: Math.random() * 6.3, vel: 0.6 + Math.random() * 1.8,
-        // casi todas blancas; unas pocas azuladas, doradas o rosadas
-        c: tono < 0.72 ? [255, 255, 255] : tono < 0.84 ? [170, 200, 255] : tono < 0.93 ? [255, 220, 170] : [255, 180, 220],
+        // casi todas doradas o ámbar; unas pocas blancas calientes
+        c: tono < 0.45 ? [255, 190, 90] : tono < 0.78 ? [255, 140, 40] : tono < 0.92 ? [255, 230, 190] : [255, 95, 20],
       };
     });
     pintarNebulosas(performance.now());
@@ -49,10 +51,10 @@ export function iniciarCosmos(canvas) {
     nctx.clearRect(0, 0, W, H);
     nctx.globalCompositeOperation = 'lighter';
     const manchas = [
-      { x: 0.18 + 0.05 * Math.sin(t / 23), y: 0.22 + 0.04 * Math.cos(t / 29), r: 0.75, c: [124, 58, 237], a: 0.30 },
-      { x: 0.86 + 0.04 * Math.cos(t / 31), y: 0.48 + 0.05 * Math.sin(t / 27), r: 0.65, c: [14, 165, 233], a: 0.22 },
-      { x: 0.40 + 0.06 * Math.sin(t / 37), y: 0.92 + 0.03 * Math.cos(t / 21), r: 0.70, c: [219, 39, 119], a: 0.16 },
-      { x: 0.62, y: 0.08, r: 0.60, c: tinte, a: 0.26 }, // el color del planeta donde estás
+      { x: 0.15 + 0.05 * Math.sin(t / 23), y: 0.18 + 0.04 * Math.cos(t / 29), r: 0.70, c: [180, 60, 10], a: 0.20 },
+      { x: 0.88 + 0.04 * Math.cos(t / 31), y: 0.50 + 0.05 * Math.sin(t / 27), r: 0.60, c: [255, 120, 20], a: 0.12 },
+      { x: 0.50 + 0.05 * Math.sin(t / 37), y: 1.00 + 0.03 * Math.cos(t / 21), r: 0.75, c: [255, 150, 40], a: 0.22 }, // el resplandor del orbe
+      { x: 0.60, y: 0.05, r: 0.55, c: tinte, a: 0.10 },
     ];
     for (const m of manchas) {
       const R = m.r * Math.max(W, H);
@@ -68,44 +70,45 @@ export function iniciarCosmos(canvas) {
   function cuadro(ahora) {
     if (!quieto) requestAnimationFrame(cuadro);
     if (document.hidden) return;
-    if (ahora - ultimo < 24 && warp < 0.02) return; // ~40 fps, salvo en pleno salto
+    if (ahora - ultimo < 24 && warp < 0.02) return; // ~40 fps, salvo en pleno barrido
     const dt = Math.min(0.05, (ahora - ultimo) / 1000); ultimo = ahora;
     for (let k = 0; k < 3; k++) tinte[k] += (tinteObj[k] - tinte[k]) * Math.min(1, dt * 2.5);
     if (cuadroN++ % 5 === 0) pintarNebulosas(ahora);
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#04050d'; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#050302'; ctx.fillRect(0, 0, w, h);
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(neb, 0, 0, w, h);
 
-    const cx = wx * w, cy = wy * h;
-    warp *= Math.pow(0.08, dt); // se apaga en ~1 s
+    const cx = w / 2, cy = h * 0.45;
+    warp *= Math.pow(0.06, dt); // se apaga en ~1 s
     const t = ahora / 1000;
-    for (const s of estrellas) {
-      // deriva lenta (las cercanas se mueven más: paralaje)
-      s.y += (4 + s.z * 10) * dt; s.x -= (1 + s.z * 3) * dt;
-      if (warp > 0.02) { // el salto: las estrellas huyen del punto al que vas
-        const dx = s.x - cx, dy = s.y - cy, d = Math.hypot(dx, dy) || 1;
-        const v = warp * (300 + s.z * 900) * dt;
-        s.x += (dx / d) * v; s.y += (dy / d) * v;
+    for (const s of motas) {
+      // suben despacio, como chispas (las cercanas más rápido: paralaje)
+      s.y -= (3 + s.z * 9) * dt; s.x += Math.sin(t * 0.3 + s.fase) * (2 + s.z * 4) * dt;
+      let vx = 0, vy = 0;
+      if (warp > 0.02) {
+        if (wdir) { vx = -wdir * warp * (500 + s.z * 1400); } // el contenido va hacia un lado, el polvo hacia el otro
+        else { const dx = s.x - cx, dy = s.y - cy, d = Math.hypot(dx, dy) || 1; const v = warp * (300 + s.z * 900); vx = (dx / d) * v; vy = (dy / d) * v; }
+        s.x += vx * dt; s.y += vy * dt;
       }
-      if (s.y > h + 4) { s.y = -4; s.x = Math.random() * w; }
-      if (s.x < -4) s.x = w + 4;
-      if (s.x > w + 40 || s.y < -40) { s.x = cx + (Math.random() - 0.5) * 80; s.y = cy + (Math.random() - 0.5) * 80; }
-      const brillo = 0.35 + 0.65 * s.z * (0.65 + 0.35 * Math.sin(t * s.vel + s.fase));
+      if (s.y < -4) { s.y = h + 4; s.x = Math.random() * w; }
+      if (s.y > h + 40) s.y = -4;
+      if (s.x < -40) s.x = w + 20; else if (s.x > w + 40) s.x = -20;
+      const brillo = 0.25 + 0.7 * s.z * (0.6 + 0.4 * Math.sin(t * s.vel + s.fase));
       const [r, g, b] = s.c;
       if (warp > 0.06) {
-        const dx = s.x - cx, dy = s.y - cy, d = Math.hypot(dx, dy) || 1;
-        const largo = warp * (8 + s.z * 60) * Math.min(1, d / 160);
+        const sp = Math.hypot(vx, vy) || 1;
+        const largo = Math.min(120, sp * 0.05);
         ctx.strokeStyle = `rgba(${r},${g},${b},${Math.min(1, brillo + warp * 0.4)})`;
         ctx.lineWidth = s.r;
-        ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x - (dx / d) * largo, s.y - (dy / d) * largo); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x - (vx / sp) * largo, s.y - (vy / sp) * largo); ctx.stroke();
       } else {
         ctx.fillStyle = `rgba(${r},${g},${b},${brillo})`;
         ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 6.3); ctx.fill();
-        if (s.z > 0.93) { // las más cercanas con un destello en cruz
-          ctx.strokeStyle = `rgba(${r},${g},${b},${brillo * 0.35})`; ctx.lineWidth = 0.6;
-          ctx.beginPath(); ctx.moveTo(s.x - 4, s.y); ctx.lineTo(s.x + 4, s.y); ctx.moveTo(s.x, s.y - 4); ctx.lineTo(s.x, s.y + 4); ctx.stroke();
+        if (s.z > 0.94) { // las más cercanas con un destello
+          ctx.fillStyle = `rgba(${r},${g},${b},${brillo * 0.12})`;
+          ctx.beginPath(); ctx.arc(s.x, s.y, s.r * 4, 0, 6.3); ctx.fill();
         }
       }
     }
@@ -119,8 +122,8 @@ export function iniciarCosmos(canvas) {
   }
   requestAnimationFrame(cuadro);
   return {
-    // x, y en fracciones de la pantalla (0–1): hacia dónde "viajas"
-    saltar(x = 0.5, y = 0.5) { wx = x; wy = y; warp = 1; },
+    // dir: -1 vas a la sección de la izquierda, 1 a la de la derecha, 0 hacia el orbe (zoom)
+    saltar(dir = 0) { wdir = Math.sign(dir); warp = 1; },
     tinte(rgb) { tinteObj = [...rgb]; },
   };
 }

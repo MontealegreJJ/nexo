@@ -32,30 +32,49 @@ function ruta() {
   return { r, id, q: new URLSearchParams(q || '') };
 }
 
-// Cada sección es un planeta. Al cambiar de planeta la vista "despega", las estrellas se estiran
-// y la nueva aterriza desde el planeta que tocaste.
+// Las secciones van en un dial que gira alrededor del orbe. Al cambiar, la vista sale hacia un
+// lado y la nueva entra por el otro (como deslizar); hacia Aria se acerca desde el orbe.
 const cosmos = iniciarCosmos($('#cosmos'));
 const GRUPO = { tarjeta: 'tarjetas', deuda: 'deudas', ajustes: 'plan', nomina: 'plan' };
-let salto = null; // dónde tocaste el planeta (para que la vista salga de ahí)
+const ORDEN = ['inicio', 'semana', 'movimientos', 'tarjetas', 'deudas', 'plan', 'chat'];
+const ANIMS = ['sale', 'sale-izq', 'sale-der', 'aterriza', 'entra', 'entra-der', 'entra-izq'];
+const dial = $('#dial');
+const modulos = $$('.modulo');
+let salto = null; // dónde tocaste (para que Aria se abra desde el orbe)
 document.addEventListener('click', (e) => {
-  const p = e.target.closest('.planeta, .nucleo');
+  const p = e.target.closest('.modulo, .nucleo');
   if (!p) return;
   const r = p.getBoundingClientRect();
   salto = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 }, true);
 
+// pos puede tener decimales mientras arrastras (el dial sigue al dedo)
+function ponerDial(pos, animar = true) {
+  dial.classList.toggle('arrastra', !animar);
+  dial.style.setProperty('--giro', `${pos * 40}deg`);
+  modulos.forEach((m, i) => m.classList.toggle('lejos', Math.abs(i - pos) > 1.9));
+}
+
 function render() {
   const { r } = ruta();
   const grupo = GRUPO[r] || r;
   const cambia = render.grupo && grupo !== render.grupo && !['nuevo', 'voz'].includes(r);
+  const ia = ORDEN.indexOf(render.grupo), ib = ORDEN.indexOf(grupo);
+  const dir = ia >= 0 && ib >= 0 ? Math.sign(ib - ia) : 0;
+  if (cambia && render.deslizo) { // ya salió con el dedo: solo entra la nueva
+    render.grupo = grupo; render.deslizo = 0;
+    if (!sinMovimiento) cosmos.saltar(dir);
+    pintar(sinMovimiento ? false : dir || 'zoom');
+    return;
+  }
   if (cambia && !sinMovimiento) {
     render.grupo = grupo;
-    const s = salto || { x: innerWidth / 2, y: innerHeight - 60 };
-    cosmos.saltar(s.x / innerWidth, 0.42);
-    view.classList.remove('aterriza', 'entra');
-    view.classList.add('sale');
+    cosmos.saltar(dir);
+    if (ib >= 0) ponerDial(ib);
+    view.classList.remove(...ANIMS);
+    view.classList.add(dir > 0 ? 'sale-izq' : dir < 0 ? 'sale-der' : 'sale');
     clearTimeout(render.t);
-    render.t = setTimeout(() => { view.classList.remove('sale'); pintar(true); }, 170);
+    render.t = setTimeout(() => { view.classList.remove(...ANIMS); pintar(dir || 'zoom'); }, 160);
     return;
   }
   render.grupo = grupo;
@@ -71,30 +90,108 @@ function pintar(viaje) {
   const nueva = r !== pintar.ultima || id !== pintar.ultimoId;
   const y = nueva ? 0 : window.scrollY;
   const grupo = GRUPO[r] || r;
+  const ib = ORDEN.indexOf(grupo);
   if (document.body.dataset.planeta !== grupo) {
     document.body.dataset.planeta = grupo;
     cosmos.tinte((PLANETAS[grupo] || PLANETAS.aria).rgb);
-    const hz = $('#horizonte'); hz.classList.remove('llega'); void hz.offsetWidth; hz.classList.add('llega');
+    if (ib >= 0) ponerDial(ib, pintar.ultima !== undefined);
+    $('#dial-nombre').innerHTML = ib >= 0 ? `<b>${PLANETAS[grupo].nombre.toUpperCase()}</b> · ${String(ib + 1).padStart(2, '0')}/${String(ORDEN.length).padStart(2, '0')}` : '<b>ARIA</b> · NÚCLEO';
   }
   document.body.classList.toggle('en-aria', r === 'aria');
   document.body.classList.toggle('en-chat', r === 'chat');
+  view.classList.remove('arrastrando');
+  view.style.transition = ''; view.style.transform = ''; view.style.opacity = '';
   view.innerHTML = f(id);
-  if (viaje) {
+  if (viaje === 'zoom') {
     const s = salto || { x: innerWidth / 2, y: innerHeight - 60 };
     const caja = view.getBoundingClientRect();
     view.style.setProperty('--ox', `${s.x - caja.left}px`);
     view.style.setProperty('--oy', `${s.y - caja.top + window.scrollY}px`);
-    view.classList.remove('aterriza', 'entra'); void view.offsetWidth; view.classList.add('aterriza');
+    view.classList.remove(...ANIMS); void view.offsetWidth; view.classList.add('aterriza');
     salto = null;
-  } else if (nueva) { view.classList.remove('entra', 'aterriza'); void view.offsetWidth; view.classList.add('entra'); }
+  } else if (viaje) {
+    view.classList.remove(...ANIMS); void view.offsetWidth; view.classList.add(viaje > 0 ? 'entra-der' : 'entra-izq');
+    salto = null;
+  } else if (nueva) { view.classList.remove(...ANIMS); void view.offsetWidth; view.classList.add('entra'); }
   pintar.ultima = r; pintar.ultimoId = id;
   window.scrollTo(0, y);
   contar();
-  $$('.planeta').forEach((a) => a.classList.toggle('on', a.dataset.r === grupo));
+  modulos.forEach((a) => a.classList.toggle('on', a.dataset.r === grupo));
   if (r !== 'aria' && r !== 'chat') ariaSalir();
   if (r !== 'aria') ariaMicApagar();
   montar[r]?.(id);
 }
+
+// Deslizar con el dedo: la vista sigue al dedo y el dial gira con ella; al soltar pasa a la
+// sección vecina. No se activa sobre cosas que ya se arrastran de lado (tablas, chips, movimientos).
+(() => {
+  const NO = 'input, textarea, select, .tabla-scroll, .item.mov, .hoja, .seg';
+  let ini = null, recien = 0;
+  const desplazableX = (el) => {
+    for (; el && el !== view; el = el.parentElement) {
+      if (el.scrollWidth > el.clientWidth + 2 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true;
+    }
+    return false;
+  };
+  const grupoActual = () => { const { r } = ruta(); return GRUPO[r] || r; };
+  view.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' || document.body.classList.contains('en-aria')) return;
+    const i = ORDEN.indexOf(grupoActual());
+    if (i < 0 || e.target.closest(NO) || desplazableX(e.target)) return;
+    ini = { x: e.clientX, y: e.clientY, i, id: e.pointerId, activo: false, dx: 0 };
+  });
+  view.addEventListener('pointermove', (e) => {
+    if (!ini || e.pointerId !== ini.id) return;
+    const dx = e.clientX - ini.x, dy = e.clientY - ini.y;
+    if (!ini.activo) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { ini = null; return; } // está bajando la página
+      if (Math.abs(dx) < 12) return;
+      ini.activo = true;
+      try { view.setPointerCapture(e.pointerId); } catch { /* nada */ }
+      view.classList.remove(...ANIMS);
+      view.classList.add('arrastrando');
+    }
+    const borde = (ini.i === 0 && dx > 0) || (ini.i === ORDEN.length - 1 && dx < 0);
+    const d = borde ? dx / 3 : dx; // en las puntas se resiste
+    ini.dx = d;
+    view.style.transition = 'none';
+    view.style.transform = `translateX(${d * 0.7}px)`;
+    view.style.opacity = String(1 - Math.min(0.55, Math.abs(d) / 420));
+    ponerDial(ini.i - d / 170, false);
+  });
+  const soltar = (e) => {
+    if (!ini || e.pointerId !== ini.id) return;
+    const { activo, dx, i } = ini; ini = null;
+    if (!activo) return;
+    recien = Date.now();
+    view.classList.remove('arrastrando');
+    const dir = e.type === 'pointercancel' ? 0 : dx < -65 ? 1 : dx > 65 ? -1 : 0;
+    const j = i + dir;
+    if (!dir || j < 0 || j >= ORDEN.length) { // vuelve a su puesto
+      view.style.transition = 'transform .3s cubic-bezier(.2,.85,.25,1), opacity .3s';
+      view.style.transform = ''; view.style.opacity = '';
+      ponerDial(i, true);
+      setTimeout(() => { view.style.transition = ''; }, 320);
+      return;
+    }
+    view.style.transition = 'transform .15s ease-in, opacity .15s ease-in';
+    view.style.transform = `translateX(${-dir * 45}%)`; view.style.opacity = '0';
+    ponerDial(j, true);
+    setTimeout(() => { render.deslizo = dir; location.hash = '#' + ORDEN[j]; }, 140);
+  };
+  view.addEventListener('pointerup', soltar);
+  view.addEventListener('pointercancel', soltar);
+  // si acabas de arrastrar, ese toque no abre lo que había debajo
+  view.addEventListener('click', (e) => { if (Date.now() - recien < 350) { e.preventDefault(); e.stopPropagation(); } }, true);
+  // en el PC: flechas izquierda/derecha
+  document.addEventListener('keydown', (e) => {
+    if (!['ArrowLeft', 'ArrowRight'].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.target.closest('input, textarea, select, [contenteditable]') || document.querySelector('.hoja')) return;
+    const i = ORDEN.indexOf(grupoActual());
+    const j = i + (e.key === 'ArrowRight' ? 1 : -1);
+    if (i >= 0 && j >= 0 && j < ORDEN.length) location.hash = '#' + ORDEN[j];
+  });
+})();
 window.addEventListener('hashchange', render);
 // Una sola vez: lo primero que Juan pidió para su lista "Quiero comprarme" (ids fijos: si otro
 // celular también lo agrega, se juntan en vez de duplicarse; si los borra, no vuelven)
@@ -1673,7 +1770,7 @@ function vAjustes() {
   </section>
   <section class="card"><h3>Atajo para anotar</h3><p class="muted chico">Abre <code>${esc(location.origin + location.pathname)}#nuevo?t=25k almuerzo</code> y queda listo para guardar. Sirve para atajos del celular y, más adelante, para el reloj.</p></section>
   <button class="btn peligro ancho" id="borrar-todo">${ic('basura')} Borrar todos los datos</button>
-  <p class="muted chico centro">Aria · versión 27</p>`;
+  <p class="muted chico centro">Aria · versión 28</p>`;
 }
 
 function vNube() {
@@ -2095,8 +2192,9 @@ async function hudClima() {
 }
 function hudHora() { const el = $('#hud-hora'); if (el) el.textContent = T.hora12(new Date().getHours() * 60 + new Date().getMinutes()); }
 
-// El orbe: una esfera de puntos de colores que respira, gira y se deforma según lo que Aria esté haciendo.
-// Pequeño (en el centro de la galaxia) se dibuja sencillo; grande (en #aria) trae el panel con marcas y radar.
+// El orbe: una esfera de partículas doradas con filamentos que giran alrededor (como chispas), que
+// respira, gira y se deforma según lo que Aria esté haciendo.
+// Pequeño (en el centro del dial) se dibuja sencillo; grande (en #aria) trae el panel con marcas y radar.
 function orbeAria(canvas) {
   const ctx = canvas.getContext('2d');
   const N = 220, pts = [];
@@ -2109,13 +2207,18 @@ function orbeAria(canvas) {
   const ENE = { reposo: 0.05, escuchando: 0.22, pensando: 0.12, haciendo: 0.16, hablando: 0.2 };
   // dos colores por estado: de arriba a abajo de la esfera
   const COL = {
-    reposo: [[103, 232, 249], [167, 139, 250]],
-    escuchando: [[110, 231, 183], [34, 211, 238]],
-    pensando: [[232, 121, 249], [139, 92, 246]],
-    haciendo: [[252, 211, 77], [244, 114, 182]],
-    hablando: [[125, 211, 252], [196, 181, 253]],
+    reposo: [[255, 200, 90], [255, 110, 20]],
+    escuchando: [[255, 240, 180], [255, 170, 40]],
+    pensando: [[255, 140, 0], [255, 60, 0]],
+    haciendo: [[255, 210, 120], [255, 90, 30]],
+    hablando: [[255, 230, 160], [255, 140, 40]],
   };
-  const c1 = [103, 232, 249], c2 = [167, 139, 250];
+  const c1 = [255, 200, 90], c2 = [255, 110, 20];
+  // filamentos: arcos de elipse inclinados que dan vueltas, con una chispa en la punta
+  const FIL = Array.from({ length: 10 }, (_, k) => ({
+    inc: (k / 10) * Math.PI + Math.random() * 0.3, rx: 1.0 + Math.random() * 0.55, ry: 0.22 + Math.random() * 0.5,
+    vel: (0.35 + Math.random() * 0.9) * (k % 2 ? 1 : -1), fase: Math.random() * 6.3, largo: 1.1 + Math.random() * 2.0, claro: k % 3 === 0,
+  }));
   const rgba = (c, a) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
   function cuadro(ahora) {
     requestAnimationFrame(cuadro);
@@ -2171,6 +2274,23 @@ function orbeAria(canvas) {
       }
       ctx.restore();
     }
+    // filamentos (con brillo sumado, como luz)
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.translate(cx, cy);
+    const tf = ahora / 1000, crece = 1 + energia * 0.35;
+    for (let k = 0; k < (chico ? 6 : FIL.length); k++) {
+      const f = FIL[k], a0 = f.fase + tf * f.vel * (1 + energia * 2.5), ex = R * f.rx * crece, ey = R * f.ry * crece;
+      ctx.save(); ctx.rotate(f.inc + tf * 0.07 * f.vel);
+      ctx.lineWidth = chico ? 0.9 : 1.2;
+      for (let q = 0; q < 4; q++) { // la cola se desvanece
+        ctx.strokeStyle = rgba(f.claro ? c1 : c2, (0.05 + 0.07 * q) * (1 + energia * 3));
+        ctx.beginPath(); ctx.ellipse(0, 0, ex, ey, 0, a0 + (f.largo * q) / 4, a0 + (f.largo * (q + 1)) / 4); ctx.stroke();
+      }
+      const fin = a0 + f.largo;
+      ctx.fillStyle = `rgba(255,240,205,${0.55 + energia * 0.45})`;
+      ctx.beginPath(); ctx.arc(Math.cos(fin) * ex, Math.sin(fin) * ey, chico ? 1 : 1.7, 0, 7); ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
     // anillos
     ctx.lineWidth = chico ? 1.2 : 1;
     for (let k = 0; k < 2; k++) {
@@ -2184,6 +2304,7 @@ function orbeAria(canvas) {
     const cr = Math.cos(rot), sr = Math.sin(rot), inc = 0.35, ci = Math.cos(inc), si = Math.sin(inc);
     const t = ahora / 1000;
     const tam = chico ? 0.55 : 1;
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
     for (const [x0, y0, z0] of pts) {
       const x1 = x0 * cr + z0 * sr, z1 = -x0 * sr + z0 * cr;
       const y2 = y0 * ci - z1 * si, z2 = y0 * si + z1 * ci;
@@ -2195,6 +2316,7 @@ function orbeAria(canvas) {
       ctx.fillStyle = `rgba(${(c1[0] + (c2[0] - c1[0]) * m) | 0},${(c1[1] + (c2[1] - c1[1]) * m) | 0},${(c1[2] + (c2[2] - c1[2]) * m) | 0},${a})`;
       ctx.beginPath(); ctx.arc(sx, sy, (0.7 + (z2 + 1) * 0.9) * (1 + energia) * tam, 0, 7); ctx.fill();
     }
+    ctx.restore();
     // núcleo
     const n = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * 0.5);
     n.addColorStop(0, `rgba(255,255,255,${0.55 + energia})`); n.addColorStop(0.4, rgba(c1, 0.35 + energia * 0.4)); n.addColorStop(1, rgba(c2, 0));
