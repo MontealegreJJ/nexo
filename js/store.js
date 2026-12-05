@@ -241,7 +241,7 @@ export function importarNomina(texto) {
   const j = JSON.parse(texto);
   if (j.app !== 'nexo' || !['nomina', 'datos'].includes(j.tipo)) {
     if (j.datos || Array.isArray(j.tarjetas)) throw new Error('Ese es un respaldo completo: cárgalo en Ajustes');
-    throw new Error('El archivo no es de nómina de Nexo');
+    throw new Error('El archivo no es de nómina de Aria');
   }
   let nuevos = 0, repetidos = 0, deudas = 0, tarjetas = 0, saldos = 0, fijos = 0;
   for (const t of j.tarjetas || []) {
@@ -327,7 +327,7 @@ export const exportar = () => JSON.stringify({ app: 'nexo', exportado: new Date(
 export function importar(texto) {
   const j = JSON.parse(texto);
   const d = j.datos || j;
-  if (!Array.isArray(d.tarjetas) || !Array.isArray(d.movimientos)) throw new Error('El archivo no es un respaldo de Nexo');
+  if (!Array.isArray(d.tarjetas) || !Array.isArray(d.movimientos)) throw new Error('El archivo no es un respaldo de Aria');
   datos = { ...vacio(), ...d };
   guardar();
 }

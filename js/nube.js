@@ -139,9 +139,9 @@ export async function avisosActivos() {
 const conTiempo = (p, ms, msg) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error(msg)), ms))]);
 export async function activarAvisos() {
   if (!estado.usuario) throw new Error('Primero entra con tu cuenta');
-  if (!avisosSoportados()) throw new Error('Este navegador no permite avisos. Abre Nexo instalado desde Chrome.');
+  if (!avisosSoportados()) throw new Error('Este navegador no permite avisos. Abre Aria instalada desde Chrome.');
   const permiso = await Notification.requestPermission();
-  if (permiso !== 'granted') throw new Error(permiso === 'denied' ? 'Los avisos están bloqueados: actívalos en los ajustes del navegador para Nexo' : 'No diste el permiso');
+  if (permiso !== 'granted') throw new Error(permiso === 'denied' ? 'Los avisos están bloqueados: actívalos en los ajustes del navegador para Aria' : 'No diste el permiso');
   const reg = await conTiempo(navigator.serviceWorker.ready, 10000, 'La app no terminó de cargar su parte de fondo: ciérrala del todo y ábrela otra vez');
   let sub = await reg.pushManager.getSubscription();
   if (!sub) {

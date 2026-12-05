@@ -572,9 +572,9 @@ export function enlaceGoogleCalendar(D, url) {
   const A = ajustesNomina(D);
   const f = proximoPago(A.dias).replace(/-/g, '');
   const q = new URLSearchParams({
-    action: 'TEMPLATE', text: 'Subir desprendible a Nexo', ctz: 'America/Bogota',
+    action: 'TEMPLATE', text: 'Subir desprendible a Aria', ctz: 'America/Bogota',
     dates: `${f}T190000/${f}T191500`,
-    details: `Abre Nexo → Nómina y sube el desprendible de este pago.\n${url}`,
+    details: `Abre Aria → Nómina y sube el desprendible de este pago.\n${url}`,
     recur: `RRULE:FREQ=MONTHLY;BYMONTHDAY=${reglaDias(A.dias)}`,
   });
   return `https://calendar.google.com/calendar/render?${q}`;
@@ -583,8 +583,8 @@ export function archivoIcs(D, url) {
   const A = ajustesNomina(D);
   const f = proximoPago(A.dias).replace(/-/g, '');
   const ahora = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
-  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Nexo//ES', 'BEGIN:VEVENT', `UID:nexo-nomina-${Date.now()}@nexo`, `DTSTAMP:${ahora}`,
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Aria//ES', 'BEGIN:VEVENT', `UID:nexo-nomina-${Date.now()}@nexo`, `DTSTAMP:${ahora}`,
     `DTSTART;TZID=America/Bogota:${f}T190000`, `DTEND;TZID=America/Bogota:${f}T191500`, `RRULE:FREQ=MONTHLY;BYMONTHDAY=${reglaDias(A.dias)}`,
-    'SUMMARY:Subir desprendible a Nexo', `DESCRIPTION:Abre Nexo → Nómina y sube el desprendible de este pago. ${url}`,
-    'BEGIN:VALARM', 'TRIGGER:PT0M', 'ACTION:DISPLAY', 'DESCRIPTION:Subir desprendible a Nexo', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+    'SUMMARY:Subir desprendible a Aria', `DESCRIPTION:Abre Aria → Nómina y sube el desprendible de este pago. ${url}`,
+    'BEGIN:VALARM', 'TRIGGER:PT0M', 'ACTION:DISPLAY', 'DESCRIPTION:Subir desprendible a Aria', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
 }

@@ -477,14 +477,14 @@ function vInicio() {
   const ultimos = [...D.movimientos].filter((m) => !m.previa).sort((a, b) => b.fecha.localeCompare(a.fecha) || b.creado - a.creado).slice(0, 5);
 
   return `
-  <section class="saludo"><h1>${saludo}${D.ajustes.nombre ? ', ' + esc(D.ajustes.nombre) : ''}</h1><p>${fechaBonita(h, { dia: true })} · ${nombreMes(per)}</p></section>
+  <a class="saludo saludo-aria" href="#aria"><i class="orbe-mini"></i><span><h1>${saludo}${D.ajustes.nombre ? ', ' + esc(D.ajustes.nombre) : ''}</h1><p>${fechaBonita(h, { dia: true })} · Toca para hablarme</p></span></a>
 
   <form class="rapido" id="rapido">${ic('rayo')}<input id="rapido-in" autocomplete="off" placeholder="Anota rápido: 25k almuerzo nu">${vozDisponible ? `<button type="button" class="mic" id="rapido-mic" aria-label="Dictar">${ic('mic')}</button>` : ''}<button aria-label="Anotar">${ic('enviar')}</button></form>
   <p class="pista" id="rapido-pista">Gastos, ingresos, préstamos y abonos en una sola línea.</p>
 
   ${nuevo ? `<section class="card bienvenida"><h3>Empecemos</h3>
     <label class="btn primario ancho">${ic('subir')} Cargar mis datos<input type="file" accept=".json,application/json" data-cargar-datos hidden></label>
-    <p class="muted chico">Si tienes tu archivo de Nexo (nómina, tarjetas, gastos fijos y deudas), cárgalo aquí. Si no:</p>
+    <p class="muted chico">Si tienes tu archivo de datos (nómina, tarjetas, gastos fijos y deudas), cárgalo aquí. Si no:</p>
     <ol><li><a href="#tarjetas">Agrega tus tarjetas</a> con su día de corte y de pago.</li>
     <li><a href="#nomina">Sube tu último desprendible</a> para saber tu sueldo, y <a href="#plan">pon tus gastos fijos</a> (arriendo, celular, suscripciones…).</li>
     <li>Anota lo que gastes con la línea de arriba o el botón <b>+</b>.</li></ol></section>` : ''}
@@ -1563,9 +1563,9 @@ function vAjustes() {
     <div class="botones"><button class="btn" id="exp">${ic('descargar')} Descargar respaldo</button><label class="btn">${ic('subir')} Cargar respaldo<input type="file" id="imp" accept="application/json,.json" hidden></label></div>
     <label class="btn ancho">${ic('subir')} Cargar mis datos (se suman, no borra nada)<input type="file" accept=".json,application/json" data-cargar-datos hidden></label>
   </section>
-  <section class="card"><h3>Atajo para anotar</h3><p class="muted chico">Abre <code>${esc(location.origin + location.pathname)}#nuevo?t=25k almuerzo</code> y queda listo para guardar. Sirve para atajos del celular y, más adelante, para Nexo.</p></section>
+  <section class="card"><h3>Atajo para anotar</h3><p class="muted chico">Abre <code>${esc(location.origin + location.pathname)}#nuevo?t=25k almuerzo</code> y queda listo para guardar. Sirve para atajos del celular y, más adelante, para el reloj.</p></section>
   <button class="btn peligro ancho" id="borrar-todo">${ic('basura')} Borrar todos los datos</button>
-  <p class="muted chico centro">Nexo · con Aria · versión 19</p>`;
+  <p class="muted chico centro">Aria · versión 20</p>`;
 }
 
 function vNube() {
@@ -1579,7 +1579,7 @@ function vNube() {
     <div class="botones"><button class="btn" id="nube-ya">${ic('subir')} Sincronizar ahora</button><button class="btn" id="nube-salir">Cerrar sesión</button></div></section>`;
   }
   return `<section class="card" id="nube"><h3>Celular y PC</h3>
-    <p class="muted chico">Entra con tu cuenta de Nexo y tus datos quedan iguales en todos tus dispositivos.</p>
+    <p class="muted chico">Entra con tu cuenta de Aria y tus datos quedan iguales en todos tus dispositivos.</p>
     <form class="form" id="nube-form">
       <div class="campo"><label>Correo</label><input name="correo" type="email" autocomplete="username" required></div>
       <div class="campo"><label>Contraseña</label><input name="clave" type="password" autocomplete="current-password" required></div>
@@ -1604,6 +1604,8 @@ montar.ajustes = () => {
   const ap = $('#aria-pers');
   if (ap) ap.onsubmit = (e) => { e.preventDefault(); S.guardarAjustes({ aria: { ...(S.get().ajustes.aria || {}), personalidad: new FormData(ap).get('personalidad').trim() } }); toast('Listo: Aria lo tendrá en cuenta desde la próxima conversación'); };
   $('#aria-aj')?.addEventListener('click', (e) => {
+    const cb = e.target.closest('[data-cerebro]');
+    if (cb) { S.guardarAjustes({ aria: { ...(S.get().ajustes.aria || {}), cerebro: cb.dataset.cerebro } }); render(); return; }
     const o = e.target.closest('[data-olvidar]'), q = e.target.closest('[data-quitar-rec]');
     if (o) { const m = S.get().memoria.find((x) => x.id === o.dataset.olvidar); S.borrarMemoria(m.id); toast('Aria lo olvidó', () => S.guardarMemoria(m)); }
     if (q) { const r = S.get().recordatorios.find((x) => x.id === q.dataset.quitarRec); S.borrarRecordatorio(r.id); toast('Recordatorio quitado', () => S.guardarRecordatorio(r)); }
@@ -1623,10 +1625,10 @@ montar.ajustes = () => {
     // el último error se queda escrito debajo del estado (no solo un mensaje que se va)
     let falla = '';
     const pintar = async () => {
-      if (!Nube.avisosSoportados()) { est.textContent = 'Este navegador no permite avisos. Abre Nexo instalado desde Chrome.'; return; }
+      if (!Nube.avisosSoportados()) { est.textContent = 'Este navegador no permite avisos. Abre Aria instalada desde Chrome.'; return; }
       let activos = false;
       try { activos = await Nube.avisosActivos(); } catch (e) { falla = e.message || String(e); }
-      const base = activos ? 'Activos en este dispositivo.' : Notification.permission === 'denied' ? 'Bloqueados: actívalos en los ajustes del navegador para Nexo.' : 'Apagados en este dispositivo.';
+      const base = activos ? 'Activos en este dispositivo.' : Notification.permission === 'denied' ? 'Bloqueados: actívalos en los ajustes del navegador para Aria.' : 'Apagados en este dispositivo.';
       est.innerHTML = esc(base) + (falla ? `<br><span class="rojo">Falló: ${esc(falla)}</span>` : '');
       on.hidden = activos; pr.hidden = !activos; off.hidden = !activos;
     };
@@ -1651,7 +1653,7 @@ montar.ajustes = () => {
     e.target.value = '';
     const texto = await file.text();
     let j = null;
-    try { j = JSON.parse(texto); } catch { toast('Ese archivo no es de Nexo'); return; }
+    try { j = JSON.parse(texto); } catch { toast('Ese archivo no es de Aria'); return; }
     if (j?.app === 'nexo' && ['datos', 'nomina'].includes(j.tipo)) { cargarDatos(texto); return; }
     if (!confirm('Esto reemplaza todos los datos de este dispositivo por los del respaldo. ¿Seguir?')) return;
     try { S.importar(texto); toast('Respaldo cargado'); } catch (err) { toast(err.message || 'No se pudo leer el archivo'); }
@@ -1770,7 +1772,7 @@ function burbujaAria(it, k) {
   if (it.de === 'error') return `<div class="msg error">${ic('alerta')} ${esc(it.texto)}</div>`;
   const a = it.accion;
   const icono = { movimiento: 'rayo', recordatorio: 'reloj', tarea: 'reloj', evento: 'reloj', whatsapp: 'whatsapp', memoria: 'check' }[a.tipo] || 'check';
-  const botones = a.tipo === 'whatsapp'
+  const botones = a.tipo === 'abrir' ? `<a class="btn chico primario" href="${esc(a.url)}">Revisar</a>` : a.tipo === 'whatsapp'
     ? `<a class="btn chico primario" href="${esc(a.url)}" target="_blank" rel="noopener">Abrir WhatsApp</a>`
     : a.deshecho ? '<span class="chico muted">Deshecho</span>'
     : ['movimiento', 'recordatorio', 'tarea', 'evento'].includes(a.tipo) ? `<button class="btn chico" data-aria-deshacer="${k}">Deshacer</button>` : '';
@@ -1954,7 +1956,10 @@ function vAriaAjustes() {
   const mem = D.memoria || [];
   const recs = (D.recordatorios || []).filter((r) => !r.hecho && r.fecha >= hoy()).sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora));
   const u = A.uso();
+  const cer = A.cerebro();
   return `<section class="card" id="aria-aj"><h3>${ic('chispa')} Aria</h3>
+    <div class="campo"><label>Cerebro</label><div class="seg">${[['basico', 'Básico (gratis)'], ['claude', 'Claude (con clave)']].map(([k, l]) => `<button type="button" data-cerebro="${k}" class="${cer === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <p class="muted chico">${cer === 'basico' ? 'Entiende órdenes cortas en el celular, sin costo: gastos, tu día, clima, recordatorios, WhatsApp y plata.' : 'Conversa de todo y entiende frases enredadas. Necesita la clave de la API de Claude en Supabase (se paga aparte).'}</p></div>
     <form class="form" id="aria-pers">
       <div class="campo"><label>Cómo quieres que sea (personalidad)</label><textarea name="personalidad" rows="3" placeholder="Ej.: más seria, que me hable de usted, que me eche más chistes, que me regañe si no duermo…">${esc(D.ajustes.aria?.personalidad || '')}</textarea></div>
       <button class="btn">Guardar personalidad</button>

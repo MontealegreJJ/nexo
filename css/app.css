@@ -18,7 +18,8 @@ code { background: var(--sup2); padding: 2px 5px; border-radius: 6px; font-size:
 
 .top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; padding: 12px 18px; background: color-mix(in srgb, var(--fondo) 88%, transparent); backdrop-filter: blur(10px); }
 .marca { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: .5px; color: var(--texto); }
-.marca i { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--texto); background: radial-gradient(circle, var(--texto) 0 4px, transparent 5px); }
+.marca { letter-spacing: 4px; }
+.marca i, .orbe-mini { width: 26px; height: 26px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #fff 0 18%, #d4d4d8 35%, #52525b 70%, #18181b); box-shadow: 0 0 10px #ffffff55; animation: respira 3.2s ease-in-out infinite; flex: none; }
 main { max-width: 560px; margin: 0 auto; padding: 4px 16px 120px; display: flex; flex-direction: column; gap: 14px; }
 
 .tabs { position: fixed; bottom: 0; left: 0; right: 0; z-index: 6; display: flex; justify-content: center; background: color-mix(in srgb, var(--sup) 94%, transparent); backdrop-filter: blur(10px); border-top: 1px solid var(--borde); padding: 6px 0 calc(6px + env(safe-area-inset-bottom)); }
@@ -353,3 +354,6 @@ body[data-aria="pensando"] .aria-estado, body[data-aria="haciendo"] .aria-estado
 .aria-barra .enviar { background: var(--texto); color: var(--sobre); border-color: var(--texto); }
 .aria-barra .mic.on { background: var(--texto); color: var(--sobre); animation: respira 1.2s ease-in-out infinite; }
 textarea { resize: vertical; min-height: 70px; }
+.saludo-aria { display: flex; align-items: center; gap: 14px; color: inherit; }
+.saludo-aria .orbe-mini { width: 44px; height: 44px; }
+.saludo-aria:active { transform: scale(.98); }

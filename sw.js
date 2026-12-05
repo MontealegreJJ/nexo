@@ -1,6 +1,6 @@
 // Cache para que la app abra sin internet. Subir la versión en cada publicación.
-const VERSION = 'nx-v19';
-const ARCHIVOS = ['./', './index.html', './css/app.css?v=3', './js/app.js?v=3', './js/store.js', './js/util.js', './js/finanzas.js', './js/parser.js', './js/icons.js', './js/voz.js', './js/nomina.js', './js/archivos.js', './js/nube.js', './js/tiempo.js', './js/aria.js', './icon.svg', './icon-192.png', './badge-96.png', './manifest.webmanifest'];
+const VERSION = 'nx-v20';
+const ARCHIVOS = ['./', './index.html', './css/app.css?v=3', './js/app.js?v=3', './js/store.js', './js/util.js', './js/finanzas.js', './js/parser.js', './js/icons.js', './js/voz.js', './js/nomina.js', './js/archivos.js', './js/nube.js', './js/tiempo.js', './js/aria.js', './js/aria-local.js', './icon.svg', './icon-192.png', './badge-96.png', './manifest.webmanifest'];
 
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(VERSION).then((c) => c.addAll(ARCHIVOS.map((u) => new Request(u, { cache: 'reload' }))))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
@@ -11,7 +11,7 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('push', (e) => {
   let a = {};
   try { a = e.data ? e.data.json() : {}; } catch { a = { texto: e.data ? e.data.text() : '' }; }
-  e.waitUntil(self.registration.showNotification(a.titulo || 'Nexo', { body: a.texto || '', icon: './icon-192.png', badge: './badge-96.png', tag: a.id || undefined, data: { url: a.url || '' } }));
+  e.waitUntil(self.registration.showNotification(a.titulo || 'Aria', { body: a.texto || '', icon: './icon-192.png', badge: './badge-96.png', tag: a.id || undefined, data: { url: a.url || '' } }));
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();

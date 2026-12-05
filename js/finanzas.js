@@ -362,7 +362,7 @@ export function avisosProximos(D, dias = 40) {
       const e = extracto(D, t, per, cargos);
       if (!(e.pendiente > 0) || !e.pago) continue;
       add(antes(e.pago, 3), 'manana', `tc-${t.id}-${per}-3`, `Pago de ${t.nombre} en 3 días`, `${pesos(e.pendiente)} el ${diaMes(e.pago)}.`, `#tarjeta/${t.id}`);
-      add(e.pago, 'manana', `tc-${t.id}-${per}-0`, `Hoy pagas ${t.nombre}`, `${pesos(e.pendiente)}. Cuando pagues, anótalo en Nexo.`, `#tarjeta/${t.id}`);
+      add(e.pago, 'manana', `tc-${t.id}-${per}-0`, `Hoy pagas ${t.nombre}`, `${pesos(e.pendiente)}. Cuando pagues, anótalo en Aria.`, `#tarjeta/${t.id}`);
     }
   }
   // gastos fijos que no van a tarjeta: la noche antes y la mañana del día

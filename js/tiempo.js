@@ -359,7 +359,7 @@ export function avisosTiempo(D, dias = 10) {
   for (const t of D.tareas || []) {
     if (t.hecha || !t.entrega) continue;
     add(sumarDias(t.entrega, -3), 'manana', `tarea-${t.id}-3`, `Entregas ${t.titulo} el ${fechaBonita(t.entrega, { dia: true })}`, 'Abre la semana para ver cuándo te toca trabajarle.');
-    add(sumarDias(t.entrega, -1), 'manana', `tarea-${t.id}-1`, `Mañana entregas ${t.titulo}`, 'Si ya la terminaste, márcala como entregada en Nexo.');
+    add(sumarDias(t.entrega, -1), 'manana', `tarea-${t.id}-1`, `Mañana entregas ${t.titulo}`, 'Si ya la terminaste, márcala como entregada en Aria.');
   }
   return out;
 }

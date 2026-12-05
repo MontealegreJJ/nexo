@@ -26,7 +26,7 @@ async function enviar(userId: string, lista: Aviso[]) {
   const { data: subs } = await sb.from('nexo_push').select('endpoint, sub').eq('user_id', userId);
   // varios avisos en el mismo turno: uno solo con todo, para no llenar la pantalla
   const mensajes = lista.length > 2
-    ? [{ id: 'resumen', titulo: `Nexo: ${lista.length} cosas para hoy`, texto: lista.map((a) => `${a.titulo}: ${a.texto}`).join('\n'), url: '#inicio' }]
+    ? [{ id: 'resumen', titulo: `Aria: ${lista.length} cosas para hoy`, texto: lista.map((a) => `${a.titulo}: ${a.texto}`).join('\n'), url: '#inicio' }]
     : lista;
   let n = 0;
   for (const s of subs || []) {
@@ -53,7 +53,7 @@ Deno.serve(async (req) => {
     const jwt = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
     const { data } = await sb.auth.getUser(jwt);
     if (!data?.user) return json({ error: 'Necesitas entrar con tu cuenta' }, 401);
-    const n = await enviar(data.user.id, [{ id: 'prueba', titulo: 'Nexo', texto: '¡Listo! Así te van a llegar los avisos.', url: '#ajustes' }]);
+    const n = await enviar(data.user.id, [{ id: 'prueba', titulo: 'Aria', texto: '¡Listo! Así te van a llegar los avisos.', url: '#ajustes' }]);
     return json({ enviados: n });
   }
 

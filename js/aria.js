@@ -8,6 +8,7 @@ import * as T from './tiempo.js';
 import * as Nube from './nube.js';
 import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO, categoria } from './store.js';
 import { plata, hoy, sumarDias, fechaBonita, sinTildes, diasEntre } from './util.js';
+import { responder } from './aria-local.js';
 
 const LLAVE = 'nexo.aria.chat';
 const LLAVE_VOZ = 'nexo.aria.voz';
@@ -28,6 +29,8 @@ function guardar() {
 export const vista = () => { if (conv.dia !== hoy()) { conv = nueva(); guardar(); } return conv.vista; };
 export function reiniciar() { conv = nueva(); guardar(); }
 export const uso = () => conv.uso;
+// 'basico' = entiende órdenes aquí mismo, gratis; 'claude' = conversa de todo con la API (necesita la clave)
+export const cerebro = () => S.get().ajustes.aria?.cerebro || 'basico';
 
 // ---------- quién es Aria (se fija al empezar cada conversación) ----------
 function sistema() {
@@ -35,7 +38,7 @@ function sistema() {
   const nombre = D.ajustes.nombre || 'Juan';
   const mem = (D.memoria || []).map((m) => `- ${m.texto}`).join('\n');
   const extra = (D.ajustes.aria?.personalidad || '').trim();
-  return `Eres Aria, la asistente personal de ${nombre} dentro de Nexo, su app para organizar la plata y el tiempo.
+  return `Eres Aria, la asistente personal de ${nombre}. Aria también es su app para organizar la plata y el tiempo: tú eres la app, y todo lo que hay en ella lo puedes consultar.
 
 Personalidad: cálida, despierta y con humor ligero, con el español de Bogotá. Lo tratas de "tú" y a veces, con cariño y sin exagerar, le dices "jefe". Vas al grano: respondes en 1 a 3 frases, porque muchas veces tu respuesta se lee en voz alta. Solo das listas cuando te pide detalle, y entonces son cortas, con guiones. No usas emojis ni markdown (ni negrillas ni títulos).
 
@@ -48,7 +51,7 @@ Sobre ${nombre}:
 - Le cuesta anotar las cosas, así que tú se lo haces fácil.
 
 Cómo trabajas:
-- Usas las herramientas para consultar y para anotar. Nunca inventas cifras, horarios ni datos: si no está en Nexo, lo dices.
+- Usas las herramientas para consultar y para anotar. Nunca inventas cifras, horarios ni datos: si no está en la app, lo dices.
 - Si dice que gastó o recibió plata, lo anotas de una con anotar_movimiento, eligiendo la categoría más lógica. Si no dice con qué pagó, no pones el método: se usa el último. Luego lo confirmas en una frase.
 - Si dice "recuérdame…", usas crear_recordatorio con fecha y hora de Colombia. Si no dice la hora, le preguntas.
 - Para mensajes de WhatsApp, preparas el texto con mensaje_whatsapp. Tú no lo puedes enviar: él toca el botón.
@@ -88,7 +91,7 @@ const FECHA = { type: 'string', description: 'Fecha AAAA-MM-DD (hora de Colombia
 export const HERRAMIENTAS = [
   {
     name: 'anotar_movimiento',
-    description: 'Anota en Nexo un gasto o un ingreso de Juan. Úsala apenas diga que gastó, pagó, compró, le pagaron o recibió plata. Devuelve lo que quedó anotado.',
+    description: 'Anota en la app un gasto o un ingreso de Juan. Úsala apenas diga que gastó, pagó, compró, le pagaron o recibió plata. Devuelve lo que quedó anotado.',
     input_schema: {
       type: 'object',
       properties: {
@@ -339,6 +342,16 @@ export function deshacer(accion) {
 // alPaso(item) se llama con cada cosa nueva que se muestra: { de: 'aria', texto } o { de: 'accion', accion }
 export async function enviar(texto, { alPaso = () => {}, alEstado = () => {} } = {}) {
   vista();
+  if (cerebro() === 'basico') {
+    conv.vista.push({ de: 'yo', texto });
+    alEstado('pensando');
+    let items;
+    try { items = await responder(texto, EJECUTAR); } catch (e) { items = [{ de: 'error', texto: 'Algo falló: ' + (e.message || e) }]; }
+    for (const it of items) { conv.vista.push(it); alPaso(it); }
+    guardar();
+    alEstado('reposo');
+    return;
+  }
   if (!conv.system) conv.system = sistema();
   const antes = conv.mensajes.length;
   conv.vista.push({ de: 'yo', texto });
