@@ -2,7 +2,8 @@
 // La app manda siempre la conversación en un solo formato (system + herramientas + mensajes, al estilo de Claude);
 // aquí se pone la clave, se traduce si el cerebro es Gemini y se devuelve la respuesta en ese mismo formato.
 // Las herramientas las ejecuta la app (así todo se guarda y sincroniza como siempre).
-// Secretos: ANTHROPIC_API_KEY y/o GEMINI_API_KEY. Opcionales: ARIA_MODELO (Claude) y GEMINI_MODELO.
+// proveedor: 'gemini', 'claude' o 'auto' (con dificil: true/false; si Claude falla, sigue Gemini).
+// Secretos: ANTHROPIC_API_KEY y/o GEMINI_API_KEY. Opcionales: ARIA_MODELO (Claude), GEMINI_MODELO y GEMINI_RESPALDO.
 import Anthropic from 'npm:@anthropic-ai/sdk';
 import { GoogleGenAI } from 'npm:@google/genai';
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -100,7 +101,8 @@ async function conGemini(system: string, tools: Herr[], messages: Msg[]) {
     const parts: unknown[] = [];
     for (const b of bloques) {
       if (b.type === 'text' && b.text) parts.push({ text: b.text });
-      else if (b.type === 'tool_use') { nombres[b.id!] = b.name!; parts.push({ functionCall: { ...(sinId(b.id) ? {} : { id: b.id }), name: b.name, args: b.input || {} } }); }
+      // una llamada que no vino de Gemini (la hizo Claude) no trae firma: se marca para que no la valide
+      else if (b.type === 'tool_use') { nombres[b.id!] = b.name!; parts.push({ functionCall: { ...(sinId(b.id) ? {} : { id: b.id }), name: b.name, args: b.input || {} }, thoughtSignature: 'skip_thought_signature_validator' }); }
       else if (b.type === 'tool_result') {
         const texto = typeof b.content === 'string' ? b.content : JSON.stringify(b.content);
         parts.push({ functionResponse: { ...(sinId(b.tool_use_id) ? {} : { id: b.tool_use_id }), name: nombres[b.tool_use_id!] || 'herramienta', response: b.is_error ? { error: texto } : { resultado: texto } } });
@@ -175,12 +177,23 @@ Deno.serve(async (req) => {
 
   const crudo = await req.text();
   if (crudo.length > 600_000) return json({ error: 'La conversación de hoy está muy larga: empieza una nueva' }, 413);
-  let body: { proveedor?: string; system?: string; tools?: Herr[]; messages?: Msg[] };
+  let body: { proveedor?: string; dificil?: boolean; system?: string; tools?: Herr[]; messages?: Msg[] };
   try { body = JSON.parse(crudo); } catch { return json({ error: 'Petición mal formada' }, 400); }
   if (!Array.isArray(body.messages) || !body.messages.length) return json({ error: 'Sin mensajes' }, 400);
-  const gemini = body.proveedor === 'gemini';
-  if (gemini && !Deno.env.get('GEMINI_API_KEY')) return json({ error: 'Falta la clave de Gemini (GEMINI_API_KEY) en los secretos de Supabase' }, 500);
-  if (!gemini && !Deno.env.get('ANTHROPIC_API_KEY')) return json({ error: 'Falta la clave de Claude (ANTHROPIC_API_KEY) en los secretos de Supabase' }, 500);
+  const hayG = !!Deno.env.get('GEMINI_API_KEY'), hayC = !!Deno.env.get('ANTHROPIC_API_KEY');
+  // a quién se le pregunta, en orden: en automático, lo difícil va primero a Claude y, si falla (sin clave,
+  // sin créditos, ocupado), sigue Gemini; lo demás va a Gemini (y solo a Claude si no hay clave de Gemini)
+  let orden: ('gemini' | 'claude')[];
+  if (body.proveedor === 'auto') {
+    orden = (body.dificil ? ['claude', 'gemini'] : hayG ? ['gemini'] : ['claude']) as ('gemini' | 'claude')[];
+    orden = orden.filter((p) => (p === 'gemini' ? hayG : hayC));
+    if (!orden.length) return json({ error: 'No hay claves de IA en los secretos de Supabase (GEMINI_API_KEY o ANTHROPIC_API_KEY)' }, 500);
+  } else {
+    const p = body.proveedor === 'gemini' ? 'gemini' : 'claude';
+    if (p === 'gemini' && !hayG) return json({ error: 'Falta la clave de Gemini (GEMINI_API_KEY) en los secretos de Supabase' }, 500);
+    if (p === 'claude' && !hayC) return json({ error: 'Falta la clave de Claude (ANTHROPIC_API_KEY) en los secretos de Supabase' }, 500);
+    orden = [p];
+  }
 
   // tope diario (hora de Colombia)
   const dia = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
@@ -190,5 +203,11 @@ Deno.serve(async (req) => {
   if (n > TOPE_DIA) return json({ error: `Llegaste al tope de ${TOPE_DIA} mensajes por hoy` }, 429);
   await sb.from('nexo_envios').upsert({ clave, total: n });
 
-  return gemini ? conGemini(body.system || '', body.tools || [], body.messages) : conClaude(body.system || '', body.tools || [], body.messages);
+  let ultima: Response | null = null;
+  for (const p of orden) {
+    const res = await (p === 'gemini' ? conGemini : conClaude)(body.system || '', body.tools || [], body.messages);
+    if (res.ok) return json({ ...(await res.json()), proveedor: p });
+    ultima = res;
+  }
+  return ultima!;
 });

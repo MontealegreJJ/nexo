@@ -198,7 +198,7 @@ export async function responder(textoOriginal, EJECUTAR) {
   if (/\b(gracias|grax|listo|perfecto|vale)\b/.test(n) && n.split(' ').length <= 4) { di('¡Con gusto, jefe!'); return out; }
   if (/\b(hola|buenas|buenos dias|buenas tardes|buenas noches|hey|que mas|quiubo|aria)\b/.test(n) && n.split(' ').length <= 5) { di(saludoCorto()); return out; }
 
-  di('En modo básico entiendo órdenes cortas: "me gasté 20 mil en una camisa", "¿qué tenemos para hoy?", "¿llevo impermeable?", "recuérdame llamar a Mabel a las 5", "envíale a Mabel que voy en camino" o "¿cómo voy de plata?". Para conversar de todo necesito el cerebro de Claude (en Ajustes).');
+  out.push({ de: 'aria', noEntendi: true, texto: 'En modo básico entiendo órdenes cortas: "me gasté 20 mil en una camisa", "¿qué tenemos para hoy?", "¿llevo impermeable?", "recuérdame llamar a Mabel a las 5", "envíale a Mabel que voy en camino" o "¿cómo voy de plata?". Para conversar de todo, en Ajustes cambia el cerebro a Automático, Gemini o Claude.' });
   return out;
 }
 

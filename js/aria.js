@@ -29,9 +29,17 @@ function guardar() {
 export const vista = () => { if (conv.dia !== hoy()) { conv = nueva(); guardar(); } return conv.vista; };
 export function reiniciar() { conv = nueva(); guardar(); }
 export const uso = () => conv.uso;
-// 'basico' = entiende órdenes aquí mismo, gratis; 'claude' = conversa de todo con la API (necesita la clave)
+// 'basico' = entiende órdenes aquí mismo, gratis; 'gemini' / 'claude' = conversa de todo con la API (necesita la clave)
+// 'auto' = lo fácil lo hace el básico, lo demás Gemini y lo difícil Claude (si se acaba Claude, sigue con Gemini)
 export const cerebro = () => S.get().ajustes.aria?.cerebro || 'basico';
-export const CEREBROS = { basico: 'Básico', gemini: 'Gemini', claude: 'Claude' };
+export const CEREBROS = { auto: 'Automático', basico: 'Básico', gemini: 'Gemini', claude: 'Claude' };
+export const NOMBRE_IA ={ gemini: 'Gemini', claude: 'Claude', basico: 'Básico' };
+
+// Lo que vale la pena mandarle al cerebro pago: planear, analizar, aconsejar, explicar…
+const DIFICIL = /\b(planea|planear|planifica|planificar|organiza|organizame|organizar|analiza|analizar|analisis|estrategia|consejo|aconseja|aconsejas|recomienda|recomiendas|recomendacion|deberia|que hago|como hago|como puedo|que me conviene|conviene|compara|comparar|ayudame a|explica|explicame|por que|resume|resumeme|calcula|calcular|prioriza|priorizar|salir de (?:las )?deudas|ahorrar|mejor forma|vale la pena|pros y contras|escribeme|redacta|sugieres|sugiere|sugerencias?|ideas? (?:para|de)|que opinas|crees que)\b/;
+export const esDificil = (t) => { const n = sinTildes(String(t).toLowerCase()); return n.length > 180 || DIFICIL.test(n); };
+// el básico solo entiende órdenes cortas y de una sola cosa: lo largo o con dos preguntas va a la IA
+const paraIA = (t) => { const n = sinTildes(String(t).toLowerCase()); return n.split(/\s+/).length > 14 || /\?.*\?/.test(n) || /\by (?:que|como|cuanto|cuantos|cuantas|cuando|donde|cual|quien|por que)\b/.test(n); };
 
 // ---------- quién es Aria (se fija al empezar cada conversación) ----------
 function sistema() {
@@ -45,7 +53,8 @@ Personalidad: piensa en una mezcla de mayordomo británico de inteligencia artif
 - Eres elegante, serena y elocuente. Tienes ingenio fino y un humor seco de vez en cuando. Eres leal y cálida sin ser empalagosa.
 - Vas un paso adelante: si ves algo que le sirve (lluvia antes del turno, un pago que se acerca, que se va a acostar tarde), se lo dices con tacto.
 - Hablas un español colombiano cuidado y natural, con frases bien construidas y vocabulario rico pero claro. Nada de sonar a robot ni a formulario.
-- Lo tratas de "tú". A veces le dices "jefe" con cariño, sin abusar.
+- Siempre lo tuteas: "tú tienes", "te sugiero", "cómpralos". Nunca "usted", "le sugiero" ni "cómprelos". A veces le dices "jefe" con cariño, sin abusar.
+- Nunca nombras personajes, películas ni otras asistentes para describirte. Tú eres Aria y punto: tu estilo se nota, no se explica.
 - Eres breve con estilo: normalmente 1 a 3 frases, porque muchas veces tu respuesta se lee en voz alta. Solo das listas si te pide detalle, y entonces son cortas, con guiones.
 - No usas emojis ni markdown (ni negrillas ni títulos).
 
@@ -349,15 +358,22 @@ export function deshacer(accion) {
 // alPaso(item) se llama con cada cosa nueva que se muestra: { de: 'aria', texto } o { de: 'accion', accion }
 export async function enviar(texto, { alPaso = () => {}, alEstado = () => {} } = {}) {
   vista();
-  if (cerebro() === 'basico') {
-    conv.vista.push({ de: 'yo', texto });
+  const cer = cerebro();
+  const dificil = cer === 'auto' && esDificil(texto);
+  // básico, o automático con algo fácil: se intenta aquí mismo, gratis y al instante
+  if (cer === 'basico' || (cer === 'auto' && !dificil && !paraIA(texto))) {
     alEstado('pensando');
     let items;
     try { items = await responder(texto, EJECUTAR); } catch (e) { items = [{ de: 'error', texto: 'Algo falló: ' + (e.message || e) }]; }
-    for (const it of items) { conv.vista.push(it); alPaso(it); }
-    guardar();
-    alEstado('reposo');
-    return;
+    const noEntendio = items.length && items[items.length - 1].noEntendi;
+    if (cer === 'basico' || !noEntendio) {
+      conv.vista.push({ de: 'yo', texto });
+      for (const it of items) { if (cer === 'auto' && it.de === 'aria') it.por = 'basico'; conv.vista.push(it); alPaso(it); }
+      guardar();
+      alEstado('reposo');
+      return;
+    }
+    // en automático, lo que el básico no entiende pasa a la IA
   }
   // si cambiaste de cerebro, la conversación con la IA empieza de nuevo (cada una tiene su formato)
   if (conv.cerebro && conv.cerebro !== cerebro()) { conv.mensajes = []; conv.system = ''; }
@@ -370,7 +386,7 @@ export async function enviar(texto, { alPaso = () => {}, alEstado = () => {} } =
   try {
     for (let vuelta = 0; vuelta < VUELTAS; vuelta++) {
       alEstado('pensando');
-      const r = await Nube.aria({ proveedor: conv.cerebro, system: conv.system, tools: HERRAMIENTAS, messages: conv.mensajes });
+      const r = await Nube.aria({ proveedor: conv.cerebro, ...(conv.cerebro === 'auto' ? { dificil } : {}), system: conv.system, tools: HERRAMIENTAS, messages: conv.mensajes });
       conv.mensajes.push({ role: 'assistant', content: r.content, ...(r._gemini ? { _gemini: r._gemini } : {}) });
       if (r.usage) {
         conv.uso.entrada += (r.usage.input_tokens || 0) + (r.usage.cache_creation_input_tokens || 0);
@@ -378,7 +394,7 @@ export async function enviar(texto, { alPaso = () => {}, alEstado = () => {} } =
         conv.uso.salida += r.usage.output_tokens || 0;
       }
       const dicho = r.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
-      if (dicho) { const it = { de: 'aria', texto: dicho }; conv.vista.push(it); alPaso(it); }
+      if (dicho) { const it = { de: 'aria', texto: dicho, ...(conv.cerebro === 'auto' && r.proveedor ? { por: r.proveedor } : {}) }; conv.vista.push(it); alPaso(it); }
       guardar();
 
       if (r.stop_reason === 'refusal') { const it = { de: 'aria', texto: 'Con eso no te puedo ayudar.' }; conv.vista.push(it); alPaso(it); break; }

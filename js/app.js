@@ -1565,7 +1565,7 @@ function vAjustes() {
   </section>
   <section class="card"><h3>Atajo para anotar</h3><p class="muted chico">Abre <code>${esc(location.origin + location.pathname)}#nuevo?t=25k almuerzo</code> y queda listo para guardar. Sirve para atajos del celular y, más adelante, para el reloj.</p></section>
   <button class="btn peligro ancho" id="borrar-todo">${ic('basura')} Borrar todos los datos</button>
-  <p class="muted chico centro">Aria · versión 21</p>`;
+  <p class="muted chico centro">Aria · versión 22</p>`;
 }
 
 function vNube() {
@@ -1777,7 +1777,7 @@ const ARIA_SUG = ['¿Qué tenemos para hoy?', '¿Cómo voy de plata?', '¿Llevo 
 
 function burbujaAria(it, k) {
   if (it.de === 'yo') return `<div class="msg yo">${esc(it.texto)}</div>`;
-  if (it.de === 'aria') return `<div class="msg ella">${esc(it.texto).replace(/\n/g, '<br>')}</div>`;
+  if (it.de === 'aria') return `<div class="msg ella">${esc(it.texto).replace(/\n/g, '<br>')}${it.por ? `<small class="msg-por">${esc(A.NOMBRE_IA[it.por] || it.por)}</small>` : ''}</div>`;
   if (it.de === 'error') return `<div class="msg error">${ic('alerta')} ${esc(it.texto)}</div>`;
   const a = it.accion;
   const icono = { movimiento: 'rayo', recordatorio: 'reloj', tarea: 'reloj', evento: 'reloj', whatsapp: 'whatsapp', memoria: 'check' }[a.tipo] || 'check';
@@ -1878,7 +1878,7 @@ function ariaSalir() { if (ariaOrbe) { ariaOrbe.parar(); ariaOrbe = null; } clea
 // El texto de Aria aparece letra por letra, como en una consola
 function escribirAria(el, texto) {
   if (!el || sinMovimiento) return;
-  const lleno = esc(texto).replace(/\n/g, '<br>');
+  const lleno = el.innerHTML; // la burbuja ya armada (con la etiqueta de quién contestó)
   el.textContent = ''; el.classList.add('tecleando');
   let k = 0; const paso = Math.max(1, Math.round(texto.length / 90));
   const t = setInterval(() => {
@@ -2041,8 +2041,9 @@ function vAriaAjustes() {
   const u = A.uso();
   const cer = A.cerebro();
   return `<section class="card" id="aria-aj"><h3>${ic('chispa')} Aria</h3>
-    <div class="campo"><label>Cerebro</label><div class="seg">${[['basico', 'Básico'], ['gemini', 'Gemini'], ['claude', 'Claude']].map(([k, l]) => `<button type="button" data-cerebro="${k}" class="${cer === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="campo"><label>Cerebro</label><div class="seg">${[['auto', 'Auto'], ['basico', 'Básico'], ['gemini', 'Gemini'], ['claude', 'Claude']].map(([k, l]) => `<button type="button" data-cerebro="${k}" class="${cer === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <p class="muted chico">${({
+      auto: 'Usa lo mejor de cada uno para gastar lo menos posible. Lo fácil (gastos, tu día, clima, recordatorios) lo hace el básico, gratis y al instante. Lo demás va a Gemini gratis. Lo difícil (planear, analizar, aconsejar) va a Claude si tiene clave; si no tiene, o se le acaban los créditos, sigue con Gemini. Debajo de cada respuesta ves quién contestó.',
       basico: 'Gratis y en el celular: entiende órdenes cortas (gastos, tu día, clima, recordatorios, WhatsApp y plata).',
       gemini: 'Conversa de todo, gratis con un límite diario de Google. Necesita la clave gratis de Gemini en Supabase. Ojo: en el plan gratis Google usa lo que le mandas para mejorar sus productos.',
       claude: 'Conversa de todo y es la más lista. Necesita la clave de la API de Claude en Supabase (se paga aparte, por uso). Tus datos no se usan para entrenar.',
