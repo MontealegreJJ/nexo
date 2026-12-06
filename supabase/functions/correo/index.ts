@@ -30,7 +30,7 @@ type Correo = { id: string; de: string; asunto: string; fecha: string; texto: st
 type Clase = { id: string; tipo: string; seguro?: number; resumen?: string; quien?: string; total?: number | null; minimo?: number | null; limite?: string | null };
 
 // Lo que nunca se bota, diga lo que diga la IA
-const PROTEGIDO = /factura|extracto|estado de cuenta|comprobante|recibo|pagaste|pago (recibido|exitoso|aprobado|realizado|pendiente)|cobro|transferencia|consignaci|desprendible|n[oó]mina|colilla|cita|entrevista|matr[ií]cula|universidad|parcial|nota[s]? final|contrase[nñ]a|c[oó]digo|verificaci|inicio de sesi|alerta de seguridad|acceso nuevo|domino|turno|horario|dian|impuesto|multa|embargo|demanda|citaci/i;
+const PROTEGIDO = /factura|extracto|estado de cuenta|comprobante|recibo|pagaste|pago (recibido|exitoso|aprobado|realizado|pendiente)|cobro|transferencia|consignaci|desprendible|n[oó]mina|colilla|cita|entrevista|matr[ií]cula|universidad|parcial|nota[s]? final|contrase[nñ]a|c[oó]digo de (verificaci|seguridad|acceso|confirmaci)|verificaci|inicio de sesi|alerta de seguridad|acceso nuevo|domino|turno|horario|dian|impuesto|multa|embargo|demanda|citaci/i;
 
 const PROMPT = `Eres Aria, la asistente de Juan (Bogotá, Colombia; trabaja en domicilios de Domino's, estudia ingeniería y tiene varias tarjetas de crédito: Banco de Bogotá, BBVA, Codensa, Daviplata/Davivienda, Nu y RappiCard).
 Te paso correos nuevos de su bandeja de Gmail (remitente, asunto, inicio del texto). Clasifica CADA uno:
@@ -38,7 +38,8 @@ Te paso correos nuevos de su bandeja de Gmail (remitente, asunto, inicio del tex
 - "extracto": extracto o estado de cuenta de una tarjeta de crédito. Saca total a pagar, pago mínimo y fecha límite si se ven.
 - "factura": factura o cuenta de cobro de un servicio (internet, celular, luz, agua, gas, suscripción). Saca total y fecha límite si se ven.
 - "basura": publicidad, promociones, ofertas, boletines, "novedades", encuestas, redes sociales, notificaciones automáticas que no piden nada.
-- "normal": lo demás (confirmaciones viejas, avisos informativos útiles, códigos ya usados).
+- "normal": lo demás: comprobantes de compras y pagos que él mismo hizo ("Pagaste…", "Tu compra…", "Recibimos tu pago"), envíos ya entregados, avisos informativos, códigos de verificación viejos.
+Un comprobante de pago o compra es "importante" solo si parece raro: un cargo que no reconoce, repetido, rechazado, o una compra internacional o grande que no parece suya.
 Reglas: si dudas entre basura y otra cosa, NO es basura. Promociones de bancos o tiendas son basura; un cobro, un pago o un movimiento real NO.
 "seguro" va de 0 a 1 (qué tan segura estás). "resumen": una frase corta en español de Colombia, en segunda persona ("Te llegó…", "Nu te recuerda…"). "quien": nombre corto del remitente (persona, banco o empresa).
 Montos en pesos como número (sin puntos). Fecha como AAAA-MM-DD.
