@@ -1829,7 +1829,7 @@ function vAjustes() {
   </section>
   <section class="card"><h3>Atajo para anotar</h3><p class="muted chico">Abre <code>${esc(location.origin + location.pathname)}#nuevo?t=25k almuerzo</code> y queda listo para guardar. Sirve para atajos del celular y, más adelante, para el reloj.</p></section>
   <button class="btn peligro ancho" id="borrar-todo">${ic('basura')} Borrar todos los datos</button>
-  <p class="muted chico centro">Aria · versión 32</p>`;
+  <p class="muted chico centro">Aria · versión 33</p>`;
 }
 
 // Ubicación (GPS): Aria sabe dónde estás, el clima es el de tu sitio y las rutas salen de donde estás
@@ -1872,7 +1872,14 @@ function vAvisos() {
     ${prox.length ? `<p class="muted chico">Próximos:</p><div class="lista">${prox.map((a) => `<div class="item"><span class="txt"><b>${esc(a.titulo)}</b><small>${dia(a.fecha)} · ${a.turno === 'hora' ? T.hora12(T.hm(a.hora)) : a.turno === 'noche' ? '8 p. m.' : '7 a. m.'} · ${esc(a.texto)}</small></span></div>`).join('')}</div>` : ''}
   </section>`;
 }
-Nube.alEstado(() => { if (ruta().r === 'ajustes' && !document.querySelector('#nube-form input:focus')) render(); });
+// al entrar o salir de la cuenta se vuelve a pintar lo que depende de ella (Ajustes y el reloj automático de Salud)
+let conCuenta = !!Nube.estado.usuario;
+Nube.alEstado(() => {
+  const r = ruta().r, ahora = !!Nube.estado.usuario;
+  if (r === 'ajustes' && !document.querySelector('#nube-form input:focus')) render();
+  else if (r === 'salud' && ahora !== conCuenta) render();
+  conCuenta = ahora;
+});
 
 const FRASE_PRUEBA = 'Buenas noches, jefe. Mañana trabajas de siete a diez de la noche, y se ve lluvia desde las tres de la tarde. Yo que tú, llevaría el impermeable.';
 montar.ajustes = () => {
