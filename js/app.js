@@ -1857,7 +1857,7 @@ function vAjustes() {
   </section>
   <section class="card"><h3>Atajo para anotar</h3><p class="muted chico">Abre <code>${esc(location.origin + location.pathname)}#nuevo?t=25k almuerzo</code> y queda listo para guardar. Sirve para atajos del celular y, más adelante, para el reloj.</p></section>
   <button class="btn peligro ancho" id="borrar-todo">${ic('basura')} Borrar todos los datos</button>
-  <p class="muted chico centro">Aria · versión 35</p>`;
+  <p class="muted chico centro">Aria · versión 36</p>`;
 }
 
 // Ubicación (GPS): Aria sabe dónde estás, el clima es el de tu sitio y las rutas salen de donde estás
@@ -2929,7 +2929,8 @@ montar.salud = () => {
 // lo importante, los extractos y facturas, y lo que se botó (con "Recuperar").
 // =====================================================================
 const LLAVE_CORREO = 'nexo.correo';
-const correo = { filas: null, llave: null, script: '', error: '', cargando: false, t: 0 };
+const correo = { filas: null, cuentas: null, llave: null, script: '', error: '', cargando: false, t: 0 };
+const MODOS_CORREO = { botar: 'Botar la basura', ensayo: 'Solo marcar', avisar: 'Solo avisar' };
 const correoGuardado = () => { try { return JSON.parse(localStorage.getItem(LLAVE_CORREO)) || null; } catch { return null; } };
 const copiarTexto = (txt) => navigator.clipboard?.writeText(txt).then(() => toast('Copiado'), () => toast('No pude copiar: mantén presionado el texto'));
 const haceRato = (iso) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? 'hace un momento' : m < 60 ? `hace ${m} min` : m < 2880 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} días`; };
@@ -2941,7 +2942,8 @@ async function traerCorreo(forzar = false) {
   correo.cargando = true;
   const antes = correoGuardado()?.noLeidos || 0;
   try {
-    const filas = await Nube.traerCorreos();
+    const [filas, cuentas] = await Promise.all([Nube.traerCorreos(), Nube.correoCuentas()]);
+    if (cuentas) correo.cuentas = cuentas;
     if (filas) {
       correo.filas = filas; correo.t = Date.now();
       const nl = filas.filter((f) => f.accion === 'importante' && !f.leido);
@@ -2967,6 +2969,9 @@ function vCorreo() {
   const D = S.get();
   const on = !!D.ajustes.correo;
   const ll = correo.llave;
+  const cuentas = correo.cuentas || [];
+  const porCuenta = Object.fromEntries(cuentas.map((c) => [c.cuenta, c]));
+  const varias = cuentas.length > 1;
   const vivo = ll?.ultimo && Date.now() - Date.parse(ll.ultimo) < 3 * 3600e3;
   const cab = `<div class="titulo-fila"><h1 class="titulo">Correo</h1>${on && ll ? `<span class="tag ${vivo ? '' : 'amarillo'}">${vivo ? 'encendido' : 'esperando'}</span>` : ''}</div>`;
   if (!Nube.estado.usuario) return `${cab}<section class="card"><p class="muted chico">Para que Aria revise tu correo, primero entra con tu cuenta en <a href="#ajustes">Ajustes → Celular y PC</a>.</p></section>`;
@@ -2982,19 +2987,19 @@ function vCorreo() {
   const cuando = (f) => (f.fecha ? fechaRelativa(f.fecha.slice(0, 10)) : '');
   const enGmail = (f) => `https://mail.google.com/mail/u/0/#all/${encodeURIComponent(f.id)}`;
   const fila = (f, extra = '') => `<div class="item correo ${f.leido ? '' : 'nuevo'}">
-    <a class="txt" href="${enGmail(f)}" target="_blank" rel="noopener"><b>${esc(f.dato?.quien || nombreRemitente(f.de))}</b><small>${esc(f.asunto || '')}</small>${f.resumen ? `<small class="res">${esc(f.resumen)}</small>` : ''}</a>
+    <a class="txt" href="${enGmail(f)}" target="_blank" rel="noopener"><b>${varias && porCuenta[f.cuenta] ? `<span class="tag cuenta">${esc(porCuenta[f.cuenta].nombre || f.cuenta)}</span> ` : ''}${esc(f.dato?.quien || nombreRemitente(f.de))}</b><small>${esc(f.asunto || '')}</small>${f.resumen ? `<small class="res">${esc(f.resumen)}</small>` : ''}</a>
     <span class="val"><small>${cuando(f)}</small>${extra}</span></div>`;
   let cuerpo = '';
   if (correo.error) cuerpo += `<p class="alerta amarillo">${ic('alerta')}<span>${esc(correo.error)}</span></p>`;
   if (!fs) cuerpo += `<section class="card"><p class="muted chico">${correo.cargando || !correo.error ? 'Cargando lo que Aria vio en tu correo…' : 'No pude traer el correo.'}</p></section>`;
   else {
     const imp = fs.filter((f) => f.tipo === 'importante' && f.accion === 'importante');
-    const cuentas = fs.filter((f) => f.tipo === 'extracto' || f.tipo === 'factura');
+    const facturas = fs.filter((f) => f.tipo === 'extracto' || f.tipo === 'factura');
     const botados = fs.filter((f) => ['papelera', 'recuperar', 'recuperado', 'marcar'].includes(f.accion));
-    const otros = fs.length - imp.length - cuentas.length - botados.length;
+    const otros = fs.length - imp.length - facturas.length - botados.length;
     const comparar = (f) => {
       const d = f.dato || {};
-      const t = f.tipo === 'extracto' && d.quien ? A.buscarTarjeta(D, d.quien) : null;
+      const t = f.tipo === 'extracto' && d.quien && porCuenta[f.cuenta]?.propia !== false ? A.buscarTarjeta(D, d.quien) : null;
       const datos = [d.total ? `Total <b>${plata(d.total)}</b>` : '', d.minimo ? `mínimo ${plata(d.minimo)}` : '', d.limite ? `paga antes del <b>${fechaBonita(d.limite)}</b>` : ''].filter(Boolean).join(' · ');
       let cmp = '';
       if (t && d.total && d.limite) {
@@ -3005,7 +3010,7 @@ function vCorreo() {
       return datos || cmp ? `<div class="correo-cuenta">${datos ? `<small>${datos}</small>` : ''}${cmp}</div>` : '';
     };
     cuerpo += imp.length ? `<section class="card"><h3>${ic('estrella')} Importantes</h3><div class="lista">${imp.slice(0, 30).map((f) => fila(f)).join('')}</div></section>` : `<section class="card"><h3>${ic('estrella')} Importantes</h3><p class="muted chico">Nada importante por ahora.</p></section>`;
-    if (cuentas.length) cuerpo += `<section class="card"><h3>${ic('tarjeta')} Extractos y facturas</h3><div class="lista">${cuentas.slice(0, 20).map((f) => fila(f) + comparar(f)).join('')}</div></section>`;
+    if (facturas.length) cuerpo += `<section class="card"><h3>${ic('tarjeta')} Extractos y facturas</h3><div class="lista">${facturas.slice(0, 20).map((f) => fila(f) + comparar(f)).join('')}</div></section>`;
     const estadoBotado = (f) => (f.accion === 'recuperar' ? '<small>volviendo…</small>' : f.accion === 'recuperado' ? '<small class="verde">recuperado</small>' : f.accion === 'marcar' ? '<small>solo marcado</small>'
       : Date.now() - Date.parse(f.fecha || 0) < 29 * 864e5 ? `<button class="btn chico" data-recuperar="${esc(f.id)}">Recuperar</button>` : '');
     if (botados.length) cuerpo += `<section class="card"><details><summary><h3 class="en-linea">${ic('basura')} Botados (${botados.length})</h3></summary>
@@ -3013,18 +3018,25 @@ function vCorreo() {
       <div class="lista">${botados.slice(0, 80).map((f) => fila(f, estadoBotado(f))).join('')}</div></details></section>`;
     cuerpo += `<p class="muted chico centro">${fs.length} correos revisados el último mes${otros > 0 ? ` · ${otros} normales que se quedaron en tu bandeja` : ''}.</p>`;
   }
-  const modo = ll?.modo || 'botar';
+  const tarjetaCuenta = (c) => `<div class="cuenta-correo" data-cuenta="${esc(c.cuenta)}">
+      <div class="fila"><input class="cc-nombre" value="${esc(c.nombre || '')}" placeholder="Nombre: Personal, Universidad, Mamá…" maxlength="30"><span class="tag ${c.ultimo && Date.now() - Date.parse(c.ultimo) < 3 * 3600e3 ? '' : 'amarillo'}">${c.ultimo ? haceRato(c.ultimo) : 'sin revisar'}</span></div>
+      <small class="muted">${esc(c.cuenta)}</small>
+      <div class="chips mini">${Object.entries(MODOS_CORREO).map(([k, v]) => `<button class="chip ${c.modo === k ? 'on' : ''}" data-cc-modo="${k}">${v}</button>`).join('')}</div>
+      <label class="chico cc-propia"><input type="checkbox" ${c.propia !== false ? 'checked' : ''} data-cc-propia> Es mía (comparar sus extractos con mis tarjetas)</label>
+      <button class="btn chico" data-cc-quitar>Quitar de la lista</button>
+    </div>`;
   cuerpo += `<section class="card" id="correo-config"><h3>${ic('ajustes')} Configuración</h3>
-    <p class="chico">${ll?.ultimo ? `Última revisión de tu Gmail: <b>${haceRato(ll.ultimo)}</b>.` : 'Todavía no ha llegado nada de tu Gmail.'}</p>
-    <details ${ll?.ultimo ? '' : 'open'}><summary class="chico">Cómo instalarlo (una sola vez, mejor desde el PC)</summary>
+    <p class="chico">${ll?.ultimo ? `Última revisión: <b>${haceRato(ll.ultimo)}</b>.` : 'Todavía no ha llegado nada de tu Gmail.'}</p>
+    ${cuentas.length ? `<h4 class="sub">Tus cuentas</h4>${cuentas.map(tarjetaCuenta).join('')}
+    <p class="muted chico"><b>Botar la basura</b>: la publicidad va a la papelera (se recupera aquí). <b>Solo marcar</b>: le pone la etiqueta Aria/Basura y no bota nada. <b>Solo avisar</b>: no toca nada, solo te avisa lo importante (lo mejor para el correo de otra persona). Las cuentas nuevas empiezan en Solo avisar.</p>` : ''}
+    <details ${ll?.ultimo ? '' : 'open'}><summary class="chico">${cuentas.length ? 'Agregar otra cuenta (o reinstalar)' : 'Cómo instalarlo (una sola vez, mejor desde el PC)'}</summary>
+    <p class="chico muted">Se hace una vez en cada Gmail que quieras que Aria revise, entrando con esa cuenta. Usa la misma clave en todas. Si es el correo de otra persona (tu mamá), pídele permiso: Aria leerá sus correos y te avisará a ti.</p>
     <ol class="chico pasos-reloj">
       <li>Abre <b>script.google.com</b> con tu cuenta de Gmail y toca <b>Nuevo proyecto</b>.</li>
       <li>Borra lo que trae, pega el script y guarda (Ctrl + S):<div class="botones"><button class="btn chico" data-correo="script">Copiar el script</button><a class="btn chico" href="${esc(Nube.URL_SCRIPT_CORREO)}" target="_blank" rel="noopener">Verlo</a></div></li>
       <li>En el engranaje (<b>Configuración del proyecto</b>) → <b>Propiedades del script</b> → <b>Agregar</b>: propiedad <code>ARIA_CLAVE</code> y valor:<div class="copiar"><code id="correo-clave">cargando…</code><button class="btn chico" data-correo="clave">Copiar</button></div></li>
       <li>Vuelve al editor (<b>&lt; &gt;</b>), arriba elige la función <b>instalar</b> y toca <b>Ejecutar</b>. Google te pide permiso para tu Gmail: acéptalo. Si dice "Google no verificó esta app", toca <b>Configuración avanzada</b> → <b>Ir a… (no seguro)</b>: la app es tuya.</li>
     </ol></details>
-    <p class="chico">Con la basura:</p>
-    <div class="chips"><button class="chip ${modo === 'botar' ? 'on' : ''}" data-correo-modo="botar">Botar a la papelera</button><button class="chip ${modo === 'ensayo' ? 'on' : ''}" data-correo-modo="ensayo">Solo marcar (ensayo)</button></div>
     <p class="muted chico">A la IA (Gemini) solo le llega el remitente, el asunto, los nombres de los adjuntos y el inicio del texto. La clave solo sirve para mandarle correos a Aria; no da acceso a tu Gmail.</p>
     <div class="botones"><button class="btn primario" data-correo="traer">Actualizar</button><button class="btn" data-correo="nueva">Cambiar clave</button><button class="btn" data-correo="apagar">Apagar</button></div>
   </section>`;
@@ -3059,10 +3071,24 @@ montar.correo = () => {
     } catch (e) { toast(e.message || String(e), null, 6000); }
     render();
   }; });
-  $$('[data-correo-modo]').forEach((b) => { b.onclick = async () => {
-    try { await Nube.correoModo(b.dataset.correoModo); correo.llave = { ...correo.llave, modo: b.dataset.correoModo }; toast(b.dataset.correoModo === 'botar' ? 'La basura se va a la papelera' : 'Solo se marca con la etiqueta Aria/Basura'); } catch (e) { toast(e.message || String(e), null, 6000); }
-    render();
-  }; });
+  // cada cuenta: nombre, modo, si es mía, quitar
+  $$('.cuenta-correo').forEach((el) => {
+    const cu = el.dataset.cuenta, c = (correo.cuentas || []).find((x) => x.cuenta === cu);
+    if (!c) return;
+    const cambiar = async (cambios, aviso) => {
+      try { await Nube.cambiarCuentaCorreo(cu, cambios); Object.assign(c, cambios); if (aviso) toast(aviso); } catch (e) { toast(e.message || String(e), null, 6000); }
+      render();
+    };
+    const nom = el.querySelector('.cc-nombre');
+    nom.onchange = () => { const v = nom.value.trim().slice(0, 30); if (v && v !== c.nombre) cambiar({ nombre: v }, `Ahora se llama ${v}`); };
+    el.querySelectorAll('[data-cc-modo]').forEach((b) => (b.onclick = () => cambiar({ modo: b.dataset.ccModo }, `${c.nombre || cu}: ${MODOS_CORREO[b.dataset.ccModo].toLowerCase()}`)));
+    el.querySelector('[data-cc-propia]').onchange = (e) => cambiar({ propia: e.target.checked });
+    el.querySelector('[data-cc-quitar]').onclick = async () => {
+      if (!confirm(`¿Quitar ${c.nombre || cu} de la lista? Para que deje de revisarse, en script.google.com con esa cuenta ejecuta "desinstalar". Si el script sigue andando, la cuenta vuelve a aparecer.`)) return;
+      try { await Nube.quitarCuentaCorreo(cu); correo.cuentas = correo.cuentas.filter((x) => x.cuenta !== cu); } catch (e) { toast(e.message || String(e), null, 6000); }
+      render();
+    };
+  });
   $$('[data-recuperar]').forEach((b) => { b.onclick = async () => {
     b.disabled = true;
     try { await Nube.recuperarCorreo(b.dataset.recuperar); const f = correo.filas?.find((x) => x.id === b.dataset.recuperar); if (f) f.accion = 'recuperar'; toast('Vuelve a tu bandeja en máximo 15 minutos'); } catch (e) { toast(e.message || String(e), null, 6000); }

@@ -189,7 +189,7 @@ export const HERRAMIENTAS = [
   },
   {
     name: 'ver_correo',
-    description: 'Lo que Aria vio en el Gmail de Juan el último mes: correos importantes (los no leídos primero), extractos y facturas con total, mínimo y fecha límite, y cuántos botó a la papelera. Úsala para "¿tengo correos importantes?", "¿qué me llegó al correo?", "¿llegó el extracto de la Nu?", "¿cuánto es la factura de internet?".',
+    description: 'Lo que Aria vio en los correos de Gmail de Juan (pueden ser varias cuentas: personal, profesional, universidad, la de su mamá) el último mes: correos importantes (los no leídos primero), extractos y facturas con total, mínimo y fecha límite, y cuántos botó a la papelera. Úsala para "¿tengo correos importantes?", "¿qué me llegó al correo?", "¿llegó el extracto de la Nu?", "¿cuánto es la factura de internet?".',
     input_schema: { type: 'object', properties: { buscar: { type: 'string', description: 'Opcional: palabra para filtrar (remitente o asunto), como "Nu" o "Claro"' } } },
   },
   {
@@ -419,15 +419,17 @@ export const EJECUTAR = {
 
   async ver_correo(i) {
     if (!S.get().ajustes.correo) return { texto: 'El correo no está configurado todavía: se hace en Ajustes → Correo (Gmail).' };
-    const fs = await Nube.traerCorreos();
+    const [fs, cuentas] = await Promise.all([Nube.traerCorreos(), Nube.correoCuentas().catch(() => [])]);
     if (!fs) return { error: 'Sin conexión o sin sesión: no pude ver el correo' };
+    const cta = Object.fromEntries((cuentas || []).map((c) => [c.cuenta, c]));
+    const nomCuenta = (f) => (cuentas?.length > 1 && cta[f.cuenta] ? `[${cta[f.cuenta].nombre || f.cuenta}${cta[f.cuenta].propia === false ? ', no es de Juan' : ''}] ` : '');
     const q = sinTildes(i.buscar || '').trim();
     const sirve = (f) => !q || sinTildes(`${f.de} ${f.asunto} ${f.dato?.quien || ''}`).includes(q);
-    const linea = (f) => `${f.leido ? '' : '[nuevo] '}${(f.fecha || '').slice(0, 10)} · ${f.dato?.quien || f.de} · ${f.asunto}${f.resumen ? ` → ${f.resumen}` : ''}${f.dato?.total ? ` · total ${plata(f.dato.total)}` : ''}${f.dato?.minimo ? ` · mínimo ${plata(f.dato.minimo)}` : ''}${f.dato?.limite ? ` · límite ${f.dato.limite}` : ''}`;
+    const linea = (f) => `${f.leido ? '' : '[nuevo] '}${nomCuenta(f)}${(f.fecha || '').slice(0, 10)} · ${f.dato?.quien || f.de} · ${f.asunto}${f.resumen ? ` → ${f.resumen}` : ''}${f.dato?.total ? ` · total ${plata(f.dato.total)}` : ''}${f.dato?.minimo ? ` · mínimo ${plata(f.dato.minimo)}` : ''}${f.dato?.limite ? ` · límite ${f.dato.limite}` : ''}`;
     const imp = fs.filter((f) => f.tipo === 'importante' && sirve(f)).sort((a, b) => Number(a.leido) - Number(b.leido)).slice(0, 12);
-    const cuentas = fs.filter((f) => (f.tipo === 'extracto' || f.tipo === 'factura') && sirve(f)).slice(0, 10);
+    const facturas = fs.filter((f) => (f.tipo === 'extracto' || f.tipo === 'factura') && sirve(f)).slice(0, 10);
     const botados = fs.filter((f) => f.accion === 'papelera').length;
-    return { texto: [`Importantes (${imp.length}):`, ...imp.map(linea), `Extractos y facturas (${cuentas.length}):`, ...cuentas.map(linea), `Botados a la papelera el último mes: ${botados}.`].join(String.fromCharCode(10)),
+    return { texto: [`Importantes (${imp.length}):`, ...imp.map(linea), `Extractos y facturas (${facturas.length}):`, ...facturas.map(linea), `Botados a la papelera el último mes: ${botados}.`].join(String.fromCharCode(10)),
       accion: { tipo: 'abrir', url: '#correo', titulo: 'Correo', detalle: `${imp.filter((f) => !f.leido).length} importantes sin leer` } };
   },
 

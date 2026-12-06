@@ -220,6 +220,12 @@ button, .btn, .chip, .item, .tc, .card.enlace, .tabs a, .alerta, .reco, .seg but
 .correo-cuenta { display: flex; flex-direction: column; gap: 2px; padding: 0 0 10px; border-bottom: 1px solid var(--borde); }
 .correo-cuenta small { font-size: 12.5px; }
 h3.en-linea { display: inline; }
+.cuenta-correo { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--borde); }
+.cuenta-correo .cc-nombre { flex: 1; padding: 8px 10px; }
+.cuenta-correo .cc-propia { display: flex; align-items: center; gap: 8px; }
+.cuenta-correo .cc-propia input { width: auto; }
+.cuenta-correo [data-cc-quitar] { align-self: flex-start; }
+.tag.cuenta { margin-left: 0; font-weight: 600; }
 
 @media (prefers-reduced-motion: no-preference) {
   main.entra > * { animation: entra .34s cubic-bezier(.2,.8,.2,1) both; }

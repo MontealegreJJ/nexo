@@ -6,6 +6,9 @@
 //   lo demás → nada
 // Nunca va a la papelera: correo de alguien a quien Juan le ha escrito, con PDF adjunto, de plata, citas, estudio o
 // seguridad, ni nada de lo que la IA no esté segura. Si Gemini falla, no se toca nada y el script lo reintenta.
+// Varias cuentas: el script se instala en cada Gmail (personal, profesional, universidad, la de la mamá) con la misma
+// clave y manda su dirección en "cuenta". Cada cuenta tiene nombre, modo (botar | ensayo | avisar) y si es de Juan.
+// La primera cuenta toma el modo de la clave; las siguientes empiezan en "avisar" (no tocan nada hasta que Juan diga).
 // No usa sesión: el script manda el encabezado x-aria-clave. Por eso va con "Verify JWT" apagado.
 // Secretos: GEMINI_API_KEY, VAPID_PUBLIC y VAPID_PRIVATE (ya están). Opcional: GEMINI_MODELO, GEMINI_RESPALDO.
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -33,7 +36,8 @@ type Clase = { id: string; tipo: string; seguro?: number; resumen?: string; quie
 const PROTEGIDO = /factura|extracto|estado de cuenta|comprobante|recibo|pagaste|pago (recibido|exitoso|aprobado|realizado|pendiente)|cobro|transferencia|consignaci|desprendible|n[oó]mina|colilla|cita|entrevista|matr[ií]cula|universidad|parcial|nota[s]? final|contrase[nñ]a|c[oó]digo de (verificaci|seguridad|acceso|confirmaci)|verificaci|inicio de sesi|alerta de seguridad|acceso nuevo|domino|turno|horario|dian|impuesto|multa|embargo|demanda|citaci/i;
 
 const PROMPT = `Eres Aria, la asistente de Juan (Bogotá, Colombia; trabaja en domicilios de Domino's, estudia ingeniería y tiene varias tarjetas de crédito: Banco de Bogotá, BBVA, Codensa, Daviplata/Davivienda, Nu y RappiCard).
-Te paso correos nuevos de su bandeja de Gmail (remitente, asunto, inicio del texto). Clasifica CADA uno:
+Te paso correos nuevos de sus bandejas de Gmail (remitente, asunto, inicio del texto). Algunos pueden venir de una cuenta que no es de Juan (por ejemplo la de su mamá): ahí "importante" es lo que esa persona debe ver, y no los relaciones con las tarjetas de Juan.
+Clasifica CADA uno:
 - "importante": algo que Juan debe ver o hacer: mensajes de personas, universidad, trabajo, citas, entrevistas, alertas de seguridad de sus cuentas, cobros o pagos que no son publicidad, envíos y pedidos en camino, problemas con cuentas.
 - "extracto": extracto o estado de cuenta de una tarjeta de crédito. Saca total a pagar, pago mínimo y fecha límite si se ven.
 - "factura": factura o cuenta de cobro de un servicio (internet, celular, luz, agua, gas, suscripción). Saca total y fecha límite si se ven.
@@ -62,10 +66,10 @@ async function modelosGemini(ai: GoogleGenAI) {
   return modelos;
 }
 
-async function clasificar(correos: Correo[]): Promise<Clase[]> {
+async function clasificar(correos: Correo[], cuenta: string): Promise<Clase[]> {
   const ai = new GoogleGenAI({ apiKey: Deno.env.get('GEMINI_API_KEY')! });
   const texto = correos.map((c) => [
-    `id: ${c.id}`, `de: ${c.de}`, `asunto: ${c.asunto}`,
+    `id: ${c.id}`, `cuenta: ${cuenta}`, `de: ${c.de}`, `asunto: ${c.asunto}`,
     `pista de Gmail: ${c.promo ? 'promociones' : c.social ? 'redes sociales' : 'principal'}${c.conocido ? ' · Juan le ha escrito a este remitente' : ''}`,
     c.adjuntos?.length ? `adjuntos: ${c.adjuntos.slice(0, 5).join(', ')}` : '',
     `texto: ${String(c.texto || '').replace(/\s+/g, ' ').slice(0, 700)}`,
@@ -114,19 +118,30 @@ Deno.serve(async (req) => {
   if (clave.length < 20) return json({ error: 'Falta la clave de Aria (ARIA_CLAVE en el script)' }, 401);
   const { data: ll } = await sb.from('nexo_correo_llaves').select('user_id, modo').eq('clave', clave).maybeSingle();
   if (!ll) return json({ error: 'Esa clave no es de Aria: cópiala otra vez desde la app (Correo → Configurar)' }, 401);
-  const uid = ll.user_id as string, modo = ll.modo as string;
+  const uid = ll.user_id as string;
 
-  let p: { correos?: Correo[] };
+  let p: { correos?: Correo[]; cuenta?: string };
   try { p = await req.json(); } catch { return json({ error: 'JSON mal formado' }, 400); }
   const correos = (Array.isArray(p.correos) ? p.correos : []).filter((c) => c && c.id).slice(0, 60);
-  await sb.from('nexo_correo_llaves').update({ ultimo: new Date().toISOString() }).eq('clave', clave);
+  const ahoraIso = new Date().toISOString();
+  await sb.from('nexo_correo_llaves').update({ ultimo: ahoraIso }).eq('clave', clave);
+
+  // la cuenta de Gmail que manda (la crea la primera vez)
+  const dir = String(p.cuenta || 'principal').trim().toLowerCase().slice(0, 200);
+  let { data: cu } = await sb.from('nexo_correo_cuentas').select('cuenta, nombre, modo, propia').eq('user_id', uid).eq('cuenta', dir).maybeSingle();
+  if (!cu) {
+    const { count } = await sb.from('nexo_correo_cuentas').select('cuenta', { count: 'exact', head: true }).eq('user_id', uid);
+    cu = { cuenta: dir, nombre: count ? dir.split('@')[0] : 'Personal', modo: count ? 'avisar' : (ll.modo as string) || 'botar', propia: true };
+    await sb.from('nexo_correo_cuentas').upsert({ user_id: uid, ...cu, ultimo: ahoraIso });
+  } else await sb.from('nexo_correo_cuentas').update({ ultimo: ahoraIso }).eq('user_id', uid).eq('cuenta', dir);
+  const modo = cu.modo as string, nombre = (cu.nombre as string) || dir, propia = cu.propia !== false;
 
   // lo que se pidió recuperar desde la app (el script lo saca de la papelera)
   const { data: rec } = await sb.from('nexo_correos').select('id').eq('user_id', uid).eq('accion', 'recuperar');
   const recuperar = (rec || []).map((r) => r.id as string);
   if (recuperar.length) await sb.from('nexo_correos').update({ accion: 'recuperado' }).eq('user_id', uid).in('id', recuperar);
 
-  if (!correos.length) return json({ acciones: [], recuperar, modo });
+  if (!correos.length) return json({ acciones: [], recuperar, modo, cuenta: nombre });
 
   // los que ya se revisaron antes (por si el script los manda otra vez)
   const { data: ya } = await sb.from('nexo_correos').select('id, accion, tipo').eq('user_id', uid).in('id', correos.map((c) => c.id));
@@ -135,7 +150,7 @@ Deno.serve(async (req) => {
 
   let clases: Clase[] = [];
   if (nuevos.length) {
-    try { clases = await clasificar(nuevos); }
+    try { clases = await clasificar(nuevos, `${nombre}${propia ? ' (de Juan)' : ' (NO es de Juan)'}`); }
     catch (e) { console.error('gemini', String(e)); return json({ reintentar: true, error: 'La IA no respondió; se intenta en la próxima vuelta', recuperar, modo }, 200); }
   }
   const porId = new Map(clases.map((c) => [String(c.id), c]));
@@ -151,18 +166,19 @@ Deno.serve(async (req) => {
     const protegido = !!c.conocido || pdf || PROTEGIDO.test(`${c.asunto} ${String(c.texto || '').slice(0, 400)}`);
     let accion = 'nada';
     if (tipo === 'importante' || tipo === 'extracto' || tipo === 'factura') accion = 'importante';
-    else if (tipo === 'basura' && !protegido && (k.seguro ?? 0) >= 0.8) accion = modo === 'botar' ? 'papelera' : 'marcar';
+    else if (tipo === 'basura' && !protegido && (k.seguro ?? 0) >= 0.8 && modo !== 'avisar') accion = modo === 'botar' ? 'papelera' : 'marcar';
     const dato = tipo === 'extracto' || tipo === 'factura' ? { total: num(k.total), minimo: num(k.minimo), limite: /^\d{4}-\d{2}-\d{2}$/.test(String(k.limite)) ? k.limite : null, quien: k.quien || null } : { quien: k.quien || null };
-    filas.push({ user_id: uid, id: c.id, de: String(c.de || '').slice(0, 200), asunto: String(c.asunto || '').slice(0, 300), fecha: c.fecha || null, tipo, resumen: String(k.resumen || '').slice(0, 300), dato, accion, leido: accion !== 'importante' });
+    filas.push({ user_id: uid, id: c.id, cuenta: dir, de: String(c.de || '').slice(0, 200), asunto: String(c.asunto || '').slice(0, 300), fecha: c.fecha || null, tipo, resumen: String(k.resumen || '').slice(0, 300), dato, accion, leido: accion !== 'importante' });
     acciones.push({ id: c.id, accion, tipo });
     // aviso solo de lo reciente (la primera vuelta revisa una semana y no debe llenar el celular)
-    if (accion === 'importante' && ahora - Date.parse(c.fecha || '') < 36 * 3600e3) avisos.push(k.resumen || `${k.quien || c.de}: ${c.asunto}`);
+    if (accion === 'importante' && ahora - Date.parse(c.fecha || '') < 36 * 3600e3) avisos.push(`${propia ? '' : nombre + ': '}${k.resumen || `${k.quien || c.de}: ${c.asunto}`}`);
   }
   if (filas.length) {
     const { error } = await sb.from('nexo_correos').upsert(filas);
     if (error) return json({ reintentar: true, error: error.message, recuperar, modo }, 200);
   }
-  if (avisos.length) await avisar(uid, avisos.length === 1 ? 'Aria · correo importante' : `Aria · ${avisos.length} correos importantes`, avisos.slice(0, 4).join('\n'));
+  const de = propia ? '' : ` de ${nombre}`;
+  if (avisos.length) await avisar(uid, avisos.length === 1 ? `Aria · correo importante${de}` : `Aria · ${avisos.length} correos importantes${de}`,avisos.slice(0, 4).join('\n'));
   await sb.from('nexo_correos').delete().eq('user_id', uid).lt('recibido', new Date(ahora - 35 * 864e5).toISOString());
-  return json({ acciones, recuperar, modo, revisados: filas.length });
+  return json({ acciones, recuperar, modo, cuenta: nombre, revisados: filas.length });
 });

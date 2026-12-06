@@ -34,3 +34,22 @@ create index if not exists nexo_correos_fecha on public.nexo_correos (user_id, f
 alter table public.nexo_correos enable row level security;
 create policy "ver mis correos" on public.nexo_correos for select to authenticated using (auth.uid() = user_id);
 create policy "marcar mis correos" on public.nexo_correos for update to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- Varias cuentas (6 dic): cada Gmail donde se instala el script es una cuenta, con su nombre y su modo.
+-- modo: 'botar' (basura a la papelera), 'ensayo' (solo la marca), 'avisar' (solo avisa lo importante, no toca nada más).
+-- propia: si es de Juan (sus extractos se comparan con sus tarjetas); la de su mamá va en false.
+create table if not exists public.nexo_correo_cuentas (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  cuenta text not null,
+  nombre text,
+  modo text not null default 'avisar' check (modo in ('botar', 'ensayo', 'avisar')),
+  propia boolean not null default true,
+  ultimo timestamptz,
+  creado timestamptz not null default now(),
+  primary key (user_id, cuenta)
+);
+alter table public.nexo_correo_cuentas enable row level security;
+create policy "ver mis cuentas de correo" on public.nexo_correo_cuentas for select to authenticated using (auth.uid() = user_id);
+create policy "cambiar mis cuentas de correo" on public.nexo_correo_cuentas for update to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
+create policy "quitar mis cuentas de correo" on public.nexo_correo_cuentas for delete to authenticated using (auth.uid() = user_id);
+alter table public.nexo_correos add column if not exists cuenta text;

@@ -213,16 +213,29 @@ export async function correoLlave(nueva = false) {
   if (error) throw new Error(sinTablaCorreo(error.message));
   return { clave, modo, ultimo: null };
 }
-export async function correoModo(modo) {
+// Cada Gmail donde está instalado el script: {cuenta, nombre, modo, propia, ultimo}
+export async function correoCuentas() {
+  if (!estado.usuario || navigator.onLine === false) return null;
   const c = await sb();
-  const { error } = await c.from('nexo_correo_llaves').update({ modo }).eq('user_id', estado.usuario);
+  const { data, error } = await c.from('nexo_correo_cuentas').select('cuenta,nombre,modo,propia,ultimo').order('creado');
+  if (error) throw new Error(sinTablaCorreo(error.message));
+  return data;
+}
+export async function cambiarCuentaCorreo(cuenta, cambios) {
+  const c = await sb();
+  const { error } = await c.from('nexo_correo_cuentas').update(cambios).eq('cuenta', cuenta);
+  if (error) throw new Error(error.message);
+}
+export async function quitarCuentaCorreo(cuenta) {
+  const c = await sb();
+  const { error } = await c.from('nexo_correo_cuentas').delete().eq('cuenta', cuenta);
   if (error) throw new Error(error.message);
 }
 // Lo que Aria vio en el correo el último mes, lo más nuevo primero
 export async function traerCorreos() {
   if (!estado.usuario || navigator.onLine === false) return null;
   const c = await sb();
-  const { data, error } = await c.from('nexo_correos').select('id,de,asunto,fecha,tipo,resumen,dato,accion,leido').order('fecha', { ascending: false }).limit(400);
+  const { data, error } = await c.from('nexo_correos').select('id,cuenta,de,asunto,fecha,tipo,resumen,dato,accion,leido').order('fecha', { ascending: false }).limit(400);
   if (error) throw new Error(sinTablaCorreo(error.message));
   return data;
 }

@@ -6,6 +6,8 @@
  *   - basura (promociones, boletines) → a la papelera. Gmail la guarda 30 días y desde Aria la puedes recuperar.
  *     En modo "ensayo" no bota nada: solo le pone la etiqueta "Aria/Basura".
  * Cada conversación revisada queda con la etiqueta "Aria"; si llega una respuesta nueva (sin leer) se revisa otra vez.
+ * Sirve para varias cuentas: instálalo en cada Gmail (personal, profesional, universidad…) con la misma ARIA_CLAVE.
+ * En Aria → Correo cada cuenta tiene su nombre y su modo (botar, solo marcar o solo avisar).
  * A Aria solo le llega el remitente, el asunto, los nombres de los adjuntos y el inicio del texto (700 letras).
  *
  * Cómo instalarlo (una sola vez):
@@ -24,7 +26,7 @@ function instalar() {
   ScriptApp.newTrigger('revisar').timeBased().everyMinutes(15).create();
   etiqueta_('Aria'); etiqueta_('Aria/Importante'); etiqueta_('Aria/Basura');
   const r = revisar();
-  Logger.log('Listo: Aria revisa tu correo cada 15 minutos. Primera vuelta: ' + JSON.stringify(r));
+  Logger.log('Listo: Aria revisa este correo (' + Session.getActiveUser().getEmail() + ') cada 15 minutos. Primera vuelta: ' + JSON.stringify(r));
 }
 
 function desinstalar() {
@@ -64,7 +66,7 @@ function revisar() {
   }
   const r = UrlFetchApp.fetch(URL_ARIA, {
     method: 'post', contentType: 'application/json', headers: { 'x-aria-clave': clave },
-    payload: JSON.stringify({ correos: correos }), muteHttpExceptions: true,
+    payload: JSON.stringify({ cuenta: yo, correos: correos }), muteHttpExceptions: true,
   });
   const cod = r.getResponseCode();
   let j = {};
