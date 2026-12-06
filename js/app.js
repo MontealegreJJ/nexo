@@ -127,9 +127,11 @@ function pintar(viaje) {
 }
 
 // Deslizar con el dedo: la vista sigue al dedo y el dial gira con ella; al soltar pasa a la
-// sección vecina. No se activa sobre cosas que ya se arrastran de lado (tablas, chips, movimientos).
+// sección vecina. No se activa sobre cosas que ya se arrastran de lado (tablas, chips).
+// Antes, deslizar un movimiento lo borraba: el 5 dic se borraron así dos compras de la Daviplata al
+// cambiar de sección. Ahora un movimiento solo se borra desde su hoja (tocarlo → Borrar).
 (() => {
-  const NO = 'input, textarea, select, .tabla-scroll, .item.mov, .hoja, .seg';
+  const NO = 'input, textarea, select, .tabla-scroll, .hoja, .seg';
   let ini = null, recien = 0;
   const desplazableX = (el) => {
     for (; el && el !== view; el = el.parentElement) {
@@ -1829,7 +1831,7 @@ function vAjustes() {
   </section>
   <section class="card"><h3>Atajo para anotar</h3><p class="muted chico">Abre <code>${esc(location.origin + location.pathname)}#nuevo?t=25k almuerzo</code> y queda listo para guardar. Sirve para atajos del celular y, más adelante, para el reloj.</p></section>
   <button class="btn peligro ancho" id="borrar-todo">${ic('basura')} Borrar todos los datos</button>
-  <p class="muted chico centro">Aria · versión 33</p>`;
+  <p class="muted chico centro">Aria · versión 34</p>`;
 }
 
 // Ubicación (GPS): Aria sabe dónde estás, el clima es el de tu sitio y las rutas salen de donde estás
@@ -2027,7 +2029,6 @@ document.addEventListener('click', (e) => {
   if (d.mes) { mesVista = moverPeriodo(mesVista, Number(d.mes)); render(); }
   else if (d.filtro) { filtroMov = d.filtro; render(); }
   else if (d.nuevo !== undefined) hojaMovimiento();
-  else if (d.mov && b.dataset.deslizado) return;
   else if (d.mov) { const m = D.movimientos.find((x) => x.id === d.mov); if (m) hojaMovimiento({ mov: m }); }
   else if (d.misTarjetas !== undefined) { S.cargarMisTarjetas(); toast('Listo: ahora completa los datos de cada una'); }
   else if (d.aplicarPlan !== undefined) { const p = F.planUso(D); if (p) { F.aplicarPlanUso(D, p); S.guardar(); toast('Plan aplicado: al anotar se elige la tarjeta sola'); } }
@@ -2050,41 +2051,6 @@ document.addEventListener('click', (e) => {
 
 $('#fab').onclick = () => hojaMovimiento();
 
-(() => {
-  let fila = null, x0 = 0, y0 = 0, dx = 0, horizontal = null;
-  document.addEventListener('pointerdown', (e) => {
-    const f = e.target.closest('.item.mov');
-    if (!f || e.pointerType === 'mouse' && e.button !== 0) return;
-    fila = f; x0 = e.clientX; y0 = e.clientY; dx = 0; horizontal = null;
-  });
-  document.addEventListener('pointermove', (e) => {
-    if (!fila) return;
-    const mx = e.clientX - x0, my = e.clientY - y0;
-    if (horizontal === null && (Math.abs(mx) > 8 || Math.abs(my) > 8)) horizontal = Math.abs(mx) > Math.abs(my) && mx < 0;
-    if (!horizontal) return;
-    dx = Math.min(0, mx);
-    fila.classList.add('deslizando');
-    fila.style.transform = `translateX(${dx}px)`;
-    fila.classList.toggle('para-borrar', dx < -90);
-  });
-  const fin = () => {
-    if (!fila) return;
-    const f = fila; fila = null;
-    f.classList.remove('deslizando');
-    if (horizontal && dx < -90) {
-      f.dataset.deslizado = '1';
-      f.style.transform = 'translateX(-110%)'; f.style.opacity = '0';
-      const m = S.get().movimientos.find((x) => x.id === f.dataset.mov);
-      setTimeout(() => { if (m) { S.borrarMovimiento(m.id); toast('Movimiento borrado', () => S.guardarMovimiento(m)); } }, 180);
-    } else {
-      if (horizontal) f.dataset.deslizado = '1';
-      f.style.transform = ''; f.classList.remove('para-borrar');
-    }
-    setTimeout(() => delete f.dataset.deslizado, 50);
-  };
-  document.addEventListener('pointerup', fin);
-  document.addEventListener('pointercancel', fin);
-})();
 
 // ---------- Aria ----------
 // El orbe vive siempre en el centro de la galaxia (#nucleo). En #aria crece y sube al centro de la
