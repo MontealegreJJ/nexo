@@ -14,6 +14,7 @@ import { iniciarCosmos, PLANETAS } from './cosmos.js';
 import * as Dm from './domicilios.js';
 import * as Sa from './salud.js';
 import * as Rs from './resumen.js';
+import * as U from './ubicacion.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -1800,6 +1801,7 @@ function vAjustes() {
   ${vNube()}
   ${vAriaAjustes()}
   ${vAvisos()}
+  ${vUbicacion()}
   <section class="card"><h3>Respaldo</h3>
     <p class="muted chico">En este dispositivo: ${n} movimientos, ${D.tarjetas.length} tarjetas. Los PDF y fotos de nómina se quedan en el dispositivo donde los subiste (los valores sí viajan).</p>
     <div class="botones"><button class="btn" id="exp">${ic('descargar')} Descargar respaldo</button><label class="btn">${ic('subir')} Cargar respaldo<input type="file" id="imp" accept="application/json,.json" hidden></label></div>
@@ -1807,7 +1809,17 @@ function vAjustes() {
   </section>
   <section class="card"><h3>Atajo para anotar</h3><p class="muted chico">Abre <code>${esc(location.origin + location.pathname)}#nuevo?t=25k almuerzo</code> y queda listo para guardar. Sirve para atajos del celular y, más adelante, para el reloj.</p></section>
   <button class="btn peligro ancho" id="borrar-todo">${ic('basura')} Borrar todos los datos</button>
-  <p class="muted chico centro">Aria · versión 30</p>`;
+  <p class="muted chico centro">Aria · versión 31</p>`;
+}
+
+// Ubicación (GPS): Aria sabe dónde estás, el clima es el de tu sitio y las rutas salen de donde estás
+function vUbicacion() {
+  if (!U.disponible()) return '';
+  const on = !!S.get().ajustes.gps, u = U.ultima();
+  return `<section class="card" id="gps"><h3>${ic('moto')} Ubicación (GPS)</h3>
+    <p class="muted chico">${on ? 'Encendida' : 'Apagada'}. Con el GPS, Aria sabe dónde estás, el clima es el de tu sitio y las rutas de domicilios salen desde donde estás. Funciona mientras la app está abierta (una app web no puede seguirte con la app cerrada). La posición se queda en tu celular; la dirección aproximada se consulta en OpenStreetMap.</p>
+    ${on && u ? `<p class="chico">Última: <b>${esc(U.texto(u))}</b></p>` : ''}
+    <div class="botones">${on ? '<button class="btn" data-gps="no">Apagar</button>' : '<button class="btn primario" data-gps="si">Encender GPS</button>'}</div></section>`;
 }
 
 function vNube() {
@@ -1853,6 +1865,13 @@ montar.ajustes = () => {
     if (window.speechSynthesis && !A.voces().length) speechSynthesis.addEventListener('voiceschanged', llenar, { once: true });
     vs.onchange = () => { A.elegirVozNombre(vs.value); A.hablar('Hola, jefe. Así sonaré de ahora en adelante.', { soloCelular: true }); };
     $('#aria-voz-probar').onclick = () => A.hablar(FRASE_PRUEBA, { soloCelular: true });
+  }
+  // saldo de Gemini, Claude y ElevenLabs
+  const sc = $('#saldo-ia-cuerpo');
+  if (sc) {
+    const cargar = (f) => Nube.saldo(f).then((r) => { sc.innerHTML = vSaldo(r); }).catch((e) => { sc.innerHTML = vSaldo({ error: e.message }); });
+    cargar(false);
+    $('#saldo-ia-act').onclick = () => { sc.innerHTML = vSaldo(null); cargar(true); };
   }
   // voces de ElevenLabs (las de tu cuenta)
   const es = $('#aria-eleven-sel'), nota = $('#aria-eleven-nota');
@@ -2052,11 +2071,11 @@ function burbujaAria(it, k) {
   if (it.de === 'aria') return `<div class="msg ella">${esc(it.texto).replace(/\n/g, '<br>')}${it.por ? `<small class="msg-por">${esc(A.NOMBRE_IA[it.por] || it.por)}</small>` : ''}</div>`;
   if (it.de === 'error') return `<div class="msg error">${ic('alerta')} ${esc(it.texto)}</div>`;
   const a = it.accion;
-  const icono = { movimiento: 'rayo', recordatorio: 'reloj', tarea: 'reloj', evento: 'reloj', whatsapp: 'whatsapp', memoria: 'check', deseo: 'bolsa', mapa: 'moto' }[a.tipo] || 'check';
+  const icono = { movimiento: 'rayo', recordatorio: 'reloj', tarea: 'reloj', evento: 'reloj', whatsapp: 'whatsapp', memoria: 'check', deseo: 'bolsa', mapa: 'moto', abono: 'check', pagoTarjeta: 'tarjeta', deuda: 'personas' }[a.tipo] || 'check';
   const botones = a.tipo === 'abrir' ? `<a class="btn chico primario" href="${esc(a.url)}">Revisar</a>` : a.tipo === 'mapa' ? `<a class="btn chico primario" href="${esc(a.url)}" target="_blank" rel="noopener">Abrir Maps</a>` : a.tipo === 'whatsapp'
     ? `<a class="btn chico primario" href="${esc(a.url)}" target="_blank" rel="noopener">Abrir WhatsApp</a>`
     : a.deshecho ? '<span class="chico muted">Deshecho</span>'
-    : ['movimiento', 'recordatorio', 'tarea', 'evento'].includes(a.tipo) || (a.tipo === 'deseo' && a.id) ? `<button class="btn chico" data-aria-deshacer="${k}">Deshacer</button>` : a.tipo === 'deseo' ? '<a class="btn chico" href="#plan">Ver lista</a>' : '';
+    : ['movimiento', 'recordatorio', 'tarea', 'evento', 'abono', 'pagoTarjeta', 'deuda'].includes(a.tipo) || (a.tipo === 'deseo' && a.id) ? `<button class="btn chico" data-aria-deshacer="${k}">Deshacer</button>` : a.tipo === 'deseo' ? '<a class="btn chico" href="#plan">Ver lista</a>' : '';
   return `<div class="msg accion ${a.deshecho ? 'off' : ''}"><span class="acc-ic">${ic(icono)}</span><span class="txt"><b>${esc(a.titulo)}</b><small>${esc(a.detalle || '')}</small></span>${botones}</div>`;
 }
 
@@ -2425,6 +2444,32 @@ montar.chat = () => {
   });
 };
 
+// Saldo de cada servicio. Google y Anthropic no dicen por API cuánto queda: se muestra lo usado hoy;
+// ElevenLabs sí dice cuántos caracteres quedan este mes (unos 1.000 caracteres = 1 minuto de voz).
+function vSaldo(r) {
+  const l = Nube.usoLocal();
+  const n = (x) => Number(x || 0).toLocaleString('es-CO');
+  const fila = (nombre, txt, extra = '') => `<div class="item"><span class="txt"><b>${nombre}</b><small>${txt}</small>${extra}</span></div>`;
+  if (r?.error) return `<p class="muted chico">${esc(r.error)}</p>`;
+  const ia = r?.ia || {}, vz = r?.voz || {};
+  const tope = ia.tope || l.tope || 300, hoyN = ia.hoy ?? l.hoy ?? 0;
+  const gem = ia.error ? esc(ia.error) : ia.gemini === false ? 'Sin clave' : `Hoy desde este celular: ${n(l.gemini?.msj)} mensajes, ${n(l.gemini?.tok)} tokens. Es gratis con un límite diario que Google no informa: si se llena, Aria te avisa y se renueva a las 3 a. m.`;
+  const cla = ia.error ? '' : ia.claude ? `Hoy desde este celular: ${n(l.claude?.msj)} mensajes, ${n(l.claude?.tok)} tokens. El saldo en dólares solo se ve en console.anthropic.com.` : r ? 'Sin clave todavía: cuando la pongas en Supabase, aquí verás lo que gasta.' : '…';
+  let voz = '…', barraVoz = '';
+  if (vz.error) voz = esc(vz.error);
+  else if (vz.limite) {
+    const queda = Math.max(0, vz.limite - vz.usados);
+    voz = `Quedan ${n(queda)} de ${n(vz.limite)} caracteres (unos ${Math.floor(queda / 1000)} min de voz)${vz.renueva ? `. Se renueva el ${fechaBonita(new Date(vz.renueva * 1000 - 5 * 3600e3).toISOString().slice(0, 10))}` : ''}.`;
+    barraVoz = barra(queda / vz.limite, queda / vz.limite < 0.15 ? 'var(--amarillo)' : '');
+  }
+  return `<div class="lista">
+    ${fila('Gemini', r ? gem : '…')}
+    ${fila('Claude', cla)}
+    ${fila('ElevenLabs (voz)', voz, barraVoz)}
+    ${fila('Aria en la nube', `${n(hoyN)} de ${n(tope)} mensajes hoy (tope de la app para que un error no gaste de más)`, barra(hoyN / tope))}
+  </div>`;
+}
+
 function vAriaAjustes() {
   const D = S.get();
   const mem = D.memoria || [];
@@ -2456,8 +2501,10 @@ function vAriaAjustes() {
     <p class="muted chico">Lo que sabe de ti (${mem.length}):</p>
     ${mem.length ? `<div class="lista">${mem.map((m) => `<div class="item"><span class="txt"><small>${esc(m.texto)}</small></span><button class="icono" data-olvidar="${m.id}" aria-label="Olvidar">${ic('basura')}</button></div>`).join('')}</div>` : '<p class="vacio-mini">Nada todavía. Cuéntale cosas y ella las guarda.</p>'}
     ${recs.length ? `<p class="muted chico">Recordatorios pendientes:</p><div class="lista">${recs.map((r) => `<div class="item"><span class="txt"><b>${esc(r.texto)}</b><small>${fechaBonita(r.fecha, { dia: true })} · ${T.hora12(T.hm(r.hora))}</small></span><button class="icono" data-quitar-rec="${r.id}" aria-label="Quitar">${ic('basura')}</button></div>`).join('')}</div>` : ''}
-    <p class="muted chico">Hoy: ${(u.entrada + u.cache).toLocaleString('es-CO')} tokens leídos (${u.cache.toLocaleString('es-CO')} de caché) y ${u.salida.toLocaleString('es-CO')} escritos.</p>
-  </section>`;
+    <p class="muted chico">Esta conversación: ${(u.entrada + u.cache).toLocaleString('es-CO')} tokens leídos (${u.cache.toLocaleString('es-CO')} de caché) y ${u.salida.toLocaleString('es-CO')} escritos.</p>
+  </section>
+  <section class="card" id="saldo-ia"><h3>${ic('chispa')} Saldo de IA y voz</h3><div id="saldo-ia-cuerpo">${vSaldo(null)}</div>
+    <div class="botones"><button class="btn chico" id="saldo-ia-act">Actualizar</button></div></section>`;
 }
 
 // =====================================================================
@@ -2482,14 +2529,14 @@ function vDomicilios() {
 
   if (s) {
     const sig = s.pedidos.find((p) => !p.entregado);
-    let desde = tienda;
+    let desde = s.desdeGps ? s.origen || null : tienda;
     const filas = s.pedidos.map((p, i) => {
       const dist = p.pos && desde ? Dm.km(Dm.distancia(desde, p.pos)) : null;
       if (p.pos) desde = p.pos;
       const c = Dm.cliente(d, p);
       const tip = Dm.esperaTipica(d, p);
       const es = p === sig;
-      const estado = p.entregado ? `entregado${p.llegada ? ` · bajaron en ${minTxt((p.entregado - p.llegada) / 60000)}` : ''}` : p.llegada ? `llegaste ${new Date(p.llegada).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' })} · esperando` : dist != null ? `a ${dist.toLocaleString('es-CO', { maximumFractionDigits: 1 })} km${i ? ' del anterior' : ' de la tienda'}` : 'no la pude ubicar: va al final';
+      const estado = p.entregado ? `entregado${p.llegada ? ` · bajaron en ${minTxt((p.entregado - p.llegada) / 60000)}` : ''}` : p.llegada ? `llegaste ${new Date(p.llegada).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' })} · esperando` : dist != null ? `a ${dist.toLocaleString('es-CO', { maximumFractionDigits: 1 })} km${i ? ' del anterior' : s.desdeGps ? ' de donde estabas' : ' de la tienda'}` : 'no la pude ubicar: va al final';
       return `<div class="pedido ${es ? 'sig' : ''} ${p.entregado ? 'listo' : ''}">
         <div class="ped-cab"><span class="ped-n">${i + 1}</span><div class="txt"><b>${esc(p.dir || 'Sin dirección')}</b>
           <small>${p.num ? `Orden ${esc(p.num)} · ` : ''}${p.tel ? telBonito(p.tel) : 'sin celular'}${p.detalle ? ' · ' + esc(p.detalle) : ''}</small>
@@ -2509,7 +2556,7 @@ function vDomicilios() {
     ${!s.inicio ? `<button class="btn primario ancho grande-b" data-dm-sali>${ic('moto')} Salí de la tienda</button><p class="muted chico centro">Marca cuando salgas: así mido cuánto te demoras por pedido.</p>` : ''}
     ${sig?.tel && s.inicio ? `<a class="btn primario ancho grande-b" href="tel:${esc(sig.tel)}">${ic('telefono')} Llamar al ${s.pedidos.indexOf(sig) + 1} · ${telBonito(sig.tel)}</a>` : ''}
     <section class="card"><h3>${ic('lista')} Ruta: de la más cerca a la más lejos</h3>${filas}
-      <div class="botones"><a class="btn" href="${Dm.enlaceMapsRuta(d.tienda, s.pedidos.filter((p) => !p.entregado))}" target="_blank" rel="noopener">Toda la ruta en Google Maps</a><button class="btn" data-dm-editar>${ic('editar')} Cambiar pedidos</button></div>
+      <div class="botones"><a class="btn" href="${Dm.enlaceMapsRuta(s.desdeGps ? '' : d.tienda, s.pedidos.filter((p) => !p.entregado))}" target="_blank" rel="noopener">Toda la ruta en Google Maps</a><button class="btn" data-dm-editar>${ic('editar')} Cambiar pedidos</button></div>
       <p class="muted chico">Waze solo deja una parada a la vez: toca Waze en cada pedido. Google Maps sí abre toda la ruta.</p>
     </section>
     <button class="btn ancho" data-dm-fin>${hechos === s.pedidos.length ? `${ic('check')} Terminar y volver a la tienda` : 'Terminar salida'}</button>`;
@@ -2637,7 +2684,7 @@ function hojaPedidos(pedidos, { editar = false } = {}) {
       if (!ps.length) { toast('Pon al menos una dirección'); return; }
       const d = Dm.cargar();
       const antes = d.actual;
-      const s = Dm.nuevaSalida(d, ps);
+      const s = Dm.nuevaSalida(d, ps, U.posReciente());
       if (editar && antes) { // conserva lo que ya hiciste en esa salida
         s.inicio = antes.inicio; s.creada = antes.creada;
         for (const p of s.pedidos) { const v = antes.pedidos.find((x) => x.id === p.id); if (v) { p.llegada = v.llegada; p.entregado = v.entregado; } }
@@ -2712,6 +2759,49 @@ montar.domicilios = () => {
   });
 };
 
+// Reloj automático: Samsung Health → Health Connect → app HC Webhook → Supabase → Aria (sin tocar nada)
+function vRelojAuto() {
+  const on = !!S.get().ajustes.relojAuto;
+  if (!Nube.estado.usuario) return `<section class="card"><h3>${ic('reloj')} Reloj automático</h3><p class="muted chico">Para que los datos del reloj lleguen solos, primero entra con tu cuenta en Ajustes → Celular y PC.</p></section>`;
+  if (!on) return `<section class="card"><h3>${ic('reloj')} Reloj automático</h3>
+    <p class="muted chico">Que el sueño, el pulso, el oxígeno y los pasos lleguen solos, sin descargar archivos. Se usa la app gratis <b>HC Webhook</b>, que lee Health Connect (adonde Samsung Health ya manda los datos del reloj) y se los pasa a Aria varias veces al día. Lo que no pasa por Health Connect es el estrés y el puntaje de sueño de Samsung: esos siguen con la descarga de abajo.</p>
+    <button class="btn primario ancho" data-reloj="activar">${ic('reloj')} Configurar</button></section>`;
+  const t = Nube.relojTraido();
+  const hace = (iso) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 60 ? `hace ${m} min` : m < 2880 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} días`; };
+  const estadoTxt = t?.ultimo ? `Último envío del celular: <b>${hace(t.ultimo)}</b>.` : 'Todavía no ha llegado nada del celular.';
+  return `<section class="card" id="reloj-auto"><div class="fila"><h3>${ic('reloj')} Reloj automático</h3><span class="tag ${t?.ultimo && Date.now() - Date.parse(t.ultimo) < 864e5 ? '' : 'amarillo'}">${t?.ultimo ? 'encendido' : 'esperando'}</span></div>
+    <p class="chico">${estadoTxt}</p>
+    <details ${t?.ultimo ? '' : 'open'}><summary class="chico">Cómo dejarlo andando (una sola vez)</summary>
+    <ol class="chico pasos-reloj">
+      <li>En <b>Samsung Health</b> → menú → <b>Ajustes</b> → <b>Health Connect</b>: deja que comparta sueño, frecuencia cardiaca, oxígeno y pasos.</li>
+      <li>Instala <b>HC Webhook</b> de la Play Store y ábrela. Toca <b>Grant Permissions</b> y acepta sueño, frecuencia cardiaca, frecuencia en reposo, saturación de oxígeno y pasos.</li>
+      <li>En <b>Webhooks</b> agrega esta dirección:<div class="copiar"><code>${esc(Nube.URL_SALUD)}</code><button class="btn chico" data-copiar="${esc(Nube.URL_SALUD)}">Copiar</button></div></li>
+      <li>En ese mismo webhook agrega un encabezado (header): nombre <code>x-aria-clave</code> y valor:<div class="copiar"><code id="reloj-clave">cargando…</code><button class="btn chico" data-copiar-clave>Copiar</button></div></li>
+      <li>Elige los tipos de datos del paso 2 y como modo <b>Interval</b> cada <b>60 minutos</b> (o <b>Scheduled</b> con 7:00, 13:00 y 21:00). Toca <b>Save</b> y luego <b>Sync Now</b> para probar.</li>
+      <li>En Ajustes del celular → Apps → HC Webhook → Batería: ponla en <b>Sin restricciones</b> para que Android no la duerma.</li>
+    </ol></details>
+    <p class="muted chico">La clave solo sirve para guardar datos de salud en tu cuenta; nadie puede leer nada con ella. Aria trae lo nuevo al abrir la app.</p>
+    <div class="botones"><button class="btn primario" data-reloj="traer">Traer ahora</button><button class="btn" data-reloj="nueva">Cambiar clave</button><button class="btn" data-reloj="apagar">Apagar</button></div>
+  </section>`;
+}
+
+// Trae lo que mandó HC Webhook (al abrir la app y cada 20 min con la app a la vista)
+let relojOcupado = false;
+async function traerDelReloj(forzar = false) {
+  if (!S.get().ajustes.relojAuto || relojOcupado || !Nube.estado.usuario) return;
+  const t = Nube.relojTraido();
+  if (!forzar && t && Date.now() - t.t < 20 * 60000) return;
+  relojOcupado = true;
+  try {
+    const filas = await Nube.traerReloj(8);
+    const r = filas?.length ? Sa.desdeWebhook(filas, sumarDias(hoy(), -7)) : { noches: [], vitales: [] };
+    if (r.noches.length || r.vitales.length) S.guardarSalud(r);
+    if (forzar) toast(filas?.length ? `Listo: ${r.noches.length} ${r.noches.length === 1 ? 'noche' : 'noches'} y ${r.vitales.length} ${r.vitales.length === 1 ? 'día' : 'días'} del reloj` : 'Todavía no ha llegado nada del celular (revisa HC Webhook → Sync Now)', null, 5000);
+    if (ruta().r === 'salud') render();
+  } catch (e) { if (forzar) toast('Reloj: ' + (e.message || e), null, 6000); }
+  relojOcupado = false;
+}
+
 // =====================================================================
 // Salud: sueño y signos vitales del reloj
 // =====================================================================
@@ -2766,6 +2856,8 @@ function vSalud() {
     <p class="muted chico">Es lo que mide el reloj; no reemplaza a un médico.</p>
   </section>` : ''}
 
+  ${vRelojAuto()}
+
   <section class="card">
     <h3>${ic('subir')} ${ultimo ? 'Actualizar' : 'Traer'} los datos del reloj</h3>
     <ol class="chico pasos-reloj">
@@ -2775,10 +2867,28 @@ function vSalud() {
     </ol>
     <label class="btn primario ancho">${ic('subir')} Subir archivos del reloj<input type="file" multiple accept=".csv,.zip,text/csv,application/zip,application/x-zip-compressed" data-salud hidden></label>
     <p class="chico" id="salud-estado" hidden></p>
-    <p class="muted chico">Se guarda solo un resumen por día (sueño, pulso, estrés, oxígeno y pasos), sincronizado a tu cuenta. Para que llegue solo sin descargar nada hace falta una app nativa de Android (está en la hoja de ruta).</p>
+    <p class="muted chico">Se guarda solo un resumen por día (sueño, pulso, estrés, oxígeno y pasos), sincronizado a tu cuenta. Sirve para traer meses de una vez o el estrés y el puntaje, que no llegan solos.</p>
   </section>`;
 }
 montar.salud = () => {
+  const ck = $('#reloj-clave');
+  let clave = '';
+  if (ck) Nube.claveReloj().then((c) => { clave = c; ck.textContent = c; }).catch((e) => { ck.textContent = e.message; });
+  const copiar = (txt) => navigator.clipboard?.writeText(txt).then(() => toast('Copiado'), () => toast('No pude copiar: mantén presionado el texto'));
+  document.querySelectorAll('[data-copiar]').forEach((cp) => { cp.onclick = () => copiar(cp.dataset.copiar); });
+  const cc = $('[data-copiar-clave]');
+  if (cc) cc.onclick = () => clave && copiar(clave);
+  document.querySelectorAll('[data-reloj]').forEach((b) => { b.onclick = async () => {
+    const q = b.dataset.reloj;
+    b.disabled = true;
+    try {
+      if (q === 'activar') { await Nube.claveReloj(); S.guardarAjustes({ relojAuto: true }); }
+      else if (q === 'nueva') { if (!confirm('¿Cambiar la clave? Tendrás que pegar la nueva en HC Webhook.')) { b.disabled = false; return; } clave = await Nube.claveReloj(true); toast('Clave nueva: pégala en HC Webhook'); }
+      else if (q === 'apagar') { S.guardarAjustes({ relojAuto: false }); toast('Reloj automático apagado (desinstala HC Webhook si ya no lo usas)'); }
+      else if (q === 'traer') { await traerDelReloj(true); }
+    } catch (err) { toast(err.message || String(err), null, 6000); }
+    render();
+  }; });
   $('[data-salud]').onchange = async (e) => {
     const fs = [...e.target.files];
     if (!fs.length) return;
@@ -2842,6 +2952,10 @@ montar.resumen = () => {
 // Tarjetas pequeñas para Inicio: el resumen (domingo y lunes) y la noche de ayer
 function cardsInicioExtra(D) {
   const out = [];
+  // una sola vez: ofrecer el GPS
+  if (D.ajustes.gps === undefined && U.disponible()) out.push(`<section class="card"><h3>${ic('moto')} ¿Enciendo el GPS?</h3>
+    <p class="muted chico">Así sé dónde estás: el clima es el de tu sitio y las rutas de domicilios salen desde donde estás. Funciona mientras la app está abierta.</p>
+    <div class="botones"><button class="btn primario" data-gps="si">Encender</button><button class="btn" data-gps="luego">Ahora no</button></div></section>`);
   const dia = new Date().getDay();
   if (dia === 0 || dia === 1) {
     const r = Rs.resumenSemana(D);
@@ -2861,5 +2975,21 @@ function cardsInicioExtra(D) {
 
 // ---------- arranque ----------
 render();
+if (S.get().ajustes.gps) U.activar();
+// datos del reloj que llegan solos
+Nube.alEstado(() => traerDelReloj());
+document.addEventListener('visibilitychange', () => { if (!document.hidden) traerDelReloj(); });
+// encender o apagar el GPS (desde Ajustes o la tarjeta de Inicio)
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-gps]');
+  if (!b) return;
+  if (b.dataset.gps === 'si') {
+    b.disabled = true;
+    const ok = await U.pedirPermiso();
+    S.guardarAjustes({ gps: ok });
+    if (ok) { U.activar(); toast('GPS encendido'); } else toast('El navegador no dio permiso: actívalo en los permisos del sitio', null, 5000);
+  } else { S.guardarAjustes({ gps: false }); U.desactivar(); toast(b.dataset.gps === 'luego' ? 'Listo, lo puedes encender en Ajustes' : 'GPS apagado'); }
+  render();
+});
 Nube.iniciar();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js');

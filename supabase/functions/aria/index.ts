@@ -179,10 +179,17 @@ Deno.serve(async (req) => {
 
   const crudo = await req.text();
   if (crudo.length > 600_000) return json({ error: 'La conversación de hoy está muy larga: empieza una nueva' }, 413);
-  let body: { proveedor?: string; dificil?: boolean; system?: string; tools?: Herr[]; messages?: Msg[] };
+  let body: { uso?: boolean; proveedor?: string; dificil?: boolean; system?: string; tools?: Herr[]; messages?: Msg[] };
   try { body = JSON.parse(crudo); } catch { return json({ error: 'Petición mal formada' }, 400); }
-  if (!Array.isArray(body.messages) || !body.messages.length) return json({ error: 'Sin mensajes' }, 400);
   const hayG = !!Deno.env.get('GEMINI_API_KEY'), hayC = !!Deno.env.get('ANTHROPIC_API_KEY');
+  const dia = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10); // hora de Colombia
+  const clave = `aria-${u.user.id}-${dia}`;
+  // { uso: true }: cuántos mensajes van hoy y qué claves hay (para el indicador de la app; no gasta nada)
+  if (body.uso) {
+    const { data: uso } = await sb.from('nexo_envios').select('total').eq('clave', clave).maybeSingle();
+    return json({ hoy: uso?.total || 0, tope: TOPE_DIA, gemini: hayG, claude: hayC });
+  }
+  if (!Array.isArray(body.messages) || !body.messages.length) return json({ error: 'Sin mensajes' }, 400);
   // a quién se le pregunta, en orden: en automático, lo difícil va primero a Claude y, si falla (sin clave,
   // sin créditos, ocupado), sigue Gemini; lo demás va a Gemini (y solo a Claude si no hay clave de Gemini)
   let orden: ('gemini' | 'claude')[];
@@ -197,9 +204,7 @@ Deno.serve(async (req) => {
     orden = [p];
   }
 
-  // tope diario (hora de Colombia)
-  const dia = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
-  const clave = `aria-${u.user.id}-${dia}`;
+  // tope diario
   const { data: uso } = await sb.from('nexo_envios').select('total').eq('clave', clave).maybeSingle();
   const n = (uso?.total || 0) + 1;
   if (n > TOPE_DIA) return json({ error: `Llegaste al tope de ${TOPE_DIA} mensajes por hoy` }, 429);
@@ -208,7 +213,7 @@ Deno.serve(async (req) => {
   let ultima: Response | null = null;
   for (const p of orden) {
     const res = await (p === 'gemini' ? conGemini : conClaude)(body.system || '', body.tools || [], body.messages);
-    if (res.ok) return json({ ...(await res.json()), proveedor: p });
+    if (res.ok) return json({ ...(await res.json()), proveedor: p, hoy: n, tope: TOPE_DIA });
     ultima = res;
   }
   return ultima!;

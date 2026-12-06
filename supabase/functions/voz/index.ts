@@ -1,6 +1,7 @@
 // Aria · función "voz": convierte el texto de Aria en audio con ElevenLabs.
 // La clave queda aquí en la nube (nunca en la app). Si se acaban los créditos, la app vuelve a la voz del celular.
-// Recibe { texto, voz? } y devuelve el audio (mp3), o { listar: true } y devuelve las voces de la cuenta.
+// Recibe { texto, voz? } y devuelve el audio (mp3), o { listar: true } y devuelve las voces de la cuenta,
+// o { uso: true } y devuelve los caracteres usados y el límite del mes.
 // Secretos: ELEVENLABS_API_KEY. Opcionales: ELEVENLABS_VOZ (id de la voz por defecto) y ELEVENLABS_MODELO.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
@@ -63,10 +64,17 @@ Deno.serve(async (req) => {
   const clave = Deno.env.get('ELEVENLABS_API_KEY');
   if (!clave) return json({ error: 'Falta la clave de ElevenLabs (ELEVENLABS_API_KEY) en los secretos de Supabase' }, 500);
 
-  let body: { listar?: boolean; texto?: string; voz?: string };
+  let body: { listar?: boolean; uso?: boolean; texto?: string; voz?: string };
   try { body = await req.json(); } catch { return json({ error: 'Petición mal formada' }, 400); }
 
   try {
+    // cuántos caracteres quedan este mes (para el indicador de la app)
+    if (body.uso) {
+      const r = await fetch(`${API}/user/subscription`, { headers: { 'xi-api-key': clave } });
+      if (!r.ok) throw await errorDe(r);
+      const j = await r.json();
+      return json({ usados: j.character_count ?? null, limite: j.character_limit ?? null, renueva: j.next_character_count_reset_unix ?? null, plan: j.tier || '' });
+    }
     if (body.listar) {
       const vs = await voces(clave);
       return json({ voces: vs.map((v) => ({ id: v.voice_id, nombre: v.name, tipo: v.category || '', rasgos: v.labels || {} })), porDefecto: await elegirPorDefecto(clave) });

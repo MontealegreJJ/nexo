@@ -63,13 +63,36 @@ export function cargosTarjeta(D, t) {
 
 export function extracto(D, t, per, cargos = cargosTarjeta(D, t)) {
   const items = cargos.filter((c) => c.periodo === per).sort((a, b) => a.fechaCompra.localeCompare(b.fechaCompra));
-  const capital = sum(items, (c) => c.capital), intereses = sum(items, (c) => c.interes);
+  // si pagó toda la tarjeta, las cuotas que faltaban de compras anteriores ya no generan intereses
+  const saldada = D.pagosTarjeta.filter((p) => p.tarjetaId === t.id && p.total).reduce((a, p) => (p.fecha > a ? p.fecha : a), '');
+  const corte = cicloDePeriodo(t, per).corte;
+  const capital = sum(items, (c) => c.capital), intereses = sum(items, (c) => (saldada && c.fechaCompra <= saldada && corte > saldada ? 0 : c.interes));
   // la cuota de manejo solo se suma en meses con movimiento (así no salen extractos fantasma)
   const manejo = items.length ? Number(t.cuotaManejo) || 0 : 0;
   const total = capital + intereses + manejo;
   const pagos = D.pagosTarjeta.filter((p) => p.tarjetaId === t.id && p.periodo === per);
   const pagado = sum(pagos, (p) => p.monto);
   return { ...cicloDePeriodo(t, per), items, capital, intereses, manejo, total, pagos, pagado, pendiente: Math.max(0, total - pagado) };
+}
+
+// Lo que se debe hoy de una tarjeta, repartido por extracto (para "pagué toda la tarjeta").
+// Cuenta igual que estadoTarjeta: lo vencido completo y, de lo que viene, el capital ya cargado.
+export function deudaPorPeriodo(D, t, h = hoy()) {
+  const cargos = cargosTarjeta(D, t);
+  const pers = [...new Set([...cargos.map((c) => c.periodo), h.slice(0, 7)])].sort();
+  const out = [];
+  for (const per of pers) {
+    const e = extracto(D, t, per, cargos);
+    let m;
+    if (e.pago < h || e.corte <= h) m = e.pendiente; // vencido o con extracto ya cortado: todo, con intereses
+    else {
+      const enCurso = cicloDePeriodo(t, moverPeriodo(per, -1)).corte < h;
+      const cargado = e.items.filter((c) => c.fechaCompra <= h || (enCurso && c.fijo));
+      m = Math.max(0, sum(cargado, (c) => c.capital) + (enCurso && cargado.length ? e.manejo : 0) - e.pagado);
+    }
+    if (m > 0.5) out.push({ periodo: per, monto: Math.round(m) });
+  }
+  return out;
 }
 
 // Cuánto del cupo está ocupado hoy

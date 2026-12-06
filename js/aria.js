@@ -7,9 +7,10 @@ import * as F from './finanzas.js';
 import * as T from './tiempo.js';
 import * as Nube from './nube.js';
 import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO, categoria } from './store.js';
-import { plata, hoy, sumarDias, fechaBonita, sinTildes, diasEntre } from './util.js';
+import { plata, hoy, sumarDias, fechaBonita, sinTildes, diasEntre, moverPeriodo } from './util.js';
 import { responder, esRuta } from './aria-local.js';
 import { ultimaNoche, resumenSueno } from './salud.js';
+import * as U from './ubicacion.js';
 
 const LLAVE = 'nexo.aria.chat';
 const LLAVE_VOZ = 'nexo.aria.voz';
@@ -70,6 +71,10 @@ Sobre ${nombre}:
 Cómo trabajas:
 - Usas las herramientas para consultar y para anotar. Nunca inventas cifras, horarios ni datos: si no está en la app, lo dices.
 - Si dice que gastó o recibió plata, lo anotas de una con anotar_movimiento, eligiendo la categoría más lógica. Si no dice con qué pagó, no pones el método: se usa el último. Luego lo confirmas en una frase.
+- Si alguien le paga una deuda ("Tomás me pagó", "mi mamá me abonó 20 mil") o él le paga a alguien a quien le debía, usas registrar_abono, nunca anotar_movimiento: el abono ya suma o resta la plata disponible. Si dice que alguien le debe o que prestó o le prestaron plata, usas registrar_prestamo.
+- Si dice cuánta plata tiene de verdad en total ("tengo 53 mil disponibles"), usas cuadrar_plata. Si además pagó algo, primero anotas eso y al final cuadras.
+- Si dice que pagó una tarjeta de crédito ("pagué toda la Bogotá"), usas pagar_tarjeta, nunca anotar_movimiento.
+- Si te pide revisar, verificar o buscar si algo está anotado, usas buscar_movimientos y le cuentas qué hay. No anotas nada a menos que él te lo pida después. Si anotar_movimiento te avisa que ya hay uno igual, se lo dices y no insistes.
 - Si dice "recuérdame…", usas crear_recordatorio con fecha y hora de Colombia. Si no dice la hora, le preguntas.
 - Para mensajes de WhatsApp, preparas el texto con mensaje_whatsapp. Tú no lo puedes enviar: él toca el botón.
 - Si dice que quiere comprarse algo, lo anotas con agregar_deseo (no es un gasto todavía). Cuando lo compre, ahí sí anotar_movimiento.
@@ -105,6 +110,12 @@ function contexto() {
       partes.push(`Sueño (reloj): ${n.fecha === hoy() ? 'anoche' : 'antenoche'} durmió ${T.duracion(n.min)} (${n.ini}–${n.fin}${n.score ? `, puntaje ${n.score}` : ''}); promedio de 7 noches ${T.duracion(Math.round(r7.prom))}, meta ${T.duracion(r7.meta)}${r7.estres != null ? `; estrés promedio ${Math.round(r7.estres)}/100` : ''}.`);
     }
   } catch {}
+  const deben = D.deudas.filter((x) => x.tipo === 'meDeben' && F.saldoDeuda(x) > 0).map((x) => `${x.persona} ${plata(F.saldoDeuda(x))}`);
+  const debo = D.deudas.filter((x) => x.tipo === 'yoDebo' && F.saldoDeuda(x) > 0).map((x) => `${x.persona} ${plata(F.saldoDeuda(x))}`);
+  if (deben.length || debo.length) partes.push(`Deudas con personas: ${deben.length ? `le deben ${deben.join(', ')}` : ''}${deben.length && debo.length ? '; ' : ''}${debo.length ? `él debe a ${debo.join(', ')}` : ''}.`);
+  partes.push(`Sus tarjetas: ${D.tarjetas.map((t) => t.nombre).join(', ')}.`);
+  const u = U.ultima();
+  if (u && U.minutos(u) <= 180) partes.push(`Dónde está (GPS del celular): ${U.texto(u)}.`);
   const recs = (D.recordatorios || []).filter((r) => !r.hecho && r.fecha === hoy());
   if (recs.length) partes.push(`Recordatorios de hoy: ${recs.map((r) => `${T.hora12(T.hm(r.hora))} ${r.texto}`).join('; ')}.`);
   return partes.join('\n');
@@ -128,9 +139,75 @@ export const HERRAMIENTAS = [
         cuotas: { type: 'integer', description: 'Cuotas, si pagó con tarjeta a cuotas' },
         nota: { type: 'string', description: 'Qué fue, en pocas palabras (p. ej. "camisa")' },
         fecha: FECHA,
+        aunque_repetido: { type: 'boolean', description: 'Solo true si ya te avisó que había uno igual y Juan confirmó que es otro distinto' },
       },
       required: ['tipo', 'monto', 'categoria'],
     },
+  },
+  {
+    name: 'registrar_abono',
+    description: 'Anota el pago o abono de una deuda entre Juan y una persona: cuando alguien le paga a Juan lo que le debía ("Tomás me pagó 100 mil", "Mabel me abonó 50") o cuando Juan le paga a alguien a quien le debía. Baja la deuda y ajusta la plata disponible. NO uses anotar_movimiento para esto. Sin monto (o si dice "todo" o "a paz y salvo"), salda la deuda completa.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        persona: { type: 'string', description: 'Nombre de la persona' },
+        sentido: { type: 'string', enum: ['me_pagaron', 'yo_pague'], description: 'me_pagaron: la persona le pagó a Juan. yo_pague: Juan le pagó a la persona.' },
+        monto: { type: 'number', description: 'Pesos. No lo pongas si pagó todo.' },
+        fecha: FECHA,
+        nota: { type: 'string' },
+      },
+      required: ['persona', 'sentido'],
+    },
+  },
+  {
+    name: 'pagar_tarjeta',
+    description: 'Anota que Juan le pagó a una tarjeta de crédito (con plata de su cuenta o efectivo). NO es un gasto: no uses anotar_movimiento para esto. Con todo: true (o sin monto) paga el total que debe la tarjeta, incluidas las cuotas que faltan.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        tarjeta: { type: 'string', description: 'Nombre o banco de la tarjeta' },
+        monto: { type: 'number', description: 'Pesos que pagó, si no fue el total' },
+        todo: { type: 'boolean', description: 'true si pagó todo lo que debía la tarjeta' },
+        fecha: FECHA,
+      },
+      required: ['tarjeta'],
+    },
+  },
+  {
+    name: 'buscar_movimientos',
+    description: 'Busca gastos e ingresos ya anotados. Úsala SIEMPRE que Juan pida revisar, verificar o confirmar si algo está anotado ("¿sí quedó la compra de la Bogotá?"), y antes de anotar algo que pudo haberse anotado ya. Solo consulta: no anota nada.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        texto: { type: 'string', description: 'Palabras de la nota o la categoría ("camisa", "comida", "gasolina")' },
+        tarjeta: { type: 'string', description: 'Nombre o banco de la tarjeta' },
+        monto: { type: 'number', description: 'Monto aproximado (busca ±10 %)' },
+        tipo: { type: 'string', enum: ['gasto', 'ingreso'] },
+        desde: FECHA,
+        hasta: FECHA,
+      },
+    },
+  },
+  {
+    name: 'registrar_prestamo',
+    description: 'Anota una deuda nueva con una persona: alguien le debe a Juan ("mi mamá me debe 50 mil", "le presté 20 mil a Andrés") o Juan le debe a alguien ("le debo 30 mil a Laura", "Carlos me prestó 100"). Para pagos de una deuda que ya existe usa registrar_abono.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        persona: { type: 'string', description: 'Nombre ("Mamá", "Tomás")' },
+        sentido: { type: 'string', enum: ['me_deben', 'yo_debo'] },
+        monto: { type: 'number', description: 'Pesos' },
+        concepto: { type: 'string', description: 'Por qué, si lo dijo' },
+        salio_plata: { type: 'boolean', description: 'true si la plata salió o entró ahora de su bolsillo o cuenta ("le presté", "me prestó"); false si es algo que se debe sin que se moviera plata ahora ("me debe 50 mil")' },
+        fecha: FECHA,
+      },
+      required: ['persona', 'sentido', 'monto'],
+    },
+  },
+  {
+    name: 'cuadrar_plata',
+    description: 'Cuadra la plata disponible de la app (efectivo + cuenta) con la que Juan dice que tiene de verdad ("tengo 53 mil disponibles", "en la cuenta tengo 200 mil y en efectivo 20"). Anota la diferencia como un ajuste. Úsala solo cuando él diga cuánto tiene en total.',
+    input_schema: { type: 'object', properties: { real: { type: 'number', description: 'Pesos que tiene de verdad entre efectivo y cuenta' } }, required: ['real'] },
   },
   {
     name: 'ver_plata',
@@ -171,8 +248,8 @@ export const HERRAMIENTAS = [
   },
   {
     name: 'clima',
-    description: 'Pronóstico del tiempo (lluvia, temperatura) por horas para hoy y los próximos días. Por defecto, Kennedy (Bogotá).',
-    input_schema: { type: 'object', properties: { lugar: { type: 'string', description: 'Ciudad o barrio, si no es Kennedy' }, dias: { type: 'integer', description: '1 a 3' } } },
+    description: 'Pronóstico del tiempo (lluvia, temperatura) por horas para hoy y los próximos días. Por defecto, donde está Juan según el GPS (o Kennedy, Bogotá, si no hay GPS).',
+    input_schema: { type: 'object', properties: { lugar: { type: 'string', description: 'Ciudad o barrio, solo si pregunta por otro lugar' }, dias: { type: 'integer', description: '1 a 3' } } },
   },
   {
     name: 'mensaje_whatsapp',
@@ -246,12 +323,129 @@ export const EJECUTAR = {
       else m.tarjetaId = null;
       S.guardarAjustes({ ultimoMetodo: { metodo: m.metodo, tarjetaId: m.tarjetaId } });
     }
+    // ¿ya está? (pasó: "revisa si está la compra de la Bogotá" y la anotó otra vez)
+    if (!i.aunque_repetido) {
+      const igual = D.movimientos.find((x) => x.tipo === m.tipo && Math.round(x.monto) === monto && Math.abs(diasEntre(x.fecha, m.fecha)) <= 3 && (m.tipo !== 'gasto' || (x.tarjetaId || null) === (m.tarjetaId || null)));
+      if (igual) return { error: `Eso ya está anotado: ${igual.tipo} de ${plata(igual.monto)} en ${categoria(igual.categoria).nombre}${igual.nota ? ` (${igual.nota})` : ''} el ${fechaBonita(igual.fecha, { dia: true })}. No lo anoté otra vez; si es otro distinto, dime "anota otro".` };
+    }
     const g = S.guardarMovimiento(m);
     const con = m.metodo === 'tarjeta' ? `tarjeta ${D.tarjetas.find((t) => t.id === m.tarjetaId)?.nombre}${m.cuotas > 1 ? ` a ${m.cuotas} cuotas` : ''}` : m.metodo === 'cuenta' ? 'cuenta' : 'efectivo';
     const caja = F.cajaHoy(S.get());
     return {
       texto: `Anotado: ${tipo} de ${plata(monto)} en ${categoria(cat).nombre}${m.nota ? ` (${m.nota})` : ''}, ${tipo === 'gasto' ? `con ${con}, ` : ''}${m.fecha === hoy() ? 'hoy' : m.fecha}.${caja !== null ? ` Disponible ahora: ${plata(caja)}.` : ''}`,
       accion: { tipo: 'movimiento', id: g.id, titulo: `${tipo === 'gasto' ? 'Gasto' : 'Ingreso'} · ${categoria(cat).nombre}`, detalle: `${plata(monto)}${m.nota ? ' · ' + m.nota : ''} · ${tipo === 'gasto' ? con : 'ingreso'}` },
+    };
+  },
+
+  registrar_abono(i) {
+    const D = S.get();
+    const tipo = i.sentido === 'yo_pague' ? 'yoDebo' : 'meDeben';
+    const q = sinTildes(i.persona || '').trim();
+    if (!q) return { error: 'Falta la persona' };
+    const es = (d) => { const p = sinTildes(d.persona).trim(); return p === q || p.split(' ')[0] === q.split(' ')[0] || p.includes(q) || q.includes(p); };
+    const deudas = D.deudas.filter((d) => d.tipo === tipo && es(d) && F.saldoDeuda(d) > 0).sort((a, b) => a.fecha.localeCompare(b.fecha));
+    if (!deudas.length) {
+      const otras = D.deudas.filter((d) => d.tipo === tipo && F.saldoDeuda(d) > 0).map((d) => `${d.persona} ${plata(F.saldoDeuda(d))}`);
+      return { error: `No encontré una deuda pendiente ${tipo === 'meDeben' ? 'de' : 'con'} ${i.persona}. ${otras.length ? `${tipo === 'meDeben' ? 'Te deben' : 'Les debes a'}: ${otras.join(', ')}.` : ''} Si fue otra cosa, se anota como ingreso o gasto.`.trim() };
+    }
+    const saldo = deudas.reduce((s, d) => s + F.saldoDeuda(d), 0);
+    const pide = Number(i.monto) > 0 ? Math.round(Number(i.monto)) : saldo;
+    const sobra = Math.max(0, pide - saldo), total = pide - sobra;
+    const fecha = fechaOk(i.fecha), abonos = [];
+    let resta = total;
+    for (const d of deudas) {
+      if (resta <= 0) break;
+      const x = Math.min(resta, F.saldoDeuda(d));
+      const a = S.abonar(d.id, x, fecha, i.nota || '');
+      abonos.push({ deudaId: d.id, id: a.id });
+      resta -= x;
+    }
+    const queda = saldo - total, quien = deudas[0].persona;
+    const caja = F.cajaHoy(S.get());
+    return {
+      texto: `Listo, abono de ${plata(total)} ${tipo === 'meDeben' ? `de ${quien}` : `a ${quien}`}. ${queda > 0 ? `${tipo === 'meDeben' ? `${quien} todavía te debe` : `Todavía le debes a ${quien}`} ${plata(queda)}.` : `${tipo === 'meDeben' ? quien : 'Quedaste'} a paz y salvo${tipo === 'meDeben' ? ' contigo' : ` con ${quien}`}.`}${sobra ? ` Ojo: fueron ${plata(sobra)} más de lo que se debía; eso no lo anoté (si es plata aparte, anótalo como ingreso).` : ''}${caja !== null ? ` Disponible ahora: ${plata(caja)}.` : ''}`,
+      accion: { tipo: 'abono', abonos, titulo: `Abono · ${quien}`, detalle: `${plata(total)} · ${queda > 0 ? `quedan ${plata(queda)}` : 'paz y salvo'}` },
+    };
+  },
+
+  pagar_tarjeta(i) {
+    const D = S.get();
+    const t = buscarTarjeta(D, i.tarjeta);
+    if (!t) return { error: `No encontré la tarjeta "${i.tarjeta}". Tarjetas: ${D.tarjetas.map((x) => x.nombre).join(', ')}` };
+    const fecha = fechaOk(i.fecha);
+    const partes = F.deudaPorPeriodo(D, t, fecha);
+    const deuda = partes.reduce((s, p) => s + p.monto, 0);
+    const todo = !!i.todo || !(Number(i.monto) > 0);
+    if (todo && deuda <= 0) return { error: `La tarjeta ${t.nombre} ya está en $0: no hay nada que pagar.` };
+    let resta = todo ? deuda : Math.round(Number(i.monto));
+    const pagado = resta, pagos = [];
+    for (const p of partes) {
+      if (resta <= 0) break;
+      const x = Math.min(resta, p.monto);
+      pagos.push(S.pagarTarjeta({ tarjetaId: t.id, periodo: p.periodo, monto: x, fecha, ...(todo ? { total: true } : {}) }).id);
+      resta -= x;
+    }
+    // si pagó más de lo que debía, queda como saldo a favor en el siguiente extracto
+    if (resta > 0) {
+      const ult = partes.length ? partes[partes.length - 1].periodo : fecha.slice(0, 7);
+      pagos.push(S.pagarTarjeta({ tarjetaId: t.id, periodo: moverPeriodo(ult, 1), monto: resta, fecha }).id);
+    }
+    const queda = Math.max(0, deuda - pagado);
+    const caja = F.cajaHoy(S.get());
+    return {
+      texto: `Anotado el pago de ${plata(pagado)} a la tarjeta ${t.nombre}. ${queda > 0 ? `Todavía debe ${plata(queda)}.` : resta > 0 ? `Quedó en $0 y con ${plata(resta)} a favor.` : 'Quedó en $0.'}${caja !== null ? ` Disponible ahora: ${plata(caja)}.` : ''}`,
+      accion: { tipo: 'pagoTarjeta', pagos, titulo: `Pago · ${t.nombre}`, detalle: `${plata(pagado)}${queda > 0 ? ` · quedan ${plata(queda)}` : ' · en $0'}` },
+    };
+  },
+
+  buscar_movimientos(i) {
+    const D = S.get();
+    const f = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(x || '') ? x : null);
+    const desde = f(i.desde) || sumarDias(hoy(), -45), hasta = f(i.hasta) || hoy();
+    const tj = i.tarjeta ? buscarTarjeta(D, i.tarjeta) : null;
+    if (i.tarjeta && !tj) return { error: `No encontré la tarjeta "${i.tarjeta}". Tarjetas: ${D.tarjetas.map((t) => t.nombre).join(', ')}` };
+    const monto = Number(i.monto) || 0;
+    const base = D.movimientos.filter((m) => m.fecha >= desde && m.fecha <= hasta && (!i.tipo || m.tipo === i.tipo) && (!tj || m.tarjetaId === tj.id) && (!monto || Math.abs(m.monto - monto) <= monto * 0.1));
+    const palabras = sinTildes(i.texto || '').split(/\s+/).filter((w) => w.length > 2 && !['compra', 'compras', 'gasto', 'gastos', 'pago', 'tarjeta', 'banco'].includes(w));
+    const conTexto = palabras.length ? base.filter((m) => palabras.some((w) => sinTildes(`${m.nota || ''} ${categoria(m.categoria).nombre} ${m.categoria}`).includes(w))) : base;
+    const ms = (conTexto.length ? conTexto : base).sort((a, b) => b.fecha.localeCompare(a.fecha)).slice(0, 15);
+    const linea = (m) => `- ${fechaBonita(m.fecha, { dia: true })}: ${m.tipo} de ${plata(m.monto)} en ${categoria(m.categoria).nombre}${m.nota ? ` (${m.nota})` : ''}${m.tipo === 'gasto' ? `, con ${m.metodo === 'tarjeta' ? `la ${D.tarjetas.find((t) => t.id === m.tarjetaId)?.nombre || 'tarjeta'}${m.cuotas > 1 ? ` a ${m.cuotas} cuotas` : ''}` : m.metodo}` : ''}${m.previa ? ' (anterior a la app, del extracto)' : ''}`;
+    if (!ms.length) return { texto: `No hay nada anotado así entre ${fechaBonita(desde)} y ${fechaBonita(hasta)}.` };
+    return { texto: `${palabras.length && !conTexto.length ? `Ninguno dice "${i.texto}", pero esto es lo que cumple lo demás` : `Encontré ${ms.length}${ms.length === 15 ? ' (los más recientes)' : ''}`} entre ${fechaBonita(desde)} y ${fechaBonita(hasta)}:\n${ms.map(linea).join('\n')}` };
+  },
+  registrar_prestamo(i) {
+    const D = S.get();
+    const monto = Math.round(Number(i.monto) || 0);
+    if (monto <= 0) return { error: 'Falta el monto' };
+    const nombre = String(i.persona || '').trim();
+    if (!nombre) return { error: 'Falta la persona' };
+    const tipo = i.sentido === 'yo_debo' ? 'yoDebo' : 'meDeben';
+    // si ya existe esa persona, se usa su nombre tal cual (así sus deudas quedan juntas)
+    const q = sinTildes(nombre);
+    const ya = D.deudas.find((d) => { const p = sinTildes(d.persona); return p === q || p.split(' ')[0] === q.split(' ')[0]; });
+    const persona = ya ? ya.persona : nombre.charAt(0).toUpperCase() + nombre.slice(1);
+    const d = S.guardarDeuda({ tipo, persona, concepto: String(i.concepto || '').trim(), monto, fecha: fechaOk(i.fecha), afectaCaja: !!i.salio_plata, abonos: [] });
+    const total = S.get().deudas.filter((x) => x.tipo === tipo && x.persona === persona).reduce((s, x) => s + F.saldoDeuda(x), 0);
+    return {
+      texto: `Anotado: ${tipo === 'meDeben' ? `${persona} te debe` : `le debes a ${persona}`} ${plata(monto)}${d.concepto ? ` (${d.concepto})` : ''}.${total > monto ? ` En total ${tipo === 'meDeben' ? 'te debe' : 'le debes'} ${plata(total)}.` : ''}${d.afectaCaja ? (tipo === 'meDeben' ? ' Ya lo resté de tu plata disponible.' : ' Ya lo sumé a tu plata disponible.') : ''}`,
+      accion: { tipo: 'deuda', id: d.id, titulo: tipo === 'meDeben' ? `${persona} te debe` : `Le debes a ${persona}`, detalle: `${plata(monto)}${d.concepto ? ' · ' + d.concepto : ''}` },
+    };
+  },
+
+  cuadrar_plata(i) {
+    const real = Math.round(Number(i.real));
+    if (!(real >= 0)) return { error: 'Dime cuánto tienes de verdad' };
+    let caja = F.cajaHoy(S.get());
+    if (caja === null) { // sin "Plata de antes" este mes: se crea en cero y se cuadra con el ajuste
+      S.guardarMovimiento({ tipo: 'ingreso', monto: 0, categoria: 'saldo_anterior', metodo: 'cuenta', tarjetaId: null, cuotas: 1, fecha: hoy().slice(0, 8) + '01', nota: 'Plata con la que empezaste el mes' });
+      caja = F.cajaHoy(S.get());
+    }
+    const dif = real - caja;
+    if (Math.abs(dif) < 500) return { texto: `Ya cuadra: la app dice ${plata(caja)}.` };
+    const g = S.guardarMovimiento({ tipo: dif > 0 ? 'ingreso' : 'gasto', monto: Math.abs(dif), categoria: dif > 0 ? 'otros_ingresos' : 'otros', metodo: 'efectivo', tarjetaId: null, cuotas: 1, fecha: hoy(), nota: 'Ajuste para cuadrar con la plata real', ajuste: true });
+    return {
+      texto: `Cuadrado: la app decía ${plata(caja)} y tienes ${plata(real)}, así que anoté un ajuste de ${dif > 0 ? '+' : '−'}${plata(Math.abs(dif))}. Si es mucho, puede que falte anotar algún gasto o ingreso.`,
+      accion: { tipo: 'movimiento', id: g.id, titulo: 'Ajuste de plata', detalle: `${dif > 0 ? '+' : '−'}${plata(Math.abs(dif))} · ahora ${plata(real)}` },
     };
   },
 
@@ -327,8 +521,10 @@ export const EJECUTAR = {
   },
 
   async clima(i) {
-    let lugar = KENNEDY;
-    if (i.lugar && !/kennedy/i.test(i.lugar)) {
+    const gps = U.ultima();
+    let lugar = gps && U.minutos(gps) <= 180 ? { nombre: [gps.barrio, gps.localidad].filter(Boolean)[0] || 'donde estás', lat: gps.lat, lon: gps.lon } : KENNEDY;
+    if (i.lugar && /kennedy/i.test(i.lugar)) lugar = KENNEDY;
+    else if (i.lugar && !/aqui|donde estoy/i.test(sinTildes(i.lugar))) {
       const g = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(i.lugar)}&count=1&language=es&countryCode=CO`).then((r) => r.json()).catch(() => null);
       const x = g?.results?.[0];
       if (!x) return { error: `No encontré "${i.lugar}"` };
@@ -401,8 +597,10 @@ export const EJECUTAR = {
 
 // Deshacer lo que hizo una herramienta (desde la tarjeta del chat)
 export function deshacer(accion) {
-  const quitarDe = { movimiento: S.borrarMovimiento, recordatorio: S.borrarRecordatorio, tarea: S.borrarTarea, evento: S.borrarEvento, deseo: S.borrarDeseo };
+  const quitarDe = { deuda: S.borrarDeuda, movimiento: S.borrarMovimiento, recordatorio: S.borrarRecordatorio, tarea: S.borrarTarea, evento: S.borrarEvento, deseo: S.borrarDeseo };
   quitarDe[accion.tipo]?.(accion.id);
+  if (accion.tipo === 'abono') for (const a of accion.abonos || []) S.quitarAbono(a.deudaId, a.id);
+  if (accion.tipo === 'pagoTarjeta') for (const id of accion.pagos || []) S.borrarPagoTarjeta(id);
   accion.deshecho = true;
   guardar();
   if (accion.tipo === 'recordatorio') Nube.sincronizar();

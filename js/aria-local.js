@@ -8,6 +8,8 @@ import { plata, hoy, sumarDias, fechaBonita, sinTildes } from './util.js';
 import * as Sa from './salud.js';
 import * as Rs from './resumen.js';
 import * as Dm from './domicilios.js';
+import * as U from './ubicacion.js';
+import { categoria } from './store.js';
 
 const DIAS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
 const DIAS_TXT = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
@@ -121,6 +123,28 @@ async function climaTexto(n) {
   return `${cuando} no se ve lluvia (máximo ${max} %). Entre ${tmin}° y ${tmax}°${tmin <= 11 ? ', eso sí, abrígate para la madrugada' : ''}.`;
 }
 
+// La tarjeta que nombra (por nombre, banco o palabra clave: "la Bogotá", "la Nu")
+// cifras de plata dichas: "20 mil", "50k", "2 palos", "$30.000", "35000"
+const DINERO = /\b(mil|k|lucas?|palos?|millon|millones|pesos)\b|\$|\b\d{4,}\b|\b\d{1,3}[.,]\d{3}\b/;
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function aliasTarjeta(t) {
+  const xs = [t.nombre, t.banco, ...String(t.alias || '').split(',')].map((x) => sinTildes(x || '').trim()).filter((x) => x.length > 1);
+  for (const w of sinTildes(t.nombre || '').split(/\s+/)) if (w.length > 3 && !['banco', 'tarjeta', 'credito'].includes(w)) xs.push(w);
+  return [...new Set(xs)].sort((a, b) => b.length - a.length);
+}
+function tarjetaEn(n, D) {
+  for (const t of D.tarjetas) for (const a of aliasTarjeta(t)) if (new RegExp(`\\b${escRe(a)}\\b`).test(n)) return t;
+  return null;
+}
+// "pagué toda la Bogotá", "le aboné 200 mil a la Nu" (pero no "pagué un almuerzo con la Nu" ni "voy a pagar…")
+function tarjetaPagada(n, D) {
+  const entre = '(?:\\s+(?:\\$?\\d[\\d.,]*|k|mil|millon|millones|palos?|todo|toda|el|la|lo|total|de|del|a|al|tarjeta|banco|saldo|completa|completo|ya))*';
+  for (const t of D.tarjetas) for (const a of aliasTarjeta(t)) {
+    if (new RegExp(`\\b(?:ya\\s+)?(?:pague|abone|cancele|le meti|le abone|le pague)\\b${entre}\\s+${escRe(a)}\\b`).test(n)) return t;
+  }
+  return null;
+}
+
 // ¿Juan dictó direcciones para una ruta? (una sola con "voy", "ruta", "pedido"…; dos o más, siempre)
 function pedidosRuta(texto) {
   const ps = Dm.pedidosDeTexto(texto);
@@ -194,10 +218,10 @@ export async function responder(textoOriginal, EJECUTAR) {
   const ped = pedidosRuta(orig);
   if (ped) {
     const d = Dm.cargar();
-    const s = Dm.nuevaSalida(d, ped);
+    const s = Dm.nuevaSalida(d, ped, U.posReciente());
     const lista = s.pedidos.map((p, i) => `${i + 1}. ${p.dir}${p.detalle ? ` (${p.detalle})` : ''}${p.pos ? '' : ' — esta no la ubico, va al final'}`).join('\n');
-    di(`Listo, ${s.pedidos.length === 1 ? 'una parada' : `${s.pedidos.length} paradas`}, de la más cerca a la más lejos${d.tienda ? ' de la tienda' : ''}:\n${lista}${d.tienda ? '' : '\nOjo: pon la dirección de tu tienda en Domicilios para ordenarlas desde ahí.'}`);
-    out.push({ de: 'accion', accion: { tipo: 'mapa', titulo: 'Ruta en Google Maps', detalle: `${s.pedidos.length} ${s.pedidos.length === 1 ? 'parada' : 'paradas'} en ese orden`, url: Dm.enlaceMapsRuta(d.tienda, s.pedidos) } });
+    di(`Listo, ${s.pedidos.length === 1 ? 'una parada' : `${s.pedidos.length} paradas`}, de la más cerca a la más lejos${s.desdeGps ? ' de donde estás' : d.tienda ? ' de la tienda' : ''}:\n${lista}${s.desdeGps || d.tienda ? '' : '\nOjo: activa el GPS o pon la dirección de tu tienda en Domicilios para ordenarlas desde ahí.'}`);
+    out.push({ de: 'accion', accion: { tipo: 'mapa', titulo: 'Ruta en Google Maps', detalle: `${s.pedidos.length} ${s.pedidos.length === 1 ? 'parada' : 'paradas'} en ese orden`, url: Dm.enlaceMapsRuta(s.desdeGps ? '' : d.tienda, s.pedidos) } });
     out.push({ de: 'accion', accion: { tipo: 'abrir', titulo: 'Domicilios', detalle: 'Waze, llamar y tiempos de cada pedido', url: '#domicilios' } });
     return out;
   }
@@ -220,27 +244,106 @@ export async function responder(textoOriginal, EJECUTAR) {
     return out;
   }
   // domicilios
-  if (/\b(domicilios?|nueva salida|tengo \w+ pedidos|ruta de (los )?pedidos|modo trabajo)\b/.test(n) && !/\b(gaste|pague|compre)\b/.test(n)) {
+  if (/\b(domicilios?|nueva salida|tengo \w+ pedidos|ruta de (los )?pedidos|modo trabajo)\b/.test(n) && !/\b(gaste|pague|compre|pagaron|gane|me hice|hice|recibi|propinas?|cuanto)\b/.test(n) && !DINERO.test(n)) {
     di('Abre Domicilios, tómale foto a la pantalla de las comandas y te armo la ruta.');
     out.push({ de: 'accion', accion: { tipo: 'abrir', titulo: 'Domicilios', detalle: 'Foto de la pantalla → ruta en Waze', url: '#domicilios' } });
     return out;
   }
 
+  // "¿cuánto le debo a Mabel?", "¿cuánto me debe Tomás?", "¿quién me debe?"
+  const sinMonto = !(interpretar(orig, D).monto > 0);
+  if (/\b(cuanto|que|quien|quienes)\b.*\b(debo|debe|deben|le debo)\b/.test(n) && !/\b(gaste|pague|compre)\b/.test(n) && sinMonto) {
+    const abiertas = D.deudas.filter((d) => F.saldoDeuda(d) > 0);
+    const n2 = n.replace(/\b(mi )?(madre|mami|cucha)\b/, 'mama').replace(/\b(mi )?(padre|papi|cucho)\b/, 'papa');
+    const quien = abiertas.find((d) => new RegExp(`(^|[^a-z])${escRe(sinTildes(d.persona).toLowerCase().split(' ')[0])}($|[^a-z])`).test(n2));
+    const sumaDe = (xs) => xs.reduce((a, d) => a + F.saldoDeuda(d), 0);
+    if (quien) {
+      const suyas = abiertas.filter((d) => sinTildes(d.persona) === sinTildes(quien.persona));
+      const meDebe = sumaDe(suyas.filter((d) => d.tipo === 'meDeben')), lesDebo = sumaDe(suyas.filter((d) => d.tipo === 'yoDebo'));
+      di([meDebe ? `${quien.persona} te debe ${plata(meDebe)}` : '', lesDebo ? `${meDebe ? 'y tú le debes' : `Le debes a ${quien.persona}`} ${plata(lesDebo)}` : ''].filter(Boolean).join(' ') + '.');
+    } else if (!abiertas.length) di('No hay deudas pendientes: nadie te debe y no le debes a nadie.');
+    else {
+      const lista = (tipo) => abiertas.filter((d) => d.tipo === tipo).map((d) => `${d.persona} ${plata(F.saldoDeuda(d))}`).join(', ');
+      const md = lista('meDeben'), yd = lista('yoDebo');
+      di([md ? `Te deben: ${md}.` : 'Nadie te debe.', yd ? `Tú debes: ${yd}.` : 'Tú no le debes a nadie.'].join(' '));
+    }
+    out.push({ de: 'accion', accion: { tipo: 'abrir', titulo: 'Deudas', detalle: 'Quién te debe y a quién le debes', url: '#deudas' } });
+    return out;
+  }
+  // "¿cuánto gasté hoy / esta semana / este mes?"
+  if (/\b(cuanto|que)\b.*\b(gaste|he gastado|llevo gastado|gastado|gastos)\b/.test(n) && sinMonto) {
+    const desde = /\bhoy\b/.test(n) ? hoy() : /\bayer\b/.test(n) ? sumarDias(hoy(), -1) : /\bsemana\b/.test(n) ? T.lunesDe(hoy()) : hoy().slice(0, 7) + '-01';
+    const hasta = /\bayer\b/.test(n) ? desde : hoy();
+    const gs = (D.movimientos || []).filter((m) => m.tipo === 'gasto' && !m.ajuste && m.fecha >= desde && m.fecha <= hasta);
+    const total = gs.reduce((a, m) => a + (Number(m.monto) || 0), 0);
+    const porCat = {};
+    for (const m of gs) porCat[m.categoria || 'otros'] = (porCat[m.categoria || 'otros'] || 0) + (Number(m.monto) || 0);
+    const top = Object.entries(porCat).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([c, v]) => `${categoria(c).nombre.toLowerCase()} ${plata(v)}`).join(', ');
+    const cuando = /\bhoy\b/.test(n) ? 'hoy' : /\bayer\b/.test(n) ? 'ayer' : /\bsemana\b/.test(n) ? 'esta semana' : 'este mes';
+    di(gs.length ? `${cap(cuando)} ${cuando === 'ayer' ? 'gastaste' : 'llevas'} ${plata(total)}${cuando === 'ayer' ? '' : ' en gastos'} (${gs.length} ${gs.length === 1 ? 'movimiento' : 'movimientos'})${top ? `; lo que más: ${top}` : ''}.` : `${cap(cuando)} no tienes gastos anotados.`);
+    out.push({ de: 'accion', accion: { tipo: 'abrir', titulo: 'Movimientos', detalle: 'Todo lo anotado', url: '#movimientos' } });
+    return out;
+  }
+
+  // revisar si algo está anotado (no anota nada)
+  if (/\b(revisa|revisame|verifica|verificame|confirma|confirmame|busca|buscame)\b/.test(n) || /\b(esta|quedo|estaba) anotad[oa]\b|\bsi (esta|quedo|estaba)\b.*\b(compra|gasto|ingreso|pago)\b/.test(n)) {
+    const rb = interpretar(orig, D);
+    const tj = tarjetaEn(n, D);
+    const texto = rb.categoria ? categoria(rb.categoria).nombre : '';
+    await usar('buscar_movimientos', { ...(tj ? { tarjeta: tj.nombre } : {}), ...(rb.monto > 0 ? { monto: rb.monto } : {}), ...(texto ? { texto } : {}) }, (x) => x.texto.replace(/^Encontré/, 'Esto es lo que hay anotado. Encontré'));
+    return out;
+  }
+
+  // "tengo 53 mil disponibles": cuadrar la plata de la app con la real
+  if (/\b(tengo|me quedan|me queda|hay)\b.*\b(disponibles?|en total|entre efectivo y cuenta|de plata|en plata)\b/.test(n) && !/\?|\b(cuanto|cuanta)\b/.test(n)) {
+    const rc = interpretar(orig, D);
+    if (rc.monto > 0) { await usar('cuadrar_plata', { real: rc.monto }, (x) => x.texto); return out; }
+  }
+
+  // pago de una tarjeta de crédito (no es un gasto)
+  const tPagada = tarjetaPagada(n, D);
+  if (tPagada) {
+    const rp = interpretar(orig, D);
+    const todo = /\b(todo|toda|total|completa|completo)\b/.test(n) || !(rp.monto > 0);
+    await usar('pagar_tarjeta', { tarjeta: tPagada.nombre, ...(todo ? { todo: true } : { monto: rp.monto }), fecha: rp.fecha }, (x) => x.texto.replace(/ Disponible ahora/, ' Te quedan disponibles'));
+    return out;
+  }
+
   // plata: gastos e ingresos
   const r = interpretar(orig, D);
+  // ¿de verdad habla de plata? ("tengo 3 pedidos" no es un gasto de 3 pesos)
+  const hayPlata = DINERO.test(n) || /\b(gaste|gastamos|gastado|pague|compre|invirti|pagaron|pago|gane|cobre|recibi|abono|abone|debe|debo|deben|preste|presto|me hice|ingreso|quincena|sueldo|nomina|salario)\b/.test(n);
+  if (!hayPlata) r.monto = 0;
+  // "los 100" = 100 mil (nadie anota 100 pesos)
+  if (r.monto > 0 && r.monto < 1000 && Number.isInteger(r.monto)) r.monto *= 1000;
+  // "Tomás me pagó todo" (sin monto): salda la deuda
+  if (r.tipo === 'abono' && r.persona && !(r.monto > 0) && /\b(todo|completo|completa|paz y salvo|lo que (?:me|le) debia)\b/.test(n)) {
+    await usar('registrar_abono', { persona: r.persona, sentido: r.sub === 'yoDebo' ? 'yo_pague' : 'me_pagaron', fecha: r.fecha }, (y) => y.texto.replace(/ Disponible ahora/, ' Te quedan disponibles'));
+    return out;
+  }
   if (r.monto > 0 && !/\b(cuanto|como voy|queda)\b/.test(n)) {
-    if (r.tipo === 'prestamo' || r.tipo === 'abono') {
-      out.push({ de: 'accion', accion: { tipo: 'abrir', titulo: r.tipo === 'prestamo' ? 'Préstamo' : 'Abono', detalle: `${plata(r.monto)}${r.persona ? ' · ' + r.persona : ''}`, url: `#nuevo?t=${encodeURIComponent(orig)}` } });
-      di('Eso es un préstamo o un abono. Revísalo y guárdalo con el botón, para que quede bien la deuda.');
+    // abonos y préstamos van a la deuda de la persona (antes quedaban como ingreso suelto: pasó con Tomás)
+    if (r.tipo === 'abono' && r.persona) {
+      const x = await usar('registrar_abono', { persona: r.persona, monto: r.monto, sentido: r.sub === 'yoDebo' ? 'yo_pague' : 'me_pagaron', fecha: r.fecha }, (y) => y.texto.replace(/ Disponible ahora/, ' Te quedan disponibles'));
+      if (!x) out.push({ de: 'accion', accion: { tipo: 'abrir', titulo: 'Abono', detalle: `${plata(r.monto)} · ${r.persona}`, url: `#nuevo?t=${encodeURIComponent(orig)}` } });
       return out;
     }
-    const SOBRA = new Set(['me', 'yo', 'ya', 'gaste', 'pague', 'compre', 'invirti', 'pagaron', 'gastamos', 'aria', 'nexo']);
+    if (r.tipo === 'prestamo' && r.persona) {
+      await usar('registrar_prestamo', { persona: r.persona, monto: r.monto, sentido: r.sub === 'yoDebo' ? 'yo_debo' : 'me_deben', fecha: r.fecha, salio_plata: /\b(preste|presto)\b/.test(n) }, (y) => y.texto);
+      return out;
+    }
+    if (r.tipo === 'prestamo' || r.tipo === 'abono') {
+      out.push({ de: 'accion', accion: { tipo: 'abrir', titulo: r.tipo === 'prestamo' ? 'Préstamo' : 'Abono', detalle: `${plata(r.monto)}${r.persona ? ' · ' + r.persona : ''}`, url: `#nuevo?t=${encodeURIComponent(orig)}` } });
+      di('Eso es un préstamo o un abono, pero no supe de quién. Revísalo y guárdalo con el botón.');
+      return out;
+    }
+    const SOBRA = new Set(['anota', 'anotame', 'apunta', 'apuntame', 'pon', 'ponme', 'agrega', 'otro', 'otra', 'me', 'yo', 'ya', 'gaste', 'pague', 'compre', 'invirti', 'pagaron', 'gastamos', 'aria', 'nexo']);
     const PREP = new Set(['en', 'de', 'por', 'con', 'para', 'un', 'una', 'unos', 'unas', 'el', 'la', 'los', 'las']);
     const pal = String(r.nota || '').split(/\s+/).filter((w) => w && !SOBRA.has(sinTildes(w)));
     while (pal.length && PREP.has(sinTildes(pal[0]))) pal.shift();
     const nota = cap(pal.join(' '));
     const tj = r.tarjetaId ? D.tarjetas.find((t) => t.id === r.tarjetaId)?.nombre : null;
-    await usar('anotar_movimiento', { tipo: r.tipo, monto: r.monto, categoria: r.categoria || (r.tipo === 'ingreso' ? 'otros_ingresos' : 'otros'), metodo: r.metodo || undefined, tarjeta: tj || undefined, cuotas: r.cuotas, nota, fecha: r.fecha },
+    await usar('anotar_movimiento', { tipo: r.tipo, monto: r.monto, categoria: r.categoria || (r.tipo === 'ingreso' ? 'otros_ingresos' : 'otros'), metodo: r.metodo || undefined, tarjeta: tj || undefined, cuotas: r.cuotas, nota, fecha: r.fecha, aunque_repetido: /\b(otro|otra|de nuevo|otra vez)\b/.test(n) },
       (x) => x.texto.replace(/^Anotado: /, 'Anotado: ').replace(/Disponible ahora/, 'Te quedan disponibles'));
     if (!r.categoria) di('No supe la categoría y lo dejé en "Otros". Si quieres, tócalo en Movimientos y lo cambias.');
     return out;

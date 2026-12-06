@@ -161,7 +161,9 @@ export function interpretar(texto, D) {
     { re: new RegExp(`\\b${NOMBRE}\\s+me\\s+presto\\b`), tipo: 'prestamo', sub: 'yoDebo' },
     { re: new RegExp(`\\bme\\s+presto\\s+${NOMBRE}\\b`), tipo: 'prestamo', sub: 'yoDebo' },
   ];
-  const PARAR = new Set(['le', 'me', 'a', 'de', 'por', 'el', 'la', 'que', 'y', 'en']);
+  const PARAR = new Set(['le', 'me', 'a', 'de', 'por', 'el', 'la', 'que', 'y', 'en', 'mi', 'mis', 'tu']);
+  // "mi madre", "mi mamá" → Mamá; "mi papá" → Papá
+  const FAMILIA = { madre: 'Mamá', mama: 'Mamá', mami: 'Mamá', cucha: 'Mamá', padre: 'Papá', papa: 'Papá', papi: 'Papá', cucho: 'Papá' };
   for (const rg of reglas) {
     const m = t.match(rg.re);
     if (!m) continue;
@@ -172,7 +174,7 @@ export function interpretar(texto, D) {
     if (partes.length > 1 && !personas.some((p) => sinTildes(p) === nombre)) nombre = partes[0];
     // recuperar mayúsculas/tildes del texto original
     const enOriginal = original.match(new RegExp(`\\b(${nombre.split('').map((c) => `[${c}${c.toUpperCase()}${({ a: 'áÁ', e: 'éÉ', i: 'íÍ', o: 'óÓ', u: 'úÚ', n: 'ñÑ' })[c] || ''}]`).join('')})\\b`, 'u'));
-    r.persona = buscarPersona(enOriginal ? enOriginal[1] : nombre);
+    r.persona = buscarPersona(FAMILIA[nombre] || (enOriginal ? enOriginal[1] : nombre));
     r.tipo = rg.tipo; r.sub = rg.sub;
     if (rg.tipo === 'abono') { const d = deudaDe(r.persona, rg.sub); r.deudaId = d ? d.id : null; }
     quitar(m[0]);

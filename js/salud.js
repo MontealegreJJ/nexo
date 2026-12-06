@@ -169,3 +169,53 @@ export function resumenSueno(D, hasta = hoy(), dias = 7) {
 export const ultimaNoche = (D) => [...(D.noches || [])].sort((a, b) => b.fecha.localeCompare(a.fecha))[0] || null;
 export const ultimoDato = (D) => [...(D.noches || []), ...(D.vitales || [])].map((x) => x.fecha).sort().pop() || null;
 export { minDe };
+
+// ---------- datos que llegan solos (HC Webhook → Supabase) ----------
+// filas: [{tipo, t, dato}] de la tabla nexo_salud. Devuelve {noches, vitales} solo con los días desde "desde".
+const ETAPA = (e) => {
+  const s = String(e).toLowerCase(), n = Number(e);
+  if (/deep|profund/.test(s) || n === 5) return 'profundo';
+  if (/rem/.test(s) || n === 6) return 'rem';
+  if (/light|ligero/.test(s) || n === 4) return 'ligero';
+  if (/awake|out_of_bed|despiert/.test(s) || n === 1 || n === 3 || n === 7) return 'despierto';
+  return null;
+};
+export function desdeWebhook(filas, desde) {
+  const noches = {}, dias = {};
+  const dia = (d) => (dias[iso(d)] ||= { fs: 0, fn: 0, fcMin: Infinity, fcMax: 0, os: 0, on: 0, oMin: Infinity, pasos: 0, hayPasos: false, reposo: [] });
+  const sesiones = filas.filter((f) => f.tipo === 'sueno').map((f) => ({ a: new Date(f.dato.a), b: new Date(f.dato.b), etapas: f.dato.etapas || [] })).sort((x, y) => x.a - y.a);
+  for (const s of sesiones) {
+    const min = (s.b - s.a) / 60000;
+    if (min < 15) continue;
+    const siesta = min < 180 && s.a.getHours() >= 10 && s.a.getHours() < 19;
+    const f = iso(s.b);
+    const n = (noches[f] ||= { fecha: f, a: s.a, b: s.b, min: 0, siestaMin: 0, profundo: 0, rem: 0, ligero: 0, despierto: 0 });
+    if (siesta) { n.siestaMin += Math.round(min); continue; }
+    if (!n.min) { n.a = s.a; n.b = s.b; }
+    if (s.a < n.a) n.a = s.a; if (s.b > n.b) n.b = s.b;
+    n.min += Math.round(min);
+    for (const x of s.etapas) { const k = ETAPA(x.e); if (k) n[k] += (x.b - x.a) / 60000; }
+  }
+  for (const f of filas) {
+    const d = new Date(f.t), x = f.dato || {};
+    if (f.tipo === 'pulso' && x.avg > 25) { const y = dia(d); y.fs += x.avg; y.fn++; if (x.min > 25) y.fcMin = Math.min(y.fcMin, x.min); y.fcMax = Math.max(y.fcMax, x.max || x.avg); }
+    else if (f.tipo === 'oxigeno' && x.avg > 60) { const y = dia(d); y.os += x.avg; y.on++; y.oMin = Math.min(y.oMin, x.min > 60 ? x.min : x.avg); }
+    else if (f.tipo === 'pasos' && x.n >= 0) { const y = dia(d); y.pasos += x.n; y.hayPasos = true; }
+    else if (f.tipo === 'reposo' && x.bpm > 25) dia(d).reposo.push(x.bpm);
+  }
+  const limpio = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v != null));
+  const r1 = (v) => Math.round(v * 10) / 10;
+  return {
+    noches: Object.values(noches).filter((n) => n.fecha >= desde && n.min >= 60).map((n) => limpio({
+      id: 'noche-' + n.fecha, fecha: n.fecha, ini: hhmm(n.a), fin: hhmm(n.b), min: n.min, siestaMin: n.siestaMin || 0,
+      profundo: Math.round(n.profundo), rem: Math.round(n.rem), ligero: Math.round(n.ligero), despierto: Math.round(n.despierto), auto: true,
+    })),
+    vitales: Object.entries(dias).filter(([f]) => f >= desde).map(([f, y]) => limpio({
+      id: 'vital-' + f, fecha: f,
+      fc: y.fn ? r1(y.fs / y.fn) : null, fcMin: Number.isFinite(y.fcMin) ? Math.round(y.fcMin) : null, fcMax: y.fcMax ? Math.round(y.fcMax) : null,
+      fcReposo: y.reposo.length ? Math.round(sum(y.reposo) / y.reposo.length) : null,
+      spo2: y.on ? r1(y.os / y.on) : null, spo2Min: Number.isFinite(y.oMin) ? Math.round(y.oMin) : null,
+      pasos: y.hayPasos ? Math.round(y.pasos) : null,
+    })).filter((v) => v.fc || v.spo2 || v.pasos),
+  };
+}

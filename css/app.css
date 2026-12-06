@@ -634,3 +634,7 @@ body[data-planeta="domicilios"] .fab { display: none; }
 /* v30: dictar direcciones */
 .btn.oyendo { border-color: var(--oro, #f5a524); box-shadow: 0 0 0 2px rgba(245, 165, 36, .35), 0 0 18px rgba(245, 165, 36, .35); animation: oyendo-b 1.2s ease-in-out infinite alternate; }
 @keyframes oyendo-b { from { box-shadow: 0 0 0 2px rgba(245, 165, 36, .25), 0 0 8px rgba(245, 165, 36, .2); } to { box-shadow: 0 0 0 3px rgba(245, 165, 36, .6), 0 0 22px rgba(245, 165, 36, .5); } }
+/* reloj automático: dirección y clave para copiar */
+.copiar { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
+.copiar code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 11px; padding: 6px 8px; border-radius: 6px; background: rgba(255, 150, 40, .08); color: var(--texto); }
+#reloj-auto details summary { cursor: pointer; color: var(--p1, var(--acento)); margin: 6px 0; }

@@ -170,6 +170,77 @@ export async function probarAviso() {
   if (!data?.enviados) throw new Error('El servidor no encontró este dispositivo registrado. Toca "Apagar aquí" y luego "Activar" otra vez.');
   return data;
 }
+// ---- Reloj automático: HC Webhook manda los datos a la función "salud" y aquí se traen ----
+export const URL_SALUD = URL_NUBE + '/functions/v1/salud';
+const LLAVE_RELOJ = 'nexo.reloj.traido';
+// Crea (o devuelve) la clave que HC Webhook manda en el encabezado x-aria-clave
+export async function claveReloj(nueva = false) {
+  if (!estado.usuario) throw new Error('Primero entra con tu cuenta en Ajustes → Celular y PC');
+  const c = await sb();
+  if (!nueva) {
+    const { data, error } = await c.from('nexo_salud_llaves').select('clave').eq('user_id', estado.usuario).order('creado', { ascending: false }).limit(1);
+    if (error) throw new Error(/relation|does not exist|schema cache/i.test(error.message) ? 'Falta crear las tablas del reloj en Supabase (reloj.sql)' : error.message);
+    if (data?.[0]) return data[0].clave;
+  } else {
+    await c.from('nexo_salud_llaves').delete().eq('user_id', estado.usuario);
+  }
+  const b = crypto.getRandomValues(new Uint8Array(24));
+  const clave = 'aria_' + [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+  const { error } = await c.from('nexo_salud_llaves').insert({ clave });
+  if (error) throw new Error(/relation|does not exist|schema cache/i.test(error.message) ? 'Falta crear las tablas del reloj en Supabase (reloj.sql)' : error.message);
+  return clave;
+}
+export const relojTraido = () => { try { return JSON.parse(localStorage.getItem(LLAVE_RELOJ)) || null; } catch { return null; } };
+// Trae lo que llegó del reloj en los últimos días: [{tipo, t, dato, recibido}] (en páginas de 1000)
+export async function traerReloj(dias = 8) {
+  if (!estado.usuario || navigator.onLine === false) return null;
+  const c = await sb();
+  const desde = new Date(Date.now() - dias * 864e5).toISOString();
+  const filas = [];
+  for (let i = 0; i < 20; i++) {
+    const { data, error } = await c.from('nexo_salud').select('tipo,t,dato,recibido').gte('t', desde).order('t').range(i * 1000, i * 1000 + 999);
+    if (error) throw new Error(error.message);
+    filas.push(...data);
+    if (data.length < 1000) break;
+  }
+  const ultimo = filas.reduce((m, f) => (f.recibido > m ? f.recibido : m), '');
+  localStorage.setItem(LLAVE_RELOJ, JSON.stringify({ t: Date.now(), filas: filas.length, ultimo: ultimo || relojTraido()?.ultimo || '' }));
+  return filas;
+}
+
+// Cuánto se ha gastado hoy desde este celular: mensajes y tokens por IA, y caracteres de voz
+const LLAVE_USO = 'nexo.usoIA';
+const diaCo = () => new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
+export function usoLocal() {
+  let u = null;
+  try { u = JSON.parse(localStorage.getItem(LLAVE_USO)); } catch {}
+  if (!u || u.dia !== diaCo()) u = { dia: diaCo(), gemini: { msj: 0, tok: 0 }, claude: { msj: 0, tok: 0 }, voz: 0 };
+  return u;
+}
+function anotarUso(f) { const u = usoLocal(); f(u); localStorage.setItem(LLAVE_USO, JSON.stringify(u)); }
+
+// Saldo en la nube: mensajes de hoy y qué claves hay (función aria) y caracteres de ElevenLabs (función voz)
+let saldoCache = null;
+export async function saldo(forzar = false) {
+  if (!estado.usuario) throw new Error('Entra con tu cuenta en Ajustes → Celular y PC para ver el saldo');
+  if (!forzar && saldoCache && Date.now() - saldoCache.t < 120000) return saldoCache.r;
+  const c = await sb();
+  const pedir = async (fn) => {
+    const { data, error } = await conTiempo(c.functions.invoke(fn, { body: { uso: true } }), 20000, 'Tardó demasiado');
+    if (error) {
+      let d = '';
+      try { d = (await error.context?.json())?.error || ''; } catch {}
+      if (/^Sin (mensajes|texto)$/.test(d)) d = 'Falta actualizar la función en Supabase (Deploy)';
+      throw new Error(d || error.message || String(error));
+    }
+    return data;
+  };
+  const [ia, voz] = await Promise.allSettled([pedir('aria'), pedir('voz')]);
+  const r = { ia: ia.value || { error: ia.reason?.message }, voz: voz.value || { error: voz.reason?.message } };
+  saldoCache = { t: Date.now(), r };
+  return r;
+}
+
 // Aria: manda la conversación a la función "aria" (que tiene la clave de Claude) y devuelve su respuesta
 export async function aria(payload) {
   if (!estado.usuario) throw new Error('Para hablar con Aria entra con tu cuenta en Ajustes → Celular y PC');
@@ -184,6 +255,13 @@ export async function aria(payload) {
     throw new Error(detalle || error.message || String(error));
   }
   if (!data?.content) throw new Error('Respuesta vacía de Aria');
+  if (data.proveedor) anotarUso((u) => {
+    const p = (u[data.proveedor] ||= { msj: 0, tok: 0 });
+    p.msj++;
+    p.tok += (data.usage?.input_tokens || 0) + (data.usage?.cache_read_input_tokens || 0) + (data.usage?.output_tokens || 0);
+    if (data.hoy) { u.hoy = data.hoy; u.tope = data.tope; }
+  });
+  if (saldoCache && data.hoy) saldoCache.r.ia.hoy = data.hoy;
   return data;
 }
 
@@ -203,6 +281,7 @@ export async function voz(payload) {
     if (cuerpo.sinCreditos) e.sinCreditos = true;
     throw e;
   }
+  if (payload.texto) anotarUso((u) => { u.voz = (u.voz || 0) + payload.texto.length; });
   return data;
 }
 

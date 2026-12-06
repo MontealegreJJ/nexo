@@ -217,11 +217,12 @@ export function anotarCliente(d, p, cambios) {
 }
 
 // ---------- una salida (de 1 a 5 pedidos) ----------
-export function nuevaSalida(d, pedidos) {
-  const tiendaPos = ubicar(d.tienda);
+// origen: dónde está Juan según el GPS (si es reciente); si no, la tienda
+export function nuevaSalida(d, pedidos, origen = null) {
+  const tiendaPos = origen || ubicar(d.tienda);
   const conPos = pedidos.map((p) => ({ ...p, pos: ubicar(p.dir) }));
   const ruta = ordenarRuta(tiendaPos, conPos);
-  d.actual = { id: uid(), fecha: hoy(), creada: Date.now(), inicio: null, fin: null, pedidos: ruta.map((p) => ({ ...p, llegada: null, entregado: null })) };
+  d.actual = { id: uid(), fecha: hoy(), creada: Date.now(), inicio: null, fin: null, desdeGps: !!origen, origen: origen || null, pedidos: ruta.map((p) => ({ ...p, llegada: null, entregado: null })) };
   guardar(d);
   return d.actual;
 }
