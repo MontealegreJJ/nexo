@@ -212,7 +212,14 @@ button, .btn, .chip, .item, .tc, .card.enlace, .tabs a, .alerta, .reco, .seg but
 @keyframes aparece { from { opacity: 0; transform: translateY(4px); } }
 
 .item.mov { position: relative; touch-action: pan-y; background: var(--sup); }
-.item.mov.para-borrar .val { color: var(--rojo); }
+.item.correo { align-items: flex-start; }
+.item.correo.nuevo .txt b::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--acento, #f59e0b); margin-right: 6px; vertical-align: middle; }
+.item.correo .txt small.res { color: var(--texto); opacity: .85; white-space: normal; }
+.item.correo .txt small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item.correo .val { text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.correo-cuenta { display: flex; flex-direction: column; gap: 2px; padding: 0 0 10px; border-bottom: 1px solid var(--borde); }
+.correo-cuenta small { font-size: 12.5px; }
+h3.en-linea { display: inline; }
 
 @media (prefers-reduced-motion: no-preference) {
   main.entra > * { animation: entra .34s cubic-bezier(.2,.8,.2,1) both; }

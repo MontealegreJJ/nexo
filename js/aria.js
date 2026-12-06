@@ -74,6 +74,7 @@ Cómo trabajas:
 - Si alguien le paga una deuda ("Tomás me pagó", "mi mamá me abonó 20 mil") o él le paga a alguien a quien le debía, usas registrar_abono, nunca anotar_movimiento: el abono ya suma o resta la plata disponible. Si dice que alguien le debe o que prestó o le prestaron plata, usas registrar_prestamo.
 - Si dice cuánta plata tiene de verdad en total ("tengo 53 mil disponibles"), usas cuadrar_plata. Si además pagó algo, primero anotas eso y al final cuadras.
 - Si dice que pagó una tarjeta de crédito ("pagué toda la Bogotá"), usas pagar_tarjeta, nunca anotar_movimiento.
+- Si pregunta por su correo (correos importantes, si llegó un extracto o una factura), usas ver_correo.
 - Si dice cuánto debe de verdad una tarjeta según el banco ("la Daviplata debe 2.904.209"), usas cuadrar_tarjeta; no anotes gastos ni pagos para eso.
 - Si te pide revisar, verificar o buscar si algo está anotado, usas buscar_movimientos y le cuentas qué hay. No anotas nada a menos que él te lo pida después. Si anotar_movimiento te avisa que ya hay uno igual, se lo dices y no insistes.
 - Si dice "recuérdame…", usas crear_recordatorio con fecha y hora de Colombia. Si no dice la hora, le preguntas.
@@ -185,6 +186,11 @@ export const HERRAMIENTAS = [
       },
       required: ['tarjeta', 'deuda'],
     },
+  },
+  {
+    name: 'ver_correo',
+    description: 'Lo que Aria vio en el Gmail de Juan el último mes: correos importantes (los no leídos primero), extractos y facturas con total, mínimo y fecha límite, y cuántos botó a la papelera. Úsala para "¿tengo correos importantes?", "¿qué me llegó al correo?", "¿llegó el extracto de la Nu?", "¿cuánto es la factura de internet?".',
+    input_schema: { type: 'object', properties: { buscar: { type: 'string', description: 'Opcional: palabra para filtrar (remitente o asunto), como "Nu" o "Claro"' } } },
   },
   {
     name: 'buscar_movimientos',
@@ -307,7 +313,7 @@ export const HERRAMIENTAS = [
 const fechaOk = (f) => /^\d{4}-\d{2}-\d{2}$/.test(f || '') ? f : hoy();
 const horaOk = (h) => { const m = String(h || '').match(/^(\d{1,2}):(\d{2})/); return m ? `${m[1].padStart(2, '0')}:${m[2]}` : null; };
 
-function buscarTarjeta(D, nombre) {
+export function buscarTarjeta(D, nombre) {
   const n = sinTildes(nombre || '').trim();
   if (!n) return null;
   return D.tarjetas.find((t) => [t.nombre, t.banco, ...String(t.alias || '').split(',')].some((x) => { const k = sinTildes(x || '').trim(); return k && (k.includes(n) || n.includes(k)); })) || null;
@@ -409,6 +415,20 @@ export const EJECUTAR = {
       texto: `Anotado el pago de ${plata(pagado)} a la tarjeta ${t.nombre}. ${queda > 0 ? `Todavía debe ${plata(queda)}.` : resta > 0 ? `Quedó en $0 y con ${plata(resta)} a favor.` : 'Quedó en $0.'}${caja !== null ? ` Disponible ahora: ${plata(caja)}.` : ''}`,
       accion: { tipo: 'pagoTarjeta', pagos, titulo: `Pago · ${t.nombre}`, detalle: `${plata(pagado)}${queda > 0 ? ` · quedan ${plata(queda)}` : ' · en $0'}` },
     };
+  },
+
+  async ver_correo(i) {
+    if (!S.get().ajustes.correo) return { texto: 'El correo no está configurado todavía: se hace en Ajustes → Correo (Gmail).' };
+    const fs = await Nube.traerCorreos();
+    if (!fs) return { error: 'Sin conexión o sin sesión: no pude ver el correo' };
+    const q = sinTildes(i.buscar || '').trim();
+    const sirve = (f) => !q || sinTildes(`${f.de} ${f.asunto} ${f.dato?.quien || ''}`).includes(q);
+    const linea = (f) => `${f.leido ? '' : '[nuevo] '}${(f.fecha || '').slice(0, 10)} · ${f.dato?.quien || f.de} · ${f.asunto}${f.resumen ? ` → ${f.resumen}` : ''}${f.dato?.total ? ` · total ${plata(f.dato.total)}` : ''}${f.dato?.minimo ? ` · mínimo ${plata(f.dato.minimo)}` : ''}${f.dato?.limite ? ` · límite ${f.dato.limite}` : ''}`;
+    const imp = fs.filter((f) => f.tipo === 'importante' && sirve(f)).sort((a, b) => Number(a.leido) - Number(b.leido)).slice(0, 12);
+    const cuentas = fs.filter((f) => (f.tipo === 'extracto' || f.tipo === 'factura') && sirve(f)).slice(0, 10);
+    const botados = fs.filter((f) => f.accion === 'papelera').length;
+    return { texto: [`Importantes (${imp.length}):`, ...imp.map(linea), `Extractos y facturas (${cuentas.length}):`, ...cuentas.map(linea), `Botados a la papelera el último mes: ${botados}.`].join(String.fromCharCode(10)),
+      accion: { tipo: 'abrir', url: '#correo', titulo: 'Correo', detalle: `${imp.filter((f) => !f.leido).length} importantes sin leer` } };
   },
 
   cuadrar_tarjeta(i) {

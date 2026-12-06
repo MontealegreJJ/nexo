@@ -191,6 +191,52 @@ export async function claveReloj(nueva = false) {
   return clave;
 }
 export const relojTraido = () => { try { return JSON.parse(localStorage.getItem(LLAVE_RELOJ)) || null; } catch { return null; } };
+
+// ---- Correo: el script de Gmail manda lo nuevo a la función "correo" con su propia clave ----
+export const URL_CORREO = URL_NUBE + '/functions/v1/correo';
+export const URL_SCRIPT_CORREO = new URL('correo/aria-correo.gs', location.href.split('#')[0]).href;
+const sinTablaCorreo = (m) => (/relation|does not exist|schema cache/i.test(m) ? 'Falta crear las tablas del correo en Supabase (correo.sql)' : m);
+// {clave, modo, ultimo} de la clave del correo (la crea si no hay o si pides una nueva)
+export async function correoLlave(nueva = false) {
+  if (!estado.usuario) throw new Error('Primero entra con tu cuenta en Ajustes → Celular y PC');
+  const c = await sb();
+  if (!nueva) {
+    const { data, error } = await c.from('nexo_correo_llaves').select('clave, modo, ultimo').eq('user_id', estado.usuario).order('creado', { ascending: false }).limit(1);
+    if (error) throw new Error(sinTablaCorreo(error.message));
+    if (data?.[0]) return data[0];
+  }
+  const modo = nueva ? (await c.from('nexo_correo_llaves').select('modo').eq('user_id', estado.usuario).limit(1)).data?.[0]?.modo || 'botar' : 'botar';
+  if (nueva) await c.from('nexo_correo_llaves').delete().eq('user_id', estado.usuario);
+  const b = crypto.getRandomValues(new Uint8Array(24));
+  const clave = 'aria_' + [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+  const { error } = await c.from('nexo_correo_llaves').insert({ clave, modo });
+  if (error) throw new Error(sinTablaCorreo(error.message));
+  return { clave, modo, ultimo: null };
+}
+export async function correoModo(modo) {
+  const c = await sb();
+  const { error } = await c.from('nexo_correo_llaves').update({ modo }).eq('user_id', estado.usuario);
+  if (error) throw new Error(error.message);
+}
+// Lo que Aria vio en el correo el último mes, lo más nuevo primero
+export async function traerCorreos() {
+  if (!estado.usuario || navigator.onLine === false) return null;
+  const c = await sb();
+  const { data, error } = await c.from('nexo_correos').select('id,de,asunto,fecha,tipo,resumen,dato,accion,leido').order('fecha', { ascending: false }).limit(400);
+  if (error) throw new Error(sinTablaCorreo(error.message));
+  return data;
+}
+// Pedir que un correo vuelva de la papelera (el script lo hace en su próxima vuelta, máximo 15 min)
+export async function recuperarCorreo(id) {
+  const c = await sb();
+  const { error } = await c.from('nexo_correos').update({ accion: 'recuperar' }).eq('id', id);
+  if (error) throw new Error(error.message);
+}
+export async function correosLeidos(ids) {
+  if (!ids.length) return;
+  const c = await sb();
+  await c.from('nexo_correos').update({ leido: true }).in('id', ids);
+}
 // Trae lo que llegó del reloj en los últimos días: [{tipo, t, dato, recibido}] (en páginas de 1000)
 export async function traerReloj(dias = 8) {
   if (!estado.usuario || navigator.onLine === false) return null;

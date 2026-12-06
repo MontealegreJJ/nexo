@@ -1,0 +1,167 @@
+// Aria · función "correo": recibe lo nuevo de la bandeja de Gmail (lo manda el script de Google que Juan instala en su
+// propia cuenta), lo clasifica con Gemini y le contesta al script qué hacer con cada correo:
+//   importante → estrella + etiqueta Aria/Importante, y aviso al celular
+//   extracto o factura → igual que importante, y Aria guarda total, mínimo y fecha límite
+//   basura (promociones, boletines, publicidad) → a la papelera (Gmail la guarda 30 días; se recupera desde Aria)
+//   lo demás → nada
+// Nunca va a la papelera: correo de alguien a quien Juan le ha escrito, con PDF adjunto, de plata, citas, estudio o
+// seguridad, ni nada de lo que la IA no esté segura. Si Gemini falla, no se toca nada y el script lo reintenta.
+// No usa sesión: el script manda el encabezado x-aria-clave. Por eso va con "Verify JWT" apagado.
+// Secretos: GEMINI_API_KEY, VAPID_PUBLIC y VAPID_PRIVATE (ya están). Opcional: GEMINI_MODELO, GEMINI_RESPALDO.
+import { createClient } from 'npm:@supabase/supabase-js@2';
+import { GoogleGenAI } from 'npm:@google/genai';
+import webpush from 'npm:web-push@3.6.7';
+
+function llaveServicio() {
+  const clasica = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  if (clasica) return clasica;
+  try { const j = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') || '{}'); return Object.values(j)[0] as string; } catch { return ''; }
+}
+const sb = createClient(Deno.env.get('SUPABASE_URL')!, llaveServicio());
+const MODELO = Deno.env.get('GEMINI_MODELO') || 'gemini-3.8-flash';
+
+const cors = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-aria-clave',
+};
+const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+
+type Correo = { id: string; de: string; asunto: string; fecha: string; texto: string; adjuntos?: string[]; conocido?: boolean; promo?: boolean; social?: boolean };
+type Clase = { id: string; tipo: string; seguro?: number; resumen?: string; quien?: string; total?: number | null; minimo?: number | null; limite?: string | null };
+
+// Lo que nunca se bota, diga lo que diga la IA
+const PROTEGIDO = /factura|extracto|estado de cuenta|comprobante|recibo|pagaste|pago (recibido|exitoso|aprobado|realizado|pendiente)|cobro|transferencia|consignaci|desprendible|n[oó]mina|colilla|cita|entrevista|matr[ií]cula|universidad|parcial|nota[s]? final|contrase[nñ]a|c[oó]digo|verificaci|inicio de sesi|alerta de seguridad|acceso nuevo|domino|turno|horario|dian|impuesto|multa|embargo|demanda|citaci/i;
+
+const PROMPT = `Eres Aria, la asistente de Juan (Bogotá, Colombia; trabaja en domicilios de Domino's, estudia ingeniería y tiene varias tarjetas de crédito: Banco de Bogotá, BBVA, Codensa, Daviplata/Davivienda, Nu y RappiCard).
+Te paso correos nuevos de su bandeja de Gmail (remitente, asunto, inicio del texto). Clasifica CADA uno:
+- "importante": algo que Juan debe ver o hacer: mensajes de personas, universidad, trabajo, citas, entrevistas, alertas de seguridad de sus cuentas, cobros o pagos que no son publicidad, envíos y pedidos en camino, problemas con cuentas.
+- "extracto": extracto o estado de cuenta de una tarjeta de crédito. Saca total a pagar, pago mínimo y fecha límite si se ven.
+- "factura": factura o cuenta de cobro de un servicio (internet, celular, luz, agua, gas, suscripción). Saca total y fecha límite si se ven.
+- "basura": publicidad, promociones, ofertas, boletines, "novedades", encuestas, redes sociales, notificaciones automáticas que no piden nada.
+- "normal": lo demás (confirmaciones viejas, avisos informativos útiles, códigos ya usados).
+Reglas: si dudas entre basura y otra cosa, NO es basura. Promociones de bancos o tiendas son basura; un cobro, un pago o un movimiento real NO.
+"seguro" va de 0 a 1 (qué tan segura estás). "resumen": una frase corta en español de Colombia, en segunda persona ("Te llegó…", "Nu te recuerda…"). "quien": nombre corto del remitente (persona, banco o empresa).
+Montos en pesos como número (sin puntos). Fecha como AAAA-MM-DD.
+Responde SOLO JSON: {"r":[{"id":"…","tipo":"importante|extracto|factura|basura|normal","seguro":0.9,"resumen":"…","quien":"…","total":null,"minimo":null,"limite":null}]}`;
+
+const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
+let modelos: string[] | null = null;
+async function modelosGemini(ai: GoogleGenAI) {
+  if (modelos) return modelos;
+  const fijo = (Deno.env.get('GEMINI_RESPALDO') || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const hallados: string[] = [];
+  try {
+    for await (const m of (await ai.models.list()) as AsyncIterable<{ name?: string }>) {
+      const n = (m.name || '').replace(/^models\//, '');
+      if (/^gemini-[\d.]+-flash(-lite)?$/.test(n) && n !== MODELO) hallados.push(n);
+    }
+  } catch { /* sin lista, solo los fijos */ }
+  hallados.sort((a, b) => (parseFloat(b.split('-')[1]) || 0) - (parseFloat(a.split('-')[1]) || 0));
+  modelos = [MODELO, ...fijo, ...hallados.filter((n) => !fijo.includes(n))].slice(0, 4);
+  return modelos;
+}
+
+async function clasificar(correos: Correo[]): Promise<Clase[]> {
+  const ai = new GoogleGenAI({ apiKey: Deno.env.get('GEMINI_API_KEY')! });
+  const texto = correos.map((c) => [
+    `id: ${c.id}`, `de: ${c.de}`, `asunto: ${c.asunto}`,
+    `pista de Gmail: ${c.promo ? 'promociones' : c.social ? 'redes sociales' : 'principal'}${c.conocido ? ' · Juan le ha escrito a este remitente' : ''}`,
+    c.adjuntos?.length ? `adjuntos: ${c.adjuntos.slice(0, 5).join(', ')}` : '',
+    `texto: ${String(c.texto || '').replace(/\s+/g, ' ').slice(0, 700)}`,
+  ].filter(Boolean).join('\n')).join('\n---\n');
+  let ultimo: unknown;
+  for (const m of await modelosGemini(ai)) {
+    for (const pausa of [0, 1500]) {
+      if (pausa) await esperar(pausa);
+      try {
+        const r = await ai.models.generateContent({
+          model: m,
+          contents: [{ role: 'user', parts: [{ text: texto }] }],
+          config: { systemInstruction: PROMPT, responseMimeType: 'application/json', maxOutputTokens: 8000, ...(/^gemini-3/.test(m) ? { thinkingConfig: { thinkingLevel: 'LOW' } } : {}) },
+        } as Parameters<typeof ai.models.generateContent>[0]);
+        const t = r.text || '';
+        const j = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));
+        return (j.r || []) as Clase[];
+      } catch (e) { ultimo = e; }
+    }
+  }
+  throw ultimo;
+}
+
+async function avisar(uid: string, titulo: string, texto: string) {
+  const pub = Deno.env.get('VAPID_PUBLIC'), priv = Deno.env.get('VAPID_PRIVATE');
+  if (!pub || !priv) return;
+  webpush.setVapidDetails('https://montealegrejj.github.io/nexo/', pub, priv);
+  const { data: subs } = await sb.from('nexo_push').select('endpoint, sub').eq('user_id', uid);
+  for (const s of subs || []) {
+    try { await webpush.sendNotification(s.sub, JSON.stringify({ id: 'correo-' + Date.now(), titulo, texto, url: '#correo' }), { TTL: 12 * 3600, urgency: 'normal' }); }
+    catch (e) {
+      const code = (e as { statusCode?: number }).statusCode;
+      if (code === 404 || code === 410) await sb.from('nexo_push').delete().eq('endpoint', s.endpoint);
+    }
+  }
+}
+
+const num = (x: unknown) => { const n = Number(String(x ?? '').replace(/[^\d.-]/g, '')); return Number.isFinite(n) && n > 0 ? Math.round(n) : null; };
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+  if (req.method === 'GET') return json({ ok: true, que: 'Aria · correo' });
+  if (req.method !== 'POST') return json({ error: 'Solo POST' }, 405);
+
+  const clave = (req.headers.get('x-aria-clave') || '').trim();
+  if (clave.length < 20) return json({ error: 'Falta la clave de Aria (ARIA_CLAVE en el script)' }, 401);
+  const { data: ll } = await sb.from('nexo_correo_llaves').select('user_id, modo').eq('clave', clave).maybeSingle();
+  if (!ll) return json({ error: 'Esa clave no es de Aria: cópiala otra vez desde la app (Correo → Configurar)' }, 401);
+  const uid = ll.user_id as string, modo = ll.modo as string;
+
+  let p: { correos?: Correo[] };
+  try { p = await req.json(); } catch { return json({ error: 'JSON mal formado' }, 400); }
+  const correos = (Array.isArray(p.correos) ? p.correos : []).filter((c) => c && c.id).slice(0, 60);
+  await sb.from('nexo_correo_llaves').update({ ultimo: new Date().toISOString() }).eq('clave', clave);
+
+  // lo que se pidió recuperar desde la app (el script lo saca de la papelera)
+  const { data: rec } = await sb.from('nexo_correos').select('id').eq('user_id', uid).eq('accion', 'recuperar');
+  const recuperar = (rec || []).map((r) => r.id as string);
+  if (recuperar.length) await sb.from('nexo_correos').update({ accion: 'recuperado' }).eq('user_id', uid).in('id', recuperar);
+
+  if (!correos.length) return json({ acciones: [], recuperar, modo });
+
+  // los que ya se revisaron antes (por si el script los manda otra vez)
+  const { data: ya } = await sb.from('nexo_correos').select('id, accion, tipo').eq('user_id', uid).in('id', correos.map((c) => c.id));
+  const vistos = new Map((ya || []).map((r) => [r.id as string, r]));
+  const nuevos = correos.filter((c) => !vistos.has(c.id));
+
+  let clases: Clase[] = [];
+  if (nuevos.length) {
+    try { clases = await clasificar(nuevos); }
+    catch (e) { console.error('gemini', String(e)); return json({ reintentar: true, error: 'La IA no respondió; se intenta en la próxima vuelta', recuperar, modo }, 200); }
+  }
+  const porId = new Map(clases.map((c) => [String(c.id), c]));
+  const ahora = Date.now();
+  const filas = [], acciones: { id: string; accion: string; tipo: string }[] = [], avisos: string[] = [];
+  for (const c of correos) {
+    const v = vistos.get(c.id);
+    if (v) { acciones.push({ id: c.id, accion: v.accion === 'recuperado' ? 'nada' : v.accion, tipo: v.tipo }); continue; }
+    const k = porId.get(c.id);
+    if (!k) continue; // la IA no lo devolvió: se queda sin etiqueta y vuelve en la próxima vuelta
+    const tipo = ['importante', 'extracto', 'factura', 'basura', 'normal'].includes(k.tipo) ? k.tipo : 'normal';
+    const pdf = (c.adjuntos || []).some((a) => /\.pdf$/i.test(a));
+    const protegido = !!c.conocido || pdf || PROTEGIDO.test(`${c.asunto} ${String(c.texto || '').slice(0, 400)}`);
+    let accion = 'nada';
+    if (tipo === 'importante' || tipo === 'extracto' || tipo === 'factura') accion = 'importante';
+    else if (tipo === 'basura' && !protegido && (k.seguro ?? 0) >= 0.8) accion = modo === 'botar' ? 'papelera' : 'marcar';
+    const dato = tipo === 'extracto' || tipo === 'factura' ? { total: num(k.total), minimo: num(k.minimo), limite: /^\d{4}-\d{2}-\d{2}$/.test(String(k.limite)) ? k.limite : null, quien: k.quien || null } : { quien: k.quien || null };
+    filas.push({ user_id: uid, id: c.id, de: String(c.de || '').slice(0, 200), asunto: String(c.asunto || '').slice(0, 300), fecha: c.fecha || null, tipo, resumen: String(k.resumen || '').slice(0, 300), dato, accion, leido: accion !== 'importante' });
+    acciones.push({ id: c.id, accion, tipo });
+    // aviso solo de lo reciente (la primera vuelta revisa una semana y no debe llenar el celular)
+    if (accion === 'importante' && ahora - Date.parse(c.fecha || '') < 36 * 3600e3) avisos.push(k.resumen || `${k.quien || c.de}: ${c.asunto}`);
+  }
+  if (filas.length) {
+    const { error } = await sb.from('nexo_correos').upsert(filas);
+    if (error) return json({ reintentar: true, error: error.message, recuperar, modo }, 200);
+  }
+  if (avisos.length) await avisar(uid, avisos.length === 1 ? 'Aria · correo importante' : `Aria · ${avisos.length} correos importantes`, avisos.slice(0, 4).join('\n'));
+  await sb.from('nexo_correos').delete().eq('user_id', uid).lt('recibido', new Date(ahora - 35 * 864e5).toISOString());
+  return json({ acciones, recuperar, modo, revisados: filas.length });
+});

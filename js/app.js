@@ -39,7 +39,7 @@ function ruta() {
 // Las secciones van en un dial que gira alrededor del orbe. Al cambiar, la vista sale hacia un
 // lado y la nueva entra por el otro (como deslizar); hacia Aria se acerca desde el orbe.
 const cosmos = iniciarCosmos($('#cosmos'));
-const GRUPO = { tarjeta: 'tarjetas', deuda: 'deudas', ajustes: 'plan', nomina: 'plan', resumen: 'semana' };
+const GRUPO = { tarjeta: 'tarjetas', deuda: 'deudas', ajustes: 'plan', nomina: 'plan', resumen: 'semana', correo: 'inicio' };
 const ORDEN = ['inicio', 'semana', 'domicilios', 'salud', 'movimientos', 'tarjetas', 'deudas', 'plan', 'chat'];
 const ANIMS = ['sale', 'sale-izq', 'sale-der', 'aterriza', 'entra', 'entra-der', 'entra-izq'];
 const dial = $('#dial');
@@ -89,7 +89,7 @@ function pintar(viaje) {
   const { r, id, q } = ruta();
   if (r === 'aria' && q.get('t')) { const t = q.get('t'); history.replaceState(null, '', '#aria'); render(); ariaEnviar(t); return; }
   if (r === 'nuevo' || r === 'voz') { history.replaceState(null, '', '#inicio'); render(); hojaMovimiento({ linea: q.get('t') || '', voz: r === 'voz' }); return; }
-  const vistas = { inicio: vInicio, movimientos: vMovimientos, tarjetas: vTarjetas, tarjeta: vTarjeta, deudas: vDeudas, deuda: vDeuda, plan: vPlan, ajustes: vAjustes, nomina: vNomina, semana: vSemana, aria: vAria, chat: vChat, domicilios: vDomicilios, salud: vSalud, resumen: vResumen };
+  const vistas = { inicio: vInicio, movimientos: vMovimientos, tarjetas: vTarjetas, tarjeta: vTarjeta, deudas: vDeudas, deuda: vDeuda, plan: vPlan, ajustes: vAjustes, nomina: vNomina, semana: vSemana, aria: vAria, chat: vChat, domicilios: vDomicilios, salud: vSalud, resumen: vResumen, correo: vCorreo };
   const f = vistas[r] || vInicio;
   const nueva = r !== pintar.ultima || id !== pintar.ultimoId;
   const y = nueva ? 0 : window.scrollY;
@@ -669,6 +669,8 @@ function vInicio() {
     ${ya.actual ? `<p class="ahora t-${ya.actual.tipo}"><i class="sw"></i><span>Ahora: <b>${esc(nomB(ya.actual))}</b> hasta ${T.hora12(ya.actual.rb)}</span></p>` : ''}
     ${ya.siguientes.length ? ya.siguientes.map((x) => `<p class="luego t-${x.tipo}"><i class="sw"></i><span>${T.hora12(x.ra)} · ${esc(nomB(x))}</span></p>`).join('') : '<p class="muted chico">Nada más planeado hoy.</p>'}
   </a>` : ''}
+
+  ${vCorreoInicio()}
 
   ${cardsInicioExtra(D)}
 
@@ -1606,8 +1608,13 @@ function hojaHorario(lunes) {
       const girada = (grados) => { const c = document.createElement('canvas'); const r = grados % 180 !== 0; c.width = r ? img.naturalHeight : img.naturalWidth; c.height = r ? img.naturalWidth : img.naturalHeight; const g = c.getContext('2d'); g.translate(c.width / 2, c.height / 2); g.rotate((grados * Math.PI) / 180); g.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2); return c; };
       try {
         let r = null;
-        for (const [k, grados] of [0, 90, 270].entries()) {
-          est.textContent = k ? `No te encontré así; pruebo con la foto girada (${k + 1} de 3)…` : (N.lectorListo() ? 'Leyendo la foto…' : 'Preparando el lector (la primera vez tarda un poco)…');
+        // primero la IA (lee la tabla aunque venga girada o torcida); sin sesión o sin internet, el lector del celular
+        if (Nube.estado.usuario && navigator.onLine !== false) {
+          est.textContent = 'Leyendo la foto con IA…';
+          try { r = await horarioConIA(img); } catch (e) { console.warn('horario IA', e); }
+        }
+        for (const [k, grados] of (r ? [] : [0, 90, 270]).entries()) {
+          est.textContent = k ? `No te encontré así; pruebo con la foto girada (${k + 1} de 3)…` : (N.lectorListo() ? 'Leyendo la foto en el celular…' : 'Preparando el lector del celular (la primera vez tarda un poco)…');
           r = T.leerHorario(await N.palabrasDeImagen(girada(grados), 2, { largoV: 0.15 }));
           if (r) break;
         }
@@ -1653,6 +1660,24 @@ function hojaHorario(lunes) {
       toast(`Horario guardado: ${lista.length} turno${lista.length === 1 ? '' : 's'}`);
     };
   });
+}
+
+// La foto del horario con la IA: devuelve lo que dice cada celda de la fila de Juan (lunes a domingo)
+// y aquí se convierte a horas con la misma regla del lector del celular ("7-10" = 7 a 10 p. m., "C" = cierre).
+const PROMPT_HORARIO = `Lees la foto de un horario semanal impreso de Domino's en Bogotá: una tabla con una fila por empleado y una columna por día. La foto puede venir girada 90°, inclinada o con sombras.
+Busca la fila de "MENDOZA, JUAN" (puede salir como MENDOZA JUAN, MENDOZA J., etc.). Usa los encabezados de las columnas (LUN, MAR, MIE… o las fechas) para saber qué celda es qué día.
+Responde SOLO con JSON, sin texto alrededor:
+{"encontrada": true, "fila": "la fila tal como se lee", "dias": ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]}
+donde cada uno de los 7 textos es lo que dice esa celda tal cual (por ejemplo "7-10", "7-10:30", "6-C", "DESC", "X") o "" si está vacía.
+Si no encuentras la fila: {"encontrada": false}. No inventes horas que no se vean.`;
+async function horarioConIA(img) {
+  const data = await fotoBase64(img, 2000);
+  const r = await Nube.aria({ proveedor: 'auto', dificil: false, system: PROMPT_HORARIO, tools: [], messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } }, { type: 'text', text: 'Lee mi fila del horario.' }] }] });
+  const txt = r.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
+  const j = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1));
+  if (!j.encontrada || !Array.isArray(j.dias) || j.dias.length < 7) return null;
+  const dias = j.dias.slice(0, 7).map((c) => { const s = String(c ?? '').trim(); return s ? T.turnoDeTexto(s) : { descanso: true }; });
+  return dias.some(Boolean) ? { fila: j.fila || '', dias, ia: true } : null;
 }
 
 // Tocar un bloque del día
@@ -1824,6 +1849,7 @@ function vAjustes() {
   ${vAriaAjustes()}
   ${vAvisos()}
   ${vUbicacion()}
+  <a class="card enlace fila" href="#correo"><span>${ic('enviar')} <b>Correo (Gmail)</b></span><span class="chico muted">${S.get().ajustes.correo ? 'encendido' : 'configurar'} ›</span></a>
   <section class="card"><h3>Respaldo</h3>
     <p class="muted chico">En este dispositivo: ${n} movimientos, ${D.tarjetas.length} tarjetas. Los PDF y fotos de nómina se quedan en el dispositivo donde los subiste (los valores sí viajan).</p>
     <div class="botones"><button class="btn" id="exp">${ic('descargar')} Descargar respaldo</button><label class="btn">${ic('subir')} Cargar respaldo<input type="file" id="imp" accept="application/json,.json" hidden></label></div>
@@ -1831,7 +1857,7 @@ function vAjustes() {
   </section>
   <section class="card"><h3>Atajo para anotar</h3><p class="muted chico">Abre <code>${esc(location.origin + location.pathname)}#nuevo?t=25k almuerzo</code> y queda listo para guardar. Sirve para atajos del celular y, más adelante, para el reloj.</p></section>
   <button class="btn peligro ancho" id="borrar-todo">${ic('basura')} Borrar todos los datos</button>
-  <p class="muted chico centro">Aria · versión 34</p>`;
+  <p class="muted chico centro">Aria · versión 35</p>`;
 }
 
 // Ubicación (GPS): Aria sabe dónde estás, el clima es el de tu sitio y las rutas salen de donde estás
@@ -2899,6 +2925,152 @@ montar.salud = () => {
 };
 
 // =====================================================================
+// Correo (Gmail): un script de Google en la cuenta de Juan manda lo nuevo a Aria cada 15 minutos; aquí se ve
+// lo importante, los extractos y facturas, y lo que se botó (con "Recuperar").
+// =====================================================================
+const LLAVE_CORREO = 'nexo.correo';
+const correo = { filas: null, llave: null, script: '', error: '', cargando: false, t: 0 };
+const correoGuardado = () => { try { return JSON.parse(localStorage.getItem(LLAVE_CORREO)) || null; } catch { return null; } };
+const copiarTexto = (txt) => navigator.clipboard?.writeText(txt).then(() => toast('Copiado'), () => toast('No pude copiar: mantén presionado el texto'));
+const haceRato = (iso) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? 'hace un momento' : m < 60 ? `hace ${m} min` : m < 2880 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} días`; };
+const nombreRemitente = (de) => String(de || '').replace(/<[^>]*>/, '').replace(/"/g, '').trim() || String(de || '');
+
+async function traerCorreo(forzar = false) {
+  if (!S.get().ajustes.correo || !Nube.estado.usuario || correo.cargando) return;
+  if (!forzar && Date.now() - correo.t < 5 * 60000) return;
+  correo.cargando = true;
+  const antes = correoGuardado()?.noLeidos || 0;
+  try {
+    const filas = await Nube.traerCorreos();
+    if (filas) {
+      correo.filas = filas; correo.t = Date.now();
+      const nl = filas.filter((f) => f.accion === 'importante' && !f.leido);
+      localStorage.setItem(LLAVE_CORREO, JSON.stringify({ t: Date.now(), noLeidos: nl.length, ultimo: nl[0]?.resumen || nl[0]?.asunto || '' }));
+    }
+    correo.error = '';
+  } catch (e) { correo.error = e.message || String(e); }
+  correo.cargando = false;
+  const r = ruta().r;
+  if (r === 'correo') render();
+  else if (r === 'inicio' && (correoGuardado()?.noLeidos || 0) !== antes && !document.activeElement?.matches('input, textarea')) render();
+}
+
+function vCorreoInicio() {
+  if (!S.get().ajustes.correo) return '';
+  const g = correoGuardado();
+  if (!g?.noLeidos) return '';
+  return `<a class="card enlace" href="#correo"><div class="fila"><h3>${ic('enviar')} Correo</h3><span class="tag amarillo">${g.noLeidos} ${g.noLeidos === 1 ? 'importante' : 'importantes'}</span></div>
+    <p class="chico">${esc(g.ultimo)}</p></a>`;
+}
+
+function vCorreo() {
+  const D = S.get();
+  const on = !!D.ajustes.correo;
+  const ll = correo.llave;
+  const vivo = ll?.ultimo && Date.now() - Date.parse(ll.ultimo) < 3 * 3600e3;
+  const cab = `<div class="titulo-fila"><h1 class="titulo">Correo</h1>${on && ll ? `<span class="tag ${vivo ? '' : 'amarillo'}">${vivo ? 'encendido' : 'esperando'}</span>` : ''}</div>`;
+  if (!Nube.estado.usuario) return `${cab}<section class="card"><p class="muted chico">Para que Aria revise tu correo, primero entra con tu cuenta en <a href="#ajustes">Ajustes → Celular y PC</a>.</p></section>`;
+  if (!on) return `${cab}<section class="card"><h3>${ic('enviar')} Que Aria revise tu Gmail</h3>
+    <p class="chico">Cada 15 minutos Aria mira lo nuevo de tu bandeja de entrada y:</p>
+    <ul class="chico"><li><b>Te avisa al celular</b> de lo importante: personas, universidad, trabajo, citas, alertas de tus cuentas.</li>
+    <li><b>Lee los extractos y facturas</b>: total, pago mínimo y fecha límite, y los compara con lo que la app tiene de tus tarjetas.</li>
+    <li><b>Bota a la papelera</b> la publicidad y los boletines. Gmail los guarda 30 días y aquí los puedes recuperar con un toque.</li></ul>
+    <p class="muted chico">Funciona con un script de Google que instalas una vez en tu propia cuenta (desde el PC es más fácil). Nunca bota correos de personas a las que les has escrito, con PDF adjunto, de plata, citas, estudio o seguridad.</p>
+    <button class="btn primario ancho" data-correo="activar">${ic('enviar')} Configurar</button></section>`;
+
+  const fs = correo.filas;
+  const cuando = (f) => (f.fecha ? fechaRelativa(f.fecha.slice(0, 10)) : '');
+  const enGmail = (f) => `https://mail.google.com/mail/u/0/#all/${encodeURIComponent(f.id)}`;
+  const fila = (f, extra = '') => `<div class="item correo ${f.leido ? '' : 'nuevo'}">
+    <a class="txt" href="${enGmail(f)}" target="_blank" rel="noopener"><b>${esc(f.dato?.quien || nombreRemitente(f.de))}</b><small>${esc(f.asunto || '')}</small>${f.resumen ? `<small class="res">${esc(f.resumen)}</small>` : ''}</a>
+    <span class="val"><small>${cuando(f)}</small>${extra}</span></div>`;
+  let cuerpo = '';
+  if (correo.error) cuerpo += `<p class="alerta amarillo">${ic('alerta')}<span>${esc(correo.error)}</span></p>`;
+  if (!fs) cuerpo += `<section class="card"><p class="muted chico">${correo.cargando || !correo.error ? 'Cargando lo que Aria vio en tu correo…' : 'No pude traer el correo.'}</p></section>`;
+  else {
+    const imp = fs.filter((f) => f.tipo === 'importante' && f.accion === 'importante');
+    const cuentas = fs.filter((f) => f.tipo === 'extracto' || f.tipo === 'factura');
+    const botados = fs.filter((f) => ['papelera', 'recuperar', 'recuperado', 'marcar'].includes(f.accion));
+    const otros = fs.length - imp.length - cuentas.length - botados.length;
+    const comparar = (f) => {
+      const d = f.dato || {};
+      const t = f.tipo === 'extracto' && d.quien ? A.buscarTarjeta(D, d.quien) : null;
+      const datos = [d.total ? `Total <b>${plata(d.total)}</b>` : '', d.minimo ? `mínimo ${plata(d.minimo)}` : '', d.limite ? `paga antes del <b>${fechaBonita(d.limite)}</b>` : ''].filter(Boolean).join(' · ');
+      let cmp = '';
+      if (t && d.total && d.limite) {
+        const e = F.extracto(D, t, d.limite.slice(0, 7));
+        const app = Math.round(e.total), dif = d.total - app;
+        cmp = Math.abs(dif) < 1000 ? `<small class="verde">Cuadra con la app (${plata(app)}).</small>` : `<small class="amarillo">La app esperaba ${plata(app)} para ese pago (${dif > 0 ? 'el banco cobra' : 'el banco cobra menos:'} ${plata(Math.abs(dif))}${dif > 0 ? ' más' : ''}). <a href="#tarjeta/${t.id}">Ver la ${esc(t.nombre)}</a></small>`;
+      }
+      return datos || cmp ? `<div class="correo-cuenta">${datos ? `<small>${datos}</small>` : ''}${cmp}</div>` : '';
+    };
+    cuerpo += imp.length ? `<section class="card"><h3>${ic('estrella')} Importantes</h3><div class="lista">${imp.slice(0, 30).map((f) => fila(f)).join('')}</div></section>` : `<section class="card"><h3>${ic('estrella')} Importantes</h3><p class="muted chico">Nada importante por ahora.</p></section>`;
+    if (cuentas.length) cuerpo += `<section class="card"><h3>${ic('tarjeta')} Extractos y facturas</h3><div class="lista">${cuentas.slice(0, 20).map((f) => fila(f) + comparar(f)).join('')}</div></section>`;
+    const estadoBotado = (f) => (f.accion === 'recuperar' ? '<small>volviendo…</small>' : f.accion === 'recuperado' ? '<small class="verde">recuperado</small>' : f.accion === 'marcar' ? '<small>solo marcado</small>'
+      : Date.now() - Date.parse(f.fecha || 0) < 29 * 864e5 ? `<button class="btn chico" data-recuperar="${esc(f.id)}">Recuperar</button>` : '');
+    if (botados.length) cuerpo += `<section class="card"><details><summary><h3 class="en-linea">${ic('basura')} Botados (${botados.length})</h3></summary>
+      <p class="muted chico">Publicidad y boletines que Aria mandó a la papelera. Si algo no debía irse, toca <b>Recuperar</b> y vuelve a tu bandeja en máximo 15 minutos.</p>
+      <div class="lista">${botados.slice(0, 80).map((f) => fila(f, estadoBotado(f))).join('')}</div></details></section>`;
+    cuerpo += `<p class="muted chico centro">${fs.length} correos revisados el último mes${otros > 0 ? ` · ${otros} normales que se quedaron en tu bandeja` : ''}.</p>`;
+  }
+  const modo = ll?.modo || 'botar';
+  cuerpo += `<section class="card" id="correo-config"><h3>${ic('ajustes')} Configuración</h3>
+    <p class="chico">${ll?.ultimo ? `Última revisión de tu Gmail: <b>${haceRato(ll.ultimo)}</b>.` : 'Todavía no ha llegado nada de tu Gmail.'}</p>
+    <details ${ll?.ultimo ? '' : 'open'}><summary class="chico">Cómo instalarlo (una sola vez, mejor desde el PC)</summary>
+    <ol class="chico pasos-reloj">
+      <li>Abre <b>script.google.com</b> con tu cuenta de Gmail y toca <b>Nuevo proyecto</b>.</li>
+      <li>Borra lo que trae, pega el script y guarda (Ctrl + S):<div class="botones"><button class="btn chico" data-correo="script">Copiar el script</button><a class="btn chico" href="${esc(Nube.URL_SCRIPT_CORREO)}" target="_blank" rel="noopener">Verlo</a></div></li>
+      <li>En el engranaje (<b>Configuración del proyecto</b>) → <b>Propiedades del script</b> → <b>Agregar</b>: propiedad <code>ARIA_CLAVE</code> y valor:<div class="copiar"><code id="correo-clave">cargando…</code><button class="btn chico" data-correo="clave">Copiar</button></div></li>
+      <li>Vuelve al editor (<b>&lt; &gt;</b>), arriba elige la función <b>instalar</b> y toca <b>Ejecutar</b>. Google te pide permiso para tu Gmail: acéptalo. Si dice "Google no verificó esta app", toca <b>Configuración avanzada</b> → <b>Ir a… (no seguro)</b>: la app es tuya.</li>
+    </ol></details>
+    <p class="chico">Con la basura:</p>
+    <div class="chips"><button class="chip ${modo === 'botar' ? 'on' : ''}" data-correo-modo="botar">Botar a la papelera</button><button class="chip ${modo === 'ensayo' ? 'on' : ''}" data-correo-modo="ensayo">Solo marcar (ensayo)</button></div>
+    <p class="muted chico">A la IA (Gemini) solo le llega el remitente, el asunto, los nombres de los adjuntos y el inicio del texto. La clave solo sirve para mandarle correos a Aria; no da acceso a tu Gmail.</p>
+    <div class="botones"><button class="btn primario" data-correo="traer">Actualizar</button><button class="btn" data-correo="nueva">Cambiar clave</button><button class="btn" data-correo="apagar">Apagar</button></div>
+  </section>`;
+  return cab + cuerpo;
+}
+
+montar.correo = () => {
+  const D = S.get();
+  if (!D.ajustes.correo || !Nube.estado.usuario) {
+    const b = $('[data-correo="activar"]');
+    if (b) b.onclick = async () => { b.disabled = true; try { correo.llave = await Nube.correoLlave(); S.guardarAjustes({ correo: true }); traerCorreo(true); } catch (e) { toast(e.message || String(e), null, 6000); } render(); };
+    return;
+  }
+  const ck = $('#correo-clave');
+  const ponerLlave = (l) => { const cambio = !correo.llave || correo.llave.ultimo !== l.ultimo || correo.llave.modo !== l.modo; correo.llave = l; if (ck) ck.textContent = l.clave; return cambio; };
+  if (correo.llave && ck) ck.textContent = correo.llave.clave;
+  Nube.correoLlave().then((l) => { if (ponerLlave(l) && ruta().r === 'correo') render(); }).catch((e) => { if (ck) ck.textContent = e.message; });
+  if (!correo.script) fetch(Nube.URL_SCRIPT_CORREO).then((r) => (r.ok ? r.text() : '')).then((t) => (correo.script = t)).catch(() => {});
+  traerCorreo();
+  // lo importante que ya viste aquí queda leído (se sigue viendo resaltado hasta que vuelvas a entrar)
+  const nl = (correo.filas || []).filter((f) => f.accion === 'importante' && !f.leido).map((f) => f.id);
+  if (nl.length) Nube.correosLeidos(nl).then(() => { (correo.filas || []).forEach((f) => { if (nl.includes(f.id)) f.leido = true; }); const g = correoGuardado(); if (g) localStorage.setItem(LLAVE_CORREO, JSON.stringify({ ...g, noLeidos: 0 })); }).catch(() => {});
+  $$('[data-correo]').forEach((b) => { b.onclick = async () => {
+    const q = b.dataset.correo;
+    try {
+      if (q === 'clave') { if (correo.llave) copiarTexto(correo.llave.clave); return; }
+      if (q === 'script') { const t = correo.script || (await (await fetch(Nube.URL_SCRIPT_CORREO)).text()); copiarTexto(t); return; }
+      b.disabled = true;
+      if (q === 'traer') { correo.llave = await Nube.correoLlave(); await traerCorreo(true); toast('Correo al día'); }
+      else if (q === 'nueva') { if (!confirm('¿Cambiar la clave? Tendrás que pegar la nueva en el script (ARIA_CLAVE).')) { b.disabled = false; return; } correo.llave = await Nube.correoLlave(true); toast('Clave nueva: pégala en el script como ARIA_CLAVE'); }
+      else if (q === 'apagar') { if (!confirm('¿Apagar el correo en Aria? Para que el script deje de correr, en script.google.com ejecuta "desinstalar".')) { b.disabled = false; return; } S.guardarAjustes({ correo: false }); correo.filas = null; localStorage.removeItem(LLAVE_CORREO); }
+    } catch (e) { toast(e.message || String(e), null, 6000); }
+    render();
+  }; });
+  $$('[data-correo-modo]').forEach((b) => { b.onclick = async () => {
+    try { await Nube.correoModo(b.dataset.correoModo); correo.llave = { ...correo.llave, modo: b.dataset.correoModo }; toast(b.dataset.correoModo === 'botar' ? 'La basura se va a la papelera' : 'Solo se marca con la etiqueta Aria/Basura'); } catch (e) { toast(e.message || String(e), null, 6000); }
+    render();
+  }; });
+  $$('[data-recuperar]').forEach((b) => { b.onclick = async () => {
+    b.disabled = true;
+    try { await Nube.recuperarCorreo(b.dataset.recuperar); const f = correo.filas?.find((x) => x.id === b.dataset.recuperar); if (f) f.accion = 'recuperar'; toast('Vuelve a tu bandeja en máximo 15 minutos'); } catch (e) { toast(e.message || String(e), null, 6000); }
+    render();
+  }; });
+};
+
+// =====================================================================
 // Resumen de la semana (el domingo)
 // =====================================================================
 function vResumen(lunes) {
@@ -2971,8 +3143,8 @@ function cardsInicioExtra(D) {
 render();
 if (S.get().ajustes.gps) U.activar();
 // datos del reloj que llegan solos
-Nube.alEstado(() => traerDelReloj());
-document.addEventListener('visibilitychange', () => { if (!document.hidden) traerDelReloj(); });
+Nube.alEstado(() => { traerDelReloj(); traerCorreo(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { traerDelReloj(); traerCorreo(); } });
 // encender o apagar el GPS (desde Ajustes o la tarjeta de Inicio)
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-gps]');
