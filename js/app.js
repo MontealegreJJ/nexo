@@ -875,6 +875,7 @@ function vTarjeta(id) {
       ${e.intereses ? `<p class="muted chico">Capital ${plata(e.capital)} + intereses ≈ ${plata(e.intereses)}</p>` : ''}
     </details>`;
   }).join('')}
+  <button class="btn primario ancho" data-cuadrar-tc="${t.id}">${ic('check')} Cuadrar con el banco</button>
   <button class="btn ancho" data-previa="${t.id}">${ic('mas')} Agregar deuda que ya traigo en esta tarjeta</button>
   ${compras.length ? `<h3 class="sub">Compras recientes</h3><div class="lista card">${compras.map(filaMov).join('')}</div>` : ''}
   <button class="btn peligro ancho" data-borrar-tc="${t.id}">${ic('basura')} Borrar tarjeta</button>`;
@@ -934,6 +935,25 @@ function formPagoTarjeta(t) {
       if (!v.monto) return 'Falta el valor';
       const p = S.pagarTarjeta({ tarjetaId: t.id, periodo: v.periodo, monto: v.monto, fecha: v.fecha });
       toast(`Pago de ${plata(v.monto)} registrado`, () => S.borrarPagoTarjeta(p.id));
+    },
+  });
+}
+
+function formCuadrar(t) {
+  const D = S.get();
+  const usado = Math.round(F.estadoTarjeta(D, t).usado);
+  formulario({
+    titulo: `Cuadrar ${t.nombre} con el banco`,
+    valores: {},
+    campos: [
+      { k: 'monto', label: 'Lo que debes hoy según el banco (deuda total)', tipo: 'plata', ayuda: 'En la app del banco sale como "saldo total", "deuda total" o "pago total".' },
+    ],
+    pie: `<p class="muted chico">La app calcula ${plata(usado)} con las compras y cuotas anotadas. La diferencia (intereses, seguros, otros cargos) se anota sola y no cuenta como gasto del mes.</p>`,
+    guardar: (v) => {
+      if (!(v.monto > 0)) return 'Falta el valor (si ya está en $0, usa "pagué toda")';
+      const r = A.cuadrarTarjeta(t, v.monto);
+      if (r.error) return r.error;
+      toast(r.dif ? `${t.nombre}: quedó en ${plata(v.monto)}` : 'Ya estaba igual que el banco', r.accion ? () => A.deshacer(r.accion) : null);
     },
   });
 }
@@ -1809,7 +1829,7 @@ function vAjustes() {
   </section>
   <section class="card"><h3>Atajo para anotar</h3><p class="muted chico">Abre <code>${esc(location.origin + location.pathname)}#nuevo?t=25k almuerzo</code> y queda listo para guardar. Sirve para atajos del celular y, más adelante, para el reloj.</p></section>
   <button class="btn peligro ancho" id="borrar-todo">${ic('basura')} Borrar todos los datos</button>
-  <p class="muted chico centro">Aria · versión 31</p>`;
+  <p class="muted chico centro">Aria · versión 32</p>`;
 }
 
 // Ubicación (GPS): Aria sabe dónde estás, el clima es el de tu sitio y las rutas salen de donde estás
@@ -1992,7 +2012,7 @@ montar.plan = () => {
 
 // ---------- clics globales ----------
 document.addEventListener('click', (e) => {
-  const b = e.target.closest('[data-mes],[data-filtro],[data-nuevo],[data-mov],[data-nueva-tarjeta],[data-editar-tc],[data-pagar-tc],[data-previa],[data-borrar-tc],[data-quitar-pago],[data-nueva-deuda],[data-pest],[data-editar-deuda],[data-quitar-abono],[data-nuevo-fijo],[data-editar-fijo],[data-hecho],[data-pagar-fijo],[data-mis-tarjetas],[data-aplicar-plan],[data-cerrar]');
+  const b = e.target.closest('[data-mes],[data-filtro],[data-nuevo],[data-mov],[data-nueva-tarjeta],[data-editar-tc],[data-pagar-tc],[data-previa],[data-cuadrar-tc],[data-borrar-tc],[data-quitar-pago],[data-nueva-deuda],[data-pest],[data-editar-deuda],[data-quitar-abono],[data-nuevo-fijo],[data-editar-fijo],[data-hecho],[data-pagar-fijo],[data-mis-tarjetas],[data-aplicar-plan],[data-cerrar]');
   if (!b) return;
   const D = S.get();
   const d = b.dataset;
@@ -2008,6 +2028,7 @@ document.addEventListener('click', (e) => {
   else if (d.editarTc) formTarjeta(D.tarjetas.find((t) => t.id === d.editarTc));
   else if (d.pagarTc) formPagoTarjeta(D.tarjetas.find((t) => t.id === d.pagarTc));
   else if (d.previa) formPrevia(D.tarjetas.find((t) => t.id === d.previa));
+  else if (d.cuadrarTc) formCuadrar(D.tarjetas.find((t) => t.id === d.cuadrarTc));
   else if (d.borrarTc) { const t = D.tarjetas.find((x) => x.id === d.borrarTc); if (confirm(`¿Borrar ${t.nombre}? Las compras quedan como pagadas desde la cuenta.`)) { S.borrarTarjeta(t.id); location.hash = '#tarjetas'; } }
   else if (d.quitarPago) { const p = D.pagosTarjeta.find((x) => x.id === d.quitarPago); S.borrarPagoTarjeta(d.quitarPago); toast('Pago quitado', () => S.pagarTarjeta(p)); }
   else if (d.nuevaDeuda !== undefined) formDeuda();

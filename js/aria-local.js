@@ -300,6 +300,13 @@ export async function responder(textoOriginal, EJECUTAR) {
     if (rc.monto > 0) { await usar('cuadrar_plata', { real: rc.monto }, (x) => x.texto); return out; }
   }
 
+  // "la Daviplata debe 2.904.209": cuadrar la tarjeta con lo que dice el banco
+  const tDeuda = tarjetaEn(n, D);
+  if (tDeuda && /\b(debe|debo|deuda|saldo|cuadra|cuadrar|ajusta|ajustar|esta en|quedo en|tiene)\b/.test(n) && !/\b(pague|pago|abone|abono|cancele|compre|gaste)\b/.test(n) && !/\?|\b(cuanto|como voy)\b/.test(n)) {
+    const rq = interpretar(orig, D);
+    if (rq.monto >= 1000) { await usar('cuadrar_tarjeta', { tarjeta: tDeuda.nombre, deuda: rq.monto }, (x) => x.texto); return out; }
+  }
+
   // pago de una tarjeta de crédito (no es un gasto)
   const tPagada = tarjetaPagada(n, D);
   if (tPagada) {

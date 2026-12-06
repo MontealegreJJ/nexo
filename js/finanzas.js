@@ -318,7 +318,7 @@ export function cajaHoy(D, per = hoy().slice(0, 7)) {
     if (f.tipo === 'gasto') caja -= f.monto;
     else if (!(f.categoria === 'sueldo' && (D.desprendibles || []).length)) caja += f.monto;
   }
-  caja -= sum(D.pagosTarjeta.filter((p) => enMes(p.fecha)), (p) => p.monto);
+  caja -= sum(D.pagosTarjeta.filter((p) => enMes(p.fecha) && !p.ajuste), (p) => p.monto);
   for (const d of D.deudas) {
     const signo = d.tipo === 'meDeben' ? 1 : -1;
     if (d.afectaCaja && enMes(d.fecha)) caja -= signo * (Number(d.monto) || 0);

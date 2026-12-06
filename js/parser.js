@@ -87,7 +87,17 @@ export function numerosEnPalabras(texto) {
     out.push(String(total + cur));
     i = j - 1;
   }
-  return out.join(' ');
+  // "2 millones 904 mil", "1 millón 200 mil", "2 millones 904.209", "un millón y medio" (antes quedaban en 2 y 1 millón)
+  return out.join(' ')
+    .replace(/(\d+(?:[.,]\d{1,2})?)\s+(?:millones|millon|millón|palos?)(?:\s+y\s+medio\b|\s+(?:y\s+)?(\d{1,3}(?:\.\d{3})?)(\s+mil\b)?)?/gi, (todo, a, b, mil) => {
+      const base = Math.round(Number(a.replace(',', '.')) * 1e6);
+      if (/y\s+medio$/i.test(todo)) return String(base + 500000);
+      if (!b) return String(base);
+      if (mil) return String(base + Number(b) * 1000);
+      if (b.includes('.')) return String(base + Number(b.replace('.', '')));
+      return `${base} ${b}`; // "2 millones 3 cuotas": el 3 no es parte del valor
+    })
+    .replace(/\b(\d+000000)\s+y\s+medio\b/g, (t, a) => String(Number(a) + 500000));
 }
 
 export function interpretar(texto, D) {

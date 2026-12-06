@@ -74,6 +74,7 @@ Cómo trabajas:
 - Si alguien le paga una deuda ("Tomás me pagó", "mi mamá me abonó 20 mil") o él le paga a alguien a quien le debía, usas registrar_abono, nunca anotar_movimiento: el abono ya suma o resta la plata disponible. Si dice que alguien le debe o que prestó o le prestaron plata, usas registrar_prestamo.
 - Si dice cuánta plata tiene de verdad en total ("tengo 53 mil disponibles"), usas cuadrar_plata. Si además pagó algo, primero anotas eso y al final cuadras.
 - Si dice que pagó una tarjeta de crédito ("pagué toda la Bogotá"), usas pagar_tarjeta, nunca anotar_movimiento.
+- Si dice cuánto debe de verdad una tarjeta según el banco ("la Daviplata debe 2.904.209"), usas cuadrar_tarjeta; no anotes gastos ni pagos para eso.
 - Si te pide revisar, verificar o buscar si algo está anotado, usas buscar_movimientos y le cuentas qué hay. No anotas nada a menos que él te lo pida después. Si anotar_movimiento te avisa que ya hay uno igual, se lo dices y no insistes.
 - Si dice "recuérdame…", usas crear_recordatorio con fecha y hora de Colombia. Si no dice la hora, le preguntas.
 - Para mensajes de WhatsApp, preparas el texto con mensaje_whatsapp. Tú no lo puedes enviar: él toca el botón.
@@ -171,6 +172,18 @@ export const HERRAMIENTAS = [
         fecha: FECHA,
       },
       required: ['tarjeta'],
+    },
+  },
+  {
+    name: 'cuadrar_tarjeta',
+    description: 'Pone la deuda de una tarjeta de crédito igual a lo que dice el banco hoy ("la Daviplata debe 2.904.209", "en la Nu debo 300 mil según la app del banco"). Anota la diferencia (intereses y cargos que la app no conoce) sin contarla como gasto ni como pago. No es un pago ni una compra.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        tarjeta: { type: 'string', description: 'Nombre o banco de la tarjeta' },
+        deuda: { type: 'number', description: 'Lo que el banco dice que se debe hoy en total, en pesos' },
+      },
+      required: ['tarjeta', 'deuda'],
     },
   },
   {
@@ -398,6 +411,15 @@ export const EJECUTAR = {
     };
   },
 
+  cuadrar_tarjeta(i) {
+    const D = S.get();
+    const t = buscarTarjeta(D, i.tarjeta);
+    if (!t) return { error: `No encontré la tarjeta "${i.tarjeta}". Tarjetas: ${D.tarjetas.map((x) => x.nombre).join(', ')}` };
+    const r = cuadrarTarjeta(t, Number(i.deuda));
+    if (r.error) return r;
+    return { texto: r.texto, accion: r.accion };
+  },
+
   buscar_movimientos(i) {
     const D = S.get();
     const f = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(x || '') ? x : null);
@@ -596,6 +618,27 @@ export const EJECUTAR = {
 };
 
 // Deshacer lo que hizo una herramienta (desde la tarjeta del chat)
+// Deja la deuda de una tarjeta igual a la del banco: la diferencia se anota como "deuda que ya traía"
+// (si falta) o como un ajuste a favor (si sobra). Ninguno cuenta como gasto del mes ni como plata que salió.
+export function cuadrarTarjeta(t, real) {
+  if (!(real >= 0)) return { error: 'Dime cuánto dice el banco que debes en esa tarjeta' };
+  const D = S.get();
+  const usado = Math.round(F.estadoTarjeta(D, t).usado);
+  const dif = Math.round(real) - usado;
+  const cupo = Number(t.cupo) || 0;
+  const libre = cupo ? ` Te quedan ${plata(Math.max(0, cupo - real))} de cupo.` : '';
+  if (Math.abs(dif) < 1) return { texto: `La ${t.nombre} ya estaba en ${plata(real)}, igual que el banco.${libre}`, dif: 0 };
+  if (dif > 0) {
+    const m = S.guardarMovimiento({ tipo: 'gasto', previa: true, ajuste: true, monto: dif, cuotas: 1, sinInteres: true, fecha: hoy(), metodo: 'tarjeta', tarjetaId: t.id, categoria: 'otros', nota: 'Ajuste para cuadrar con el banco (intereses y cargos)' });
+    return { dif, texto: `Listo: la ${t.nombre} quedó en ${plata(real)}, como dice el banco. La app tenía ${plata(usado)}; le sumé ${plata(dif)} de intereses y cargos que no conocía (no cuenta como gasto del mes).${libre}`,
+      accion: { tipo: 'movimiento', id: m.id, titulo: `Cuadré · ${t.nombre}`, detalle: `+${plata(dif)} · queda en ${plata(real)}` } };
+  }
+  const per = F.deudaPorPeriodo(D, t)[0]?.periodo || hoy().slice(0, 7);
+  const p = S.pagarTarjeta({ tarjetaId: t.id, periodo: per, monto: -dif, fecha: hoy(), ajuste: true, nota: 'Ajuste para cuadrar con el banco' });
+  return { dif, texto: `Listo: la ${t.nombre} quedó en ${plata(real)}, como dice el banco. La app tenía ${plata(usado)}; le bajé ${plata(-dif)} (no cuenta como plata que salió).${libre}`,
+    accion: { tipo: 'pagoTarjeta', pagos: [p.id], titulo: `Cuadré · ${t.nombre}`, detalle: `−${plata(-dif)} · queda en ${plata(real)}` } };
+}
+
 export function deshacer(accion) {
   const quitarDe = { deuda: S.borrarDeuda, movimiento: S.borrarMovimiento, recordatorio: S.borrarRecordatorio, tarea: S.borrarTarea, evento: S.borrarEvento, deseo: S.borrarDeseo };
   quitarDe[accion.tipo]?.(accion.id);
