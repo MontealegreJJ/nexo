@@ -734,7 +734,7 @@ export async function enviar(texto, { alPaso = () => {}, alEstado = () => {} } =
   } catch (e) {
     // si falló a mitad, la conversación vuelve a como estaba antes de este mensaje (lo hecho queda en sus tarjetas)
     conv.mensajes.length = antes;
-    const it = { de: 'error', texto: e.message || String(e) };
+    const it = { de: 'error', texto: e.message || String(e), reintentar: texto };
     conv.vista.push(it); alPaso(it);
     guardar();
   }

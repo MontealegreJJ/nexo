@@ -38,7 +38,10 @@ const PROTEGIDO = /factura|extracto|estado de cuenta|comprobante|recibo|pagaste|
 const PROMPT = `Eres Aria, la asistente de Juan (Bogotá, Colombia; trabaja en domicilios de Domino's, estudia ingeniería y tiene varias tarjetas de crédito: Banco de Bogotá, BBVA, Codensa, Daviplata/Davivienda, Nu y RappiCard).
 Te paso correos nuevos de sus bandejas de Gmail (remitente, asunto, inicio del texto). Algunos pueden venir de una cuenta que no es de Juan (por ejemplo la de su mamá): ahí "importante" es lo que esa persona debe ver, y no los relaciones con las tarjetas de Juan.
 Clasifica CADA uno:
-- "importante": algo que Juan debe ver o hacer: mensajes de personas, universidad, trabajo, citas, entrevistas, alertas de seguridad de sus cuentas, cobros o pagos que no son publicidad, envíos y pedidos en camino, problemas con cuentas.
+- "importante": algo que Juan debe ver o hacer PRONTO, escrito para él: mensajes de personas reales, profesores y trámites de la universidad, su trabajo, citas, entrevistas o respuestas de empresas a las que él aplicó, cobros reales, pedidos que piden algo (devolver, recoger, confirmar), problemas con sus cuentas, y alertas de seguridad que avisan de algo que tal vez NO hizo él (inicio de sesión desconocido, "¿fuiste tú?", cambio de contraseña que no pidió).
+  NO son importantes (son "normal"): confirmaciones de lo que él mismo acaba de hacer ("Recuperaste tu cuenta", "Cambiaste tu contraseña", "Se agregó tu número", inicio de sesión en un dispositivo suyo), recibos, envíos en camino sin nada que hacer.
+  NO son importantes (son "basura"): alertas de empleo automáticas y "ofertas para ti" (LinkedIn, Computrabajo, Indeed, elempleo: "a strong match", "empleos que te pueden interesar"), webinars, cursos, newsletters de la universidad para todos.
+  Sé exigente: en una semana normal casi nada es importante. Si dudas entre importante y normal, es normal.
 - "extracto": extracto o estado de cuenta de una tarjeta de crédito. Saca total a pagar, pago mínimo y fecha límite si se ven.
 - "factura": factura o cuenta de cobro de un servicio (internet, celular, luz, agua, gas, suscripción). Saca total y fecha límite si se ven.
 - "basura": publicidad, promociones, ofertas, boletines, "novedades", encuestas, redes sociales, notificaciones automáticas que no piden nada.

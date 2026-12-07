@@ -16,6 +16,9 @@ const DIAS_TXT = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes
 const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 const minAhora = () => new Date().getHours() * 60 + new Date().getMinutes();
 const punto = (s) => (/[.!?]$/.test(s) ? s : s + '.');
+const RE_RECORDAR = /\b(recuerdame|recordarme|recuerdeme|acuerdame|acuerdate|acordarme|avisame|aviseme|ponme un recordatorio|pon un recordatorio|no me dejes olvidar|que no se me olvide)\b/;
+// un recordatorio al que le falta la hora: el siguiente mensaje puede ser solo la hora ("11")
+let recPendiente = null;
 
 // Quita del texto original los pedazos que coinciden en el texto normalizado (mismo largo, sin tildes)
 function cortar(orig, norm, regexes) {
@@ -168,13 +171,29 @@ export async function responder(textoOriginal, EJECUTAR) {
     if (frase) di(frase(r)); return r;
   };
 
+  const crearRec = (texto, c) => usar('crear_recordatorio', { texto, fecha: c.fecha, hora: c.hora }, () => `Listo, te aviso ${c.fecha === hoy() ? 'hoy' : c.fecha === sumarDias(hoy(), 1) ? 'mañana' : 'el ' + fechaBonita(c.fecha, { dia: true })} a las ${T.hora12(T.hm(c.hora))}: ${texto.charAt(0).toLowerCase() + texto.slice(1)}.`);
+
+  // la respuesta a "¿A qué hora te lo recuerdo?": "11", "11 y media", "a las 11 pm", "mañana a las 8", "en una hora"
+  if (recPendiente && Date.now() - recPendiente.t < 10 * 60000) {
+    const p = recPendiente;
+    recPendiente = null;
+    const c = leerCuando(/^\d/.test(n) ? 'a las ' + n : n);
+    if (c) { await crearRec(p.texto, c); return out; }
+  }
+
   // recordatorios
-  if (/\b(recuerdame|recordarme|recuerdeme|acuerdame|avisame|aviseme|ponme un recordatorio|pon un recordatorio)\b/.test(n)) {
+  if (RE_RECORDAR.test(n)) {
     const c = leerCuando(n);
-    if (!c) { di('¿A qué hora te lo recuerdo? Dime por ejemplo "recuérdame llamar a Mabel a las 5".'); return out; }
-    let texto = cortar(orig, n, [/\b(recuerdame|recordarme|recuerdeme|acuerdame|avisame|aviseme|ponme un recordatorio|pon un recordatorio)\b/, /\b(aria|nexo|por favor|porfa)\b/, ...c.quitar]);
+    let texto = cortar(orig, n, [RE_RECORDAR, /\b(aria|nexo|por favor|porfa)\b/, /\b(a lo que llegue|cuando llegue|apenas llegue|al llegar)\b/, ...(c ? c.quitar : [])]);
     texto = cap(texto.replace(/^(que|de|para|a)\s+/i, '').replace(/[\s,.]+$/, '')) || 'Lo que me pediste';
-    await usar('crear_recordatorio', { texto, fecha: c.fecha, hora: c.hora }, () => `Listo, te aviso ${c.fecha === hoy() ? 'hoy' : c.fecha === sumarDias(hoy(), 1) ? 'mañana' : 'el ' + fechaBonita(c.fecha, { dia: true })} a las ${T.hora12(T.hm(c.hora))}: ${texto.charAt(0).toLowerCase() + texto.slice(1)}.`);
+    if (!c) {
+      recPendiente = { texto, t: Date.now() };
+      di(/\b(a lo que llegue|cuando llegue|apenas llegue|al llegar)\b/.test(n)
+        ? `¿A qué hora más o menos llegas? Dime la hora (por ejemplo "11" o "11 y media") y te recuerdo: ${texto.charAt(0).toLowerCase() + texto.slice(1)}.`
+        : `¿A qué hora te lo recuerdo? Dime solo la hora, por ejemplo "5" o "mañana a las 8".`);
+      return out;
+    }
+    await crearRec(texto, c);
     return out;
   }
 

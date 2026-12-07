@@ -185,15 +185,20 @@ export function desdeWebhook(filas, desde) {
   const dia = (d) => (dias[iso(d)] ||= { fs: 0, fn: 0, fcMin: Infinity, fcMax: 0, os: 0, on: 0, oMin: Infinity, pasos: 0, hayPasos: false, reposo: [] });
   const sesiones = filas.filter((f) => f.tipo === 'sueno').map((f) => ({ a: new Date(f.dato.a), b: new Date(f.dato.b), etapas: f.dato.etapas || [] })).sort((x, y) => x.a - y.a);
   for (const s of sesiones) {
-    const min = (s.b - s.a) / 60000;
-    if (min < 15) continue;
-    const siesta = min < 180 && s.a.getHours() >= 10 && s.a.getHours() < 19;
+    const enCama = (s.b - s.a) / 60000;
+    if (enCama < 15) continue;
+    // Samsung Health cuenta como "sueño" solo el tiempo dormido (ligero + profundo + REM), sin los ratos despierto.
+    // Antes aquí se contaba todo el rato en cama: el 6 dic salían 6 h 26 min y en Samsung 6 h 01 min.
+    let despierto = 0;
+    for (const x of s.etapas) if (ETAPA(x.e) === 'despierto') despierto += (x.b - x.a) / 60000;
+    const min = s.etapas.length ? Math.max(0, enCama - despierto) : enCama;
+    const siesta = enCama < 180 && s.a.getHours() >= 10 && s.a.getHours() < 19;
     const f = iso(s.b);
-    const n = (noches[f] ||= { fecha: f, a: s.a, b: s.b, min: 0, siestaMin: 0, profundo: 0, rem: 0, ligero: 0, despierto: 0 });
+    const n = (noches[f] ||= { fecha: f, a: s.a, b: s.b, min: 0, enCama: 0, siestaMin: 0, profundo: 0, rem: 0, ligero: 0, despierto: 0 });
     if (siesta) { n.siestaMin += Math.round(min); continue; }
-    if (!n.min) { n.a = s.a; n.b = s.b; }
+    if (!n.enCama) { n.a = s.a; n.b = s.b; }
     if (s.a < n.a) n.a = s.a; if (s.b > n.b) n.b = s.b;
-    n.min += Math.round(min);
+    n.min += min; n.enCama += enCama;
     for (const x of s.etapas) { const k = ETAPA(x.e); if (k) n[k] += (x.b - x.a) / 60000; }
   }
   for (const f of filas) {
@@ -207,7 +212,7 @@ export function desdeWebhook(filas, desde) {
   const r1 = (v) => Math.round(v * 10) / 10;
   return {
     noches: Object.values(noches).filter((n) => n.fecha >= desde && n.min >= 60).map((n) => limpio({
-      id: 'noche-' + n.fecha, fecha: n.fecha, ini: hhmm(n.a), fin: hhmm(n.b), min: n.min, siestaMin: n.siestaMin || 0,
+      id: 'noche-' + n.fecha, fecha: n.fecha, ini: hhmm(n.a), fin: hhmm(n.b), min: Math.round(n.min), enCama: Math.round(n.enCama), siestaMin: n.siestaMin || 0,
       profundo: Math.round(n.profundo), rem: Math.round(n.rem), ligero: Math.round(n.ligero), despierto: Math.round(n.despierto), auto: true,
     })),
     vitales: Object.entries(dias).filter(([f]) => f >= desde).map(([f, y]) => limpio({

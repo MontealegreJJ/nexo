@@ -1,6 +1,7 @@
 // El fondo: polvo dorado en tres capas, brumas naranjas que se mueven despacio y un barrido
 // (las partículas se estiran de lado) cuando deslizas de una sección a otra.
-// Corre a ~40 cuadros por segundo y se detiene solo cuando la app no está a la vista.
+// Corre a ~30 cuadros por segundo (60 en pleno barrido) y se detiene cuando la app no está a la vista.
+// v37: menos resolución y menos partículas en el celular, para que deslizar y bajar la página no se trabe.
 
 // Todas las secciones comparten el mismo dorado (estilo HUD); el nombre sale en el dial.
 const ORO = [255, 150, 40];
@@ -28,11 +29,11 @@ export function iniciarCosmos(canvas) {
   let ultimo = 0, cuadroN = 0, t0 = performance.now();
 
   function medir() {
-    dpr = Math.min(2, window.devicePixelRatio || 1);
+    dpr = Math.min(1.25, window.devicePixelRatio || 1); // el polvo es borroso igual: no hace falta más
     w = window.innerWidth; h = window.innerHeight;
     canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
     neb.width = Math.max(40, Math.round(w / 6)); neb.height = Math.max(40, Math.round(h / 6));
-    const n = Math.min(300, Math.round((w * h) / 3200));
+    const n = Math.min(200, Math.round((w * h) / 4200));
     motas = Array.from({ length: n }, () => {
       const z = Math.random();
       const tono = Math.random();
@@ -72,7 +73,7 @@ export function iniciarCosmos(canvas) {
   function cuadro(ahora) {
     if (!quieto) requestAnimationFrame(cuadro);
     if (document.hidden) return;
-    if (ahora - ultimo < 24 && warp < 0.02) return; // ~40 fps, salvo en pleno barrido
+    if (ahora - ultimo < 32 && warp < 0.02) return; // ~30 fps, salvo en pleno barrido
     const dt = Math.min(0.05, (ahora - ultimo) / 1000); ultimo = ahora;
     for (let k = 0; k < 3; k++) tinte[k] += (tinteObj[k] - tinte[k]) * Math.min(1, dt * 2.5);
     if (cuadroN++ % 5 === 0) pintarNebulosas(ahora);

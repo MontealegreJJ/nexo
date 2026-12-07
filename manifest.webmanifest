@@ -28,18 +28,53 @@
   ],
   "shortcuts": [
     {
+      "name": "Hablar con Aria",
+      "short_name": "Hablarle",
+      "description": "Abre Aria escuchándote",
+      "url": "./#aria?hablar=1",
+      "icons": [
+        {
+          "src": "icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
       "name": "Anotar por voz",
       "short_name": "Voz",
-      "url": "./#voz"
+      "url": "./#voz",
+      "icons": [
+        {
+          "src": "icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Correo",
+      "short_name": "Correo",
+      "url": "./#correo",
+      "icons": [
+        {
+          "src": "icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     },
     {
       "name": "Anotar gasto",
       "short_name": "Anotar",
-      "url": "./#nuevo"
-    },
-    {
-      "name": "Tarjetas",
-      "url": "./#tarjetas"
+      "url": "./#nuevo",
+      "icons": [
+        {
+          "src": "icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     }
   ]
 }

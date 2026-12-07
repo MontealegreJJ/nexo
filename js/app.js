@@ -8,7 +8,7 @@ import * as Nube from './nube.js';
 import * as T from './tiempo.js';
 import { interpretar, leerMonto } from './parser.js';
 import { ic } from './icons.js';
-import { vozDisponible, escuchar, detener, escuchando, mensajeError } from './voz.js';
+import { vozDisponible, escuchar, detener, cancelar, escuchando, mensajeError, ponerTranscriptor, ponerModo } from './voz.js';
 import * as A from './aria.js';
 import { iniciarCosmos, PLANETAS } from './cosmos.js';
 import * as Dm from './domicilios.js';
@@ -118,6 +118,7 @@ function pintar(viaje) {
     salto = null;
   } else if (nueva) { view.classList.remove(...ANIMS); void view.offsetWidth; view.classList.add('entra'); }
   pintar.ultima = r; pintar.ultimoId = id;
+  marcarCorreoArriba();
   window.scrollTo(0, y);
   contar();
   modulos.forEach((a) => a.classList.toggle('on', a.dataset.r === grupo));
@@ -144,14 +145,15 @@ function pintar(viaje) {
     if (e.pointerType === 'mouse' || document.body.classList.contains('en-aria')) return;
     const i = ORDEN.indexOf(grupoActual());
     if (i < 0 || e.target.closest(NO) || desplazableX(e.target)) return;
-    ini = { x: e.clientX, y: e.clientY, i, id: e.pointerId, activo: false, dx: 0 };
+    ini = { x: e.clientX, y: e.clientY, i, id: e.pointerId, activo: false, dx: 0, v: 0, tx: e.clientX, tt: e.timeStamp };
   });
   view.addEventListener('pointermove', (e) => {
     if (!ini || e.pointerId !== ini.id) return;
     const dx = e.clientX - ini.x, dy = e.clientY - ini.y;
     if (!ini.activo) {
-      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { ini = null; return; } // está bajando la página
-      if (Math.abs(dx) < 12) return;
+      // está bajando la página (se necesita más de lado que de arriba a abajo, con algo de margen)
+      if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx) * 0.9) { ini = null; return; }
+      if (Math.abs(dx) < 10) return;
       ini.activo = true;
       try { view.setPointerCapture(e.pointerId); } catch { /* nada */ }
       view.classList.remove(...ANIMS);
@@ -160,18 +162,28 @@ function pintar(viaje) {
     const borde = (ini.i === 0 && dx > 0) || (ini.i === ORDEN.length - 1 && dx < 0);
     const d = borde ? dx / 3 : dx; // en las puntas se resiste
     ini.dx = d;
-    view.style.transition = 'none';
-    view.style.transform = `translateX(${d * 0.7}px)`;
-    view.style.opacity = String(1 - Math.min(0.55, Math.abs(d) / 420));
-    ponerDial(ini.i - d / 170, false);
+    // velocidad del dedo (px/ms, suavizada): un "flick" rápido cambia de sección aunque sea corto
+    const dt = Math.max(1, e.timeStamp - ini.tt);
+    ini.v = ini.v * 0.6 + ((e.clientX - ini.tx) / dt) * 0.4; ini.tx = e.clientX; ini.tt = e.timeStamp;
+    // se pinta una vez por cuadro (el dedo manda más eventos que cuadros)
+    if (!ini.cuadro) ini.cuadro = requestAnimationFrame(() => {
+      if (!ini) return;
+      ini.cuadro = 0;
+      view.style.transition = 'none';
+      view.style.transform = `translate3d(${ini.dx * 0.7}px,0,0)`;
+      view.style.opacity = String(1 - Math.min(0.55, Math.abs(ini.dx) / 420));
+      ponerDial(ini.i - ini.dx / 170, false);
+    });
   });
   const soltar = (e) => {
     if (!ini || e.pointerId !== ini.id) return;
-    const { activo, dx, i } = ini; ini = null;
+    const { activo, dx, i, v, cuadro } = ini; ini = null;
+    if (cuadro) cancelAnimationFrame(cuadro);
     if (!activo) return;
     recien = Date.now();
     view.classList.remove('arrastrando');
-    const dir = e.type === 'pointercancel' ? 0 : dx < -65 ? 1 : dx > 65 ? -1 : 0;
+    // pasa si lo arrastraste bastante o si lo lanzaste rápido hacia ese lado
+    const dir = e.type === 'pointercancel' && Math.abs(dx) < 90 ? 0 : (dx < -55 || (dx < -25 && v < -0.45)) ? 1 : (dx > 55 || (dx > 25 && v > 0.45)) ? -1 : 0;
     const j = i + dir;
     if (!dir || j < 0 || j >= ORDEN.length) { // vuelve a su puesto
       view.style.transition = 'transform .3s cubic-bezier(.2,.85,.25,1), opacity .3s';
@@ -494,6 +506,7 @@ function hojaMovimiento({ linea = '', mov = null, tipo = null, auto = false, voz
         h.querySelector('#hm-pista-linea').textContent = 'Te escucho…';
         escuchar({
           alParcial: (t) => { lin.value = t; aplicar(); },
+          alAviso: (t) => { h.querySelector('#hm-pista-linea').textContent = t; },
           alFinal: (t) => { lin.value = t; aplicar(); autoGuardar(); },
           alError: (c) => toast(mensajeError(c)),
           alTerminar: () => { micH.classList.remove('oyendo'); h.querySelector('#hm-pista-linea').textContent = 'Toca el micrófono para dictar otra vez.'; },
@@ -726,6 +739,7 @@ const montar = {
       mic.classList.add('oyendo'); pis.textContent = 'Te escucho… di por ejemplo "veinticinco mil almuerzo con Nu"';
       escuchar({
         alParcial: (t) => { inp.value = t; inp.dispatchEvent(new Event('input')); },
+        alAviso: (t) => { pis.textContent = t; },
         alFinal: (t) => { inp.value = ''; hojaMovimiento({ linea: t, auto: true }); },
         alError: (c) => toast(mensajeError(c)),
         alTerminar: () => mic.classList.remove('oyendo'),
@@ -1592,6 +1606,9 @@ function hojaHorario(lunes) {
       if (!f) return;
       img.src = URL.createObjectURL(f);
       hj.querySelector('#hz-img').hidden = false; hj.querySelector('#hz-girar').hidden = false; hj.querySelector('#hz-leer').hidden = false;
+      // apenas carga la foto, empieza a leerla sola (antes había que tocar "Leer mi turno" y parecía que no pasaba nada)
+      img.onload = () => { img.onload = null; hj.querySelector('#hz-leer').click(); };
+      img.onerror = () => { const est = hj.querySelector('#hz-estado'); est.hidden = false; est.innerHTML = '<span class="rojo">No pude abrir esa foto.</span> Prueba con otra (JPG o PNG).'; };
     };
     // poner un turno en la fila de un día (como si lo hubieras tocado)
     const ponerDia = (d, r) => {
@@ -1607,18 +1624,19 @@ function hojaHorario(lunes) {
       est.hidden = false; btn.disabled = true;
       const girada = (grados) => { const c = document.createElement('canvas'); const r = grados % 180 !== 0; c.width = r ? img.naturalHeight : img.naturalWidth; c.height = r ? img.naturalWidth : img.naturalHeight; const g = c.getContext('2d'); g.translate(c.width / 2, c.height / 2); g.rotate((grados * Math.PI) / 180); g.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2); return c; };
       try {
-        let r = null;
+        let r = null, fallo = '';
         // primero la IA (lee la tabla aunque venga girada o torcida); sin sesión o sin internet, el lector del celular
         if (Nube.estado.usuario && navigator.onLine !== false) {
-          est.textContent = 'Leyendo la foto con IA…';
-          try { r = await horarioConIA(img); } catch (e) { console.warn('horario IA', e); }
-        }
+          est.innerHTML = '<span class="girando"></span> Leyendo la foto con IA (tarda unos 10 a 30 segundos)…';
+          try { r = await horarioConIA(img); if (!r) fallo = 'La IA no encontró tu fila (MENDOZA, JUAN) en la foto.'; }
+          catch (e) { console.warn('horario IA', e); fallo = 'La IA no pudo leerla (' + (e.message || e) + ').'; }
+        } else fallo = Nube.estado.usuario ? 'Sin internet no puedo usar la IA.' : 'Sin tu cuenta no puedo usar la IA (Ajustes → Celular y PC).';
         for (const [k, grados] of (r ? [] : [0, 90, 270]).entries()) {
-          est.textContent = k ? `No te encontré así; pruebo con la foto girada (${k + 1} de 3)…` : (N.lectorListo() ? 'Leyendo la foto en el celular…' : 'Preparando el lector del celular (la primera vez tarda un poco)…');
+          est.innerHTML = `<span class="girando"></span> ${esc(fallo)} ` + (k ? `Pruebo con el lector del celular y la foto girada (${k + 1} de 3)…` : N.lectorListo() ? 'Pruebo con el lector del celular…' : 'Pruebo con el lector del celular (la primera vez se descarga y tarda un poco)…');
           r = T.leerHorario(await N.palabrasDeImagen(girada(grados), 2, { largoV: 0.15 }));
           if (r) break;
         }
-        if (!r) { est.innerHTML = '<span class="rojo">No encontré tu fila en la foto.</span> Prueba con una foto más cerca y derecha, o toca tus turnos a mano.'; return; }
+        if (!r) { est.innerHTML = `<span class="rojo">No encontré tu fila en la foto.</span> ${esc(fallo)} Prueba con una foto más cerca, derecha y con buena luz, o toca tus turnos a mano.`; return; }
         const filas = $$('.hz-dia', hj);
         let n = 0;
         r.dias.forEach((x, i) => { if (x && filas[i]) { ponerDia(filas[i], x); n++; } else filas[i]?.classList.add('duda'); });
@@ -1671,10 +1689,13 @@ Responde SOLO con JSON, sin texto alrededor:
 donde cada uno de los 7 textos es lo que dice esa celda tal cual (por ejemplo "7-10", "7-10:30", "6-C", "DESC", "X") o "" si está vacía.
 Si no encuentras la fila: {"encontrada": false}. No inventes horas que no se vean.`;
 async function horarioConIA(img) {
-  const data = await fotoBase64(img, 2000);
-  const r = await Nube.aria({ proveedor: 'auto', dificil: false, system: PROMPT_HORARIO, tools: [], messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } }, { type: 'text', text: 'Lee mi fila del horario.' }] }] });
+  // la letra del horario es pequeña: la foto va más grande y nítida que las demás (hasta ~1 MB)
+  const data = await fotoBase64(img, 2400, 1100000);
+  // "difícil": primero Claude (lee tablas mejor) y, si no hay o falla, Gemini
+  const r = await Nube.aria({ proveedor: 'auto', dificil: true, system: PROMPT_HORARIO, tools: [], messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } }, { type: 'text', text: 'Lee mi fila del horario.' }] }] }, { tiempo: 90000 });
   const txt = r.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
-  const j = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1));
+  let j;
+  try { j = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1)); } catch { throw new Error('la IA no devolvió la tabla'); }
   if (!j.encontrada || !Array.isArray(j.dias) || j.dias.length < 7) return null;
   const dias = j.dias.slice(0, 7).map((c) => { const s = String(c ?? '').trim(); return s ? T.turnoDeTexto(s) : { descanso: true }; });
   return dias.some(Boolean) ? { fila: j.fila || '', dias, ia: true } : null;
@@ -1857,7 +1878,7 @@ function vAjustes() {
   </section>
   <section class="card"><h3>Atajo para anotar</h3><p class="muted chico">Abre <code>${esc(location.origin + location.pathname)}#nuevo?t=25k almuerzo</code> y queda listo para guardar. Sirve para atajos del celular y, más adelante, para el reloj.</p></section>
   <button class="btn peligro ancho" id="borrar-todo">${ic('basura')} Borrar todos los datos</button>
-  <p class="muted chico centro">Aria · versión 36</p>`;
+  <p class="muted chico centro">Aria · versión 37</p>`;
 }
 
 // Ubicación (GPS): Aria sabe dónde estás, el clima es el de tu sitio y las rutas salen de donde estás
@@ -1947,6 +1968,8 @@ montar.ajustes = () => {
     if (cb) { S.guardarAjustes({ aria: { ...(S.get().ajustes.aria || {}), cerebro: cb.dataset.cerebro } }); render(); return; }
     const mb = e.target.closest('[data-motor]');
     if (mb) { S.guardarAjustes({ aria: { ...(S.get().ajustes.aria || {}), motorVoz: mb.dataset.motor } }); render(); return; }
+    const db = e.target.closest('[data-dictado]');
+    if (db) { S.guardarAjustes({ aria: { ...(S.get().ajustes.aria || {}), dictado: db.dataset.dictado } }); render(); return; }
     const o = e.target.closest('[data-olvidar]'), q = e.target.closest('[data-quitar-rec]');
     if (o) { const m = S.get().memoria.find((x) => x.id === o.dataset.olvidar); S.borrarMemoria(m.id); toast('Aria lo olvidó', () => S.guardarMemoria(m)); }
     if (q) { const r = S.get().recordatorios.find((x) => x.id === q.dataset.quitarRec); S.borrarRecordatorio(r.id); toast('Recordatorio quitado', () => S.guardarRecordatorio(r)); }
@@ -2086,10 +2109,26 @@ const ARIA_ESTADOS = { reposo: 'En línea', escuchando: 'Te escucho', pensando: 
 let ariaReloj = null;
 const ARIA_SUG = ['¿Qué tenemos para hoy?', '¿Cómo voy de plata?', '¿Llevo impermeable?', 'Recuérdame '];
 
+// Dictado con IA: Gemini pasa el audio a texto sabiendo las palabras de Juan (así no escribe "nú" o "pica")
+const modoDictado = () => S.get().ajustes.aria?.dictado || (Nube.estado.usuario ? 'ia' : 'celular');
+ponerModo(() => (Nube.estado.usuario && navigator.onLine !== false ? modoDictado() : 'celular'));
+ponerTranscriptor(async (wav) => {
+  const D = S.get();
+  const palabras = new Set(['Aria', 'Daviplata', 'Nequi', 'Nu', 'Picap', "Domino's", 'Rappi', 'DiDi', 'Mercado Libre', 'Kennedy', 'Bogotá', 'univex', 'Gmail', 'mil', 'lucas', 'palos']);
+  for (const t of D.tarjetas || []) [t.nombre, t.banco, ...String(t.alias || '').split(',')].forEach((x) => x && x.trim() && palabras.add(x.trim()));
+  for (const d of D.deudas || []) if (d.persona) palabras.add(d.persona);
+  const system = `Transcribes notas de voz de Juan, un joven de Bogotá (Colombia), para su asistente Aria. Escribe exactamente lo que dice, en español de Colombia, con puntuación normal.
+Palabras que usa seguido (escríbelas así cuando las diga): ${[...palabras].slice(0, 80).join(', ')}.
+Las cifras de plata escríbelas en número ("25 mil", "1.200.000"). Las horas como "a las 5", "11 y media".
+Responde SOLO con el texto dicho, sin comillas ni comentarios. Si no se entiende nada o es silencio, responde vacío.`;
+  const r = await Nube.aria({ proveedor: 'gemini', system, tools: [], messages: [{ role: 'user', content: [{ type: 'audio', source: { type: 'base64', media_type: 'audio/wav', data: wav } }, { type: 'text', text: 'Transcribe esta nota de voz.' }] }] }, { tiempo: 30000 });
+  return r.content.filter((b) => b.type === 'text').map((b) => b.text).join(' ').replace(/^["“]|["”]$/g, '').trim();
+});
+
 function burbujaAria(it, k) {
   if (it.de === 'yo') return `<div class="msg yo">${esc(it.texto)}</div>`;
   if (it.de === 'aria') return `<div class="msg ella">${esc(it.texto).replace(/\n/g, '<br>')}${it.por ? `<small class="msg-por">${esc(A.NOMBRE_IA[it.por] || it.por)}</small>` : ''}</div>`;
-  if (it.de === 'error') return `<div class="msg error">${ic('alerta')} ${esc(it.texto)}</div>`;
+  if (it.de === 'error') return `<div class="msg error">${ic('alerta')} ${esc(it.texto)}${it.reintentar ? ` <button class="btn chico" data-aria-reintentar="${esc(it.reintentar)}">Reintentar</button>` : ''}</div>`;
   const a = it.accion;
   const icono = { movimiento: 'rayo', recordatorio: 'reloj', tarea: 'reloj', evento: 'reloj', whatsapp: 'whatsapp', memoria: 'check', deseo: 'bolsa', mapa: 'moto', abono: 'check', pagoTarjeta: 'tarjeta', deuda: 'personas' }[a.tipo] || 'check';
   const botones = a.tipo === 'abrir' ? `<a class="btn chico primario" href="${esc(a.url)}">Revisar</a>` : a.tipo === 'mapa' ? `<a class="btn chico primario" href="${esc(a.url)}" target="_blank" rel="noopener">Abrir Maps</a>` : a.tipo === 'whatsapp'
@@ -2213,19 +2252,20 @@ async function ariaEnviar(texto, { porVoz = false } = {}) {
 }
 
 // Saliste de Aria y del chat: se calla y deja de escuchar (el orbe sigue vivo en el centro)
-function ariaSalir() { clearInterval(ariaReloj); A.callar(); detener(); if (ariaEstado !== 'reposo' && !ariaOcupada) ariaPoner('reposo'); }
+function ariaSalir() { clearInterval(ariaReloj); A.callar(); cancelar(); if (ariaEstado !== 'reposo' && !ariaOcupada) ariaPoner('reposo'); }
 function ariaMicApagar() { $('#dock-mic')?.classList.remove('on'); }
 
 // Escuchar con el micrófono; lo que vas diciendo se ve mientras hablas
-function ariaEscuchar({ alParcial, alFin, boton }) {
+function ariaEscuchar({ alParcial, alAviso, alFin, alTerminar, boton }) {
   if (ariaEstado === 'escuchando') { detener(); return; }
   A.callar();
   boton?.classList.add('on'); ariaPoner('escuchando');
   escuchar({
     alParcial: (t) => { alParcial?.(t); ariaPulso = Math.min(0.6, ariaPulso + 0.15); },
+    alAviso: (t) => { alAviso?.(t); ariaPulso = Math.min(0.6, ariaPulso + 0.15); },
     alFinal: (t) => alFin(t),
     alError: (c) => { if (c !== 'no-speech' && c !== 'aborted') toast(mensajeError(c)); },
-    alTerminar: () => { boton?.classList.remove('on'); if (ariaEstado === 'escuchando') ariaPoner('reposo'); },
+    alTerminar: () => { boton?.classList.remove('on'); if (ariaEstado === 'escuchando') ariaPoner('reposo'); alTerminar?.(); },
   });
 }
 function ariaEscucharOrbe() {
@@ -2234,7 +2274,9 @@ function ariaEscucharOrbe() {
   ariaEscuchar({
     boton: $('#dock-mic'),
     alParcial: (t) => { if (sub) { sub.innerHTML = `<div class="msg yo">${esc(t)}</div>`; $('#aria-sug')?.setAttribute('hidden', ''); } },
+    alAviso: (t) => { if (sub) { sub.innerHTML = `<div class="msg aviso-voz">${esc(t)}</div>`; $('#aria-sug')?.setAttribute('hidden', ''); } },
     alFin: (t) => ariaEnviar(t, { porVoz: true }),
+    alTerminar: () => $('#aria-sub .aviso-voz')?.remove(),
   });
 }
 
@@ -2426,6 +2468,8 @@ function montarAriaComun() {
   };
   const zona = ariaZona();
   if (zona) zona.onclick = (e) => {
+    const re = e.target.closest('[data-aria-reintentar]');
+    if (re) { re.remove(); ariaEnviar(re.dataset.ariaReintentar); return; }
     const b = e.target.closest('[data-aria-deshacer]');
     if (!b) return;
     const it = A.vista()[Number(b.dataset.ariaDeshacer)];
@@ -2448,6 +2492,8 @@ montar.aria = () => {
   montarAriaComun();
   clearInterval(ariaReloj); ariaReloj = setInterval(hudHora, 15000); hudClima();
   ariaAbajo();
+  // el acceso directo "Hablar con Aria" (mantener presionado el ícono): abre escuchando
+  if (ruta().q.get('hablar')) { history.replaceState(null, '', '#aria'); setTimeout(() => { if (ariaEstado === 'reposo') ariaEscucharOrbe(); }, 350); }
 };
 
 montar.chat = () => {
@@ -2460,7 +2506,9 @@ montar.chat = () => {
   if (mic) mic.onclick = () => ariaEscuchar({
     boton: mic,
     alParcial: (t) => { txt.value = t; },
+    alAviso: (t) => { txt.value = ''; txt.placeholder = t; },
     alFin: (t) => { txt.value = ''; ariaEnviar(t, { porVoz: true }); },
+    alTerminar: () => { txt.placeholder = 'Escríbele a Aria…'; },
   });
 };
 
@@ -2513,6 +2561,10 @@ function vAriaAjustes() {
     <p class="muted chico" id="aria-eleven-nota" hidden></p>
     <label class="chico muted">Voz del celular (de respaldo)</label>` : ''}
     <div class="fila-voz"><select id="aria-voz-sel"><option value="">Automática (la más natural)</option></select><button type="button" class="btn chico" id="aria-voz-probar">${ic('volumen')} Probar</button></div></div>
+    <div class="campo"><label>Cuando le hablas (dictado)</label><div class="seg">${[['ia', 'Con IA'], ['celular', 'Del celular']].map(([k, l]) => `<button type="button" data-dictado="${k}" class="${modoDictado() === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <p class="muted chico">${modoDictado() === 'ia'
+      ? 'Más preciso: graba lo que dices, corta solo cuando te callas y Gemini lo pasa a texto conociendo tus palabras (tus tarjetas, Picap, Domino\'s, los nombres de tu gente). Tarda 1 o 2 segundos más. Si falla, usa el del celular.'
+      : 'Al instante y vas viendo lo que dices, pero a veces entiende mal las palabras y corta si haces una pausa.'}</p></div>
     <form class="form" id="aria-pers">
       <div class="campo"><label>Cómo quieres que sea (personalidad)</label><textarea name="personalidad" rows="3" placeholder="Ej.: más seria, que me hable de usted, que me eche más chistes, que me regañe si no duermo…">${esc(D.ajustes.aria?.personalidad || '')}</textarea></div>
       <button class="btn">Guardar personalidad</button>
@@ -2612,6 +2664,7 @@ function dictarPedidos(estado, boton, alListo) {
   boton?.classList.add('oyendo');
   escuchar({
     alParcial: (t) => { estado.textContent = t; },
+    alAviso: (t) => { estado.textContent = t; },
     alFinal: (t) => {
       const ps = Dm.pedidosDeTexto(t);
       estado.innerHTML = ps.length ? `Entendí ${ps.length} ${ps.length === 1 ? 'dirección' : 'direcciones'}: <i>${esc(t)}</i>` : `<span class="amarillo">No entendí direcciones en:</span> <i>${esc(t)}</i>. Di por ejemplo "carrera 114 A 151 D guion 09".`;
@@ -2634,14 +2687,15 @@ Reglas:
 - tel: celular de 10 dígitos sin espacios ("(316) 498-54-52" es "3164985452"). Si no hay, "".
 - nombre: el nombre del cliente si aparece; si no, "".
 - Si la dirección está cortada en la foto ("CARRERA 128 1..."), ponla como se ve con "…" al final. No inventes nada.`;
-async function fotoBase64(f, lado = 1600) {
+async function fotoBase64(f, lado = 1600, maximo = 450000) {
+  if (f instanceof HTMLImageElement && !f.complete) await f.decode().catch(() => {});
   const img = await createImageBitmap(f);
   const s = Math.min(1, lado / Math.max(img.width, img.height));
   const c = document.createElement('canvas');
   c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-  let q = 0.85, url = c.toDataURL('image/jpeg', q);
-  while (url.length > 450000 && q > 0.4) { q -= 0.15; url = c.toDataURL('image/jpeg', q); }
+  let q = 0.88, url = c.toDataURL('image/jpeg', q);
+  while (url.length > maximo && q > 0.4) { q -= 0.12; url = c.toDataURL('image/jpeg', q); }
   return url.split(',')[1];
 }
 async function comandasConIA(f) {
@@ -2952,9 +3006,22 @@ async function traerCorreo(forzar = false) {
     correo.error = '';
   } catch (e) { correo.error = e.message || String(e); }
   correo.cargando = false;
+  marcarCorreoArriba();
   const r = ruta().r;
   if (r === 'correo') render();
   else if (r === 'inicio' && (correoGuardado()?.noLeidos || 0) !== antes && !document.activeElement?.matches('input, textarea')) render();
+}
+
+// El sobre de arriba (siempre a la vista): con un número si hay correos importantes sin leer
+function marcarCorreoArriba() {
+  const el = document.getElementById('top-correo');
+  if (!el) return;
+  const on = !!S.get().ajustes.correo && !!Nube.estado.usuario;
+  el.hidden = !on;
+  const n = on ? correoGuardado()?.noLeidos || 0 : 0;
+  const p = el.querySelector('.punto');
+  p.hidden = !n; p.textContent = n > 9 ? '9+' : String(n);
+  el.setAttribute('aria-label', n ? `Correo: ${n} importantes sin leer` : 'Correo');
 }
 
 function vCorreoInicio() {
@@ -3058,7 +3125,7 @@ montar.correo = () => {
   traerCorreo();
   // lo importante que ya viste aquí queda leído (se sigue viendo resaltado hasta que vuelvas a entrar)
   const nl = (correo.filas || []).filter((f) => f.accion === 'importante' && !f.leido).map((f) => f.id);
-  if (nl.length) Nube.correosLeidos(nl).then(() => { (correo.filas || []).forEach((f) => { if (nl.includes(f.id)) f.leido = true; }); const g = correoGuardado(); if (g) localStorage.setItem(LLAVE_CORREO, JSON.stringify({ ...g, noLeidos: 0 })); }).catch(() => {});
+  if (nl.length) Nube.correosLeidos(nl).then(() => { (correo.filas || []).forEach((f) => { if (nl.includes(f.id)) f.leido = true; }); const g = correoGuardado(); if (g) localStorage.setItem(LLAVE_CORREO, JSON.stringify({ ...g, noLeidos: 0 })); marcarCorreoArriba(); }).catch(() => {});
   $$('[data-correo]').forEach((b) => { b.onclick = async () => {
     const q = b.dataset.correo;
     try {
@@ -3185,3 +3252,32 @@ document.addEventListener('click', async (e) => {
 });
 Nube.iniciar();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js');
+
+// Recordatorios con la app abierta: suenan aquí mismo a la hora exacta (el servidor revisa cada 5 minutos
+// y manda el aviso con la app cerrada; los dos usan la misma etiqueta, así no salen repetidos).
+let relojRec = [];
+function programarRecordatorios() {
+  relojRec.forEach(clearTimeout); relojRec = [];
+  const ahora = Date.now();
+  for (const r of S.get().recordatorios || []) {
+    if (r.hecho || !r.hora || r.fecha !== hoy()) continue;
+    const [h, m] = r.hora.split(':').map(Number);
+    const t = new Date(); t.setHours(h, m || 0, 0, 0);
+    const ms = t - ahora;
+    if (ms >= 0 && ms < 12 * 3600e3) relojRec.push(setTimeout(() => sonarRecordatorio(r), ms));
+  }
+}
+async function sonarRecordatorio(r) {
+  if (document.hidden) return; // con la app en segundo plano avisa el servidor
+  toast('⏰ ' + r.texto, null, 12000);
+  try { navigator.vibrate?.([200, 100, 200]); } catch {}
+  try {
+    if (Notification.permission === 'granted') {
+      const reg = await navigator.serviceWorker?.getRegistration();
+      reg?.showNotification('Aria te recuerda', { body: r.texto, icon: './icon-192.png', badge: './badge-96.png', tag: 'rec-' + r.id, data: { url: '#aria' } });
+    }
+  } catch {}
+}
+programarRecordatorios();
+S.alCambiar(() => programarRecordatorios());
+document.addEventListener('visibilitychange', () => { if (!document.hidden) programarRecordatorios(); });

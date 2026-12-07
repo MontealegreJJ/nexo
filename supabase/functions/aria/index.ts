@@ -103,6 +103,8 @@ async function conGemini(system: string, tools: Herr[], messages: Msg[]) {
       if (b.type === 'text' && b.text) parts.push({ text: b.text });
       // fotos (las comandas de domicilios): mismo formato de Claude, Gemini las recibe como inlineData
       else if (b.type === 'image' && b.source?.data) parts.push({ inlineData: { mimeType: b.source.media_type || 'image/jpeg', data: b.source.data } });
+      // notas de voz (el dictado con IA): solo Gemini entiende audio
+      else if (b.type === 'audio' && b.source?.data) parts.push({ inlineData: { mimeType: b.source.media_type || 'audio/wav', data: b.source.data } });
       // una llamada que no vino de Gemini (la hizo Claude) no trae firma: se marca para que no la valide
       else if (b.type === 'tool_use') { nombres[b.id!] = b.name!; parts.push({ functionCall: { ...(sinId(b.id) ? {} : { id: b.id }), name: b.name, args: b.input || {} }, thoughtSignature: 'skip_thought_signature_validator' }); }
       else if (b.type === 'tool_result') {
@@ -178,7 +180,8 @@ Deno.serve(async (req) => {
   if (!u?.user) return json({ error: 'Necesitas entrar con tu cuenta' }, 401);
 
   const crudo = await req.text();
-  if (crudo.length > 600_000) return json({ error: 'La conversación de hoy está muy larga: empieza una nueva' }, 413);
+  // hasta ~3 MB: la foto del horario va grande para que se lea la letra pequeña, y las notas de voz pesan
+  if (crudo.length > 3_000_000) return json({ error: 'La conversación de hoy está muy larga: empieza una nueva' }, 413);
   let body: { uso?: boolean; proveedor?: string; dificil?: boolean; system?: string; tools?: Herr[]; messages?: Msg[] };
   try { body = JSON.parse(crudo); } catch { return json({ error: 'Petición mal formada' }, 400); }
   const hayG = !!Deno.env.get('GEMINI_API_KEY'), hayC = !!Deno.env.get('ANTHROPIC_API_KEY');

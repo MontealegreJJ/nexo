@@ -1,12 +1,29 @@
-// Dictado por voz con el reconocedor del navegador (Chrome/Edge en Android y PC, Safari en iPhone).
-// El audio lo procesa el servicio de voz del navegador; Nexo solo recibe el texto.
+// Dictado por voz. Dos formas:
+//  - "celular": el reconocedor del navegador (Chrome/Edge en Android y PC, Safari en iPhone). Al instante,
+//    pero a veces entiende mal y corta en cuanto haces una pausa.
+//  - "ia": graba con el micrófono, corta solo cuando te callas (mide el volumen) y la IA lo pasa a texto
+//    conociendo las palabras de Juan. Más preciso; tarda 1 o 2 segundos más. Si falla, se usa el del celular.
+// La app le pasa a este módulo cómo transcribir (ponerTranscriptor) y qué forma usar (ponerModo).
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-export const vozDisponible = !!SR;
+const puedeGrabar = !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder && window.AudioContext && window.OfflineAudioContext);
+export const vozDisponible = !!SR || puedeGrabar;
 
 let activo = null;
+let transcriptor = null, modo = () => 'celular', iaFallo = 0;
+export const ponerTranscriptor = (f) => { transcriptor = f; };
+export const ponerModo = (f) => { modo = f; };
 
-export function escuchar({ alParcial, alFinal, alError, alTerminar } = {}) {
-  if (!SR) { alError?.('no-disponible'); return null; }
+export function escuchar(cb = {}) {
+  // si la IA falló hace poco (sin internet, sin cupo), unos minutos con el del celular
+  const conIA = modo() === 'ia' && puedeGrabar && transcriptor && Date.now() - iaFallo > 5 * 60000;
+  if (conIA || !SR) {
+    if (puedeGrabar && transcriptor) return escucharIA(cb);
+    cb.alError?.('no-disponible'); return null;
+  }
+  return escucharCelular(cb);
+}
+
+function escucharCelular({ alParcial, alFinal, alError, alTerminar } = {}) {
   detener();
   const r = new SR();
   r.lang = 'es-CO';
@@ -25,10 +42,99 @@ export function escuchar({ alParcial, alFinal, alError, alTerminar } = {}) {
   return r;
 }
 
+// ---------- dictado con IA ----------
+const CALLADO_MS = 1300;   // tanto silencio después de hablar = terminaste
+const SIN_VOZ_MS = 8000;   // si no dices nada en este tiempo, se apaga
+const MAXIMO_MS = 45000;
+
+function escucharIA({ alAviso, alFinal, alError, alTerminar } = {}) {
+  detener();
+  const ctl = { parar: () => {}, cancelado: false };
+  const yo = { stop: () => ctl.parar(), abort: () => { ctl.cancelado = true; ctl.parar(); } };
+  activo = yo;
+  const terminar = () => { if (activo === yo) activo = null; alTerminar?.(); };
+  (async () => {
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    } catch (e) {
+      alError?.(e.name === 'NotAllowedError' || e.name === 'SecurityError' ? 'not-allowed' : 'audio-capture');
+      terminar(); return;
+    }
+    if (ctl.cancelado) { stream.getTracks().forEach((t) => t.stop()); terminar(); return; }
+    const ac = new AudioContext();
+    const an = ac.createAnalyser(); an.fftSize = 1024;
+    ac.createMediaStreamSource(stream).connect(an);
+    const buf = new Float32Array(an.fftSize);
+    const rec = new MediaRecorder(stream);
+    const trozos = [];
+    rec.ondataavailable = (e) => { if (e.data.size) trozos.push(e.data); };
+    const parado = new Promise((ok) => { rec.onstop = ok; });
+    let listo = false, hablo = false, seguidos = 0, callado = 0, piso = 0.02, mira = 0;
+    const t0 = Date.now();
+    ctl.parar = () => { if (listo) return; listo = true; clearInterval(mira); try { rec.stop(); } catch { /* ya paró */ } };
+    rec.start(250);
+    alAviso?.('Te escucho…');
+    // el volumen cada 50 ms: el ruido de fondo se aprende solo; "hablar" es pasar 3 veces seguidas de 3× ese ruido
+    mira = setInterval(() => {
+      an.getFloatTimeDomainData(buf);
+      let s = 0; for (const v of buf) s += v * v;
+      const rms = Math.sqrt(s / buf.length);
+      piso = rms < piso ? rms : piso + (rms - piso) * 0.004;
+      const voz = rms > Math.max(0.012, piso * 3);
+      const t = Date.now() - t0;
+      if (voz) { seguidos++; callado = 0; if (seguidos >= 3 && !hablo) { hablo = true; alAviso?.('Te escucho… (corto cuando te calles)'); } }
+      else { seguidos = 0; callado += 50; }
+      if ((hablo && callado >= CALLADO_MS) || (!hablo && t > SIN_VOZ_MS) || t > MAXIMO_MS) ctl.parar();
+    }, 50);
+    await parado;
+    stream.getTracks().forEach((t) => t.stop());
+    ac.close().catch(() => {});
+    if (ctl.cancelado) { terminar(); return; }
+    if (!hablo) { alError?.('no-speech'); terminar(); return; }
+    alAviso?.('Pasando a texto…');
+    try {
+      const wav = await aWav(new Blob(trozos, { type: rec.mimeType || 'audio/webm' }));
+      const texto = String((await transcriptor(wav)) || '').trim();
+      if (activo === yo) activo = null;
+      if (texto) alFinal?.(texto); else alError?.('no-speech');
+    } catch (e) {
+      iaFallo = Date.now();
+      alError?.('ia:' + (e.message || e));
+    }
+    terminar();
+  })();
+  return yo;
+}
+
+// La grabación (webm/opus) → WAV de 16 kHz en mono, en base64 (lo que entiende la IA; ~43 KB por segundo)
+export async function aWav(blob) {
+  const ctx = new AudioContext();
+  let dec;
+  try { dec = await ctx.decodeAudioData(await blob.arrayBuffer()); } finally { ctx.close().catch(() => {}); }
+  const R = 16000;
+  const off = new OfflineAudioContext(1, Math.max(1, Math.ceil(dec.duration * R)), R);
+  const src = off.createBufferSource(); src.buffer = dec; src.connect(off.destination); src.start();
+  const pcm = (await off.startRendering()).getChannelData(0);
+  const dv = new DataView(new ArrayBuffer(44 + pcm.length * 2));
+  const txt = (o, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
+  txt(0, 'RIFF'); dv.setUint32(4, 36 + pcm.length * 2, true); txt(8, 'WAVE'); txt(12, 'fmt ');
+  dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, R, true);
+  dv.setUint32(28, R * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); txt(36, 'data'); dv.setUint32(40, pcm.length * 2, true);
+  for (let i = 0; i < pcm.length; i++) { const v = Math.max(-1, Math.min(1, pcm[i])); dv.setInt16(44 + i * 2, v < 0 ? v * 0x8000 : v * 0x7fff, true); }
+  const bytes = new Uint8Array(dv.buffer);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
 export function detener() { try { activo?.stop(); } catch {} activo = null; }
+// apagar sin usar lo que se alcanzó a decir (al salir de la pantalla)
+export function cancelar() { try { activo?.abort(); } catch {} activo = null; }
 export const escuchando = () => !!activo;
 
 export function mensajeError(code) {
+  if (String(code).startsWith('ia:')) return 'No pude pasar tu voz a texto (' + String(code).slice(3) + '). Por unos minutos uso el dictado del celular.';
   return ({
     'not-allowed': 'Dale permiso al micrófono en el navegador',
     'service-not-allowed': 'Dale permiso al micrófono en el navegador',

@@ -301,16 +301,24 @@ export async function saldo(forzar = false) {
 }
 
 // Aria: manda la conversación a la función "aria" (que tiene la clave de Claude) y devuelve su respuesta
-export async function aria(payload) {
+export async function aria(payload, { tiempo = 120000 } = {}) {
   if (!estado.usuario) throw new Error('Para hablar con Aria entra con tu cuenta en Ajustes → Celular y PC');
   if (navigator.onLine === false) throw new Error('Sin internet: Aria necesita conexión');
   const c = await sb();
-  const { data, error } = await conTiempo(c.functions.invoke('aria', { body: payload }), 120000, 'Aria tardó demasiado en responder, intenta otra vez');
+  // Si la petición ni siquiera sale (el celular cambió de red, o la conexión quedó dormida al volver a la app),
+  // se reintenta sola dos veces antes de rendirse. Los registros del 6 dic lo mostraron: los mensajes que
+  // fallaron nunca llegaron a Supabase.
+  let data, error;
+  for (let intento = 0; intento < 3; intento++) {
+    if (intento) await new Promise((ok) => setTimeout(ok, intento * 1500));
+    ({ data, error } = await conTiempo(c.functions.invoke('aria', { body: payload }), tiempo, 'Aria tardó demasiado en responder, intenta otra vez'));
+    if (!error || !/failed to send|fetch/i.test(error.message || '') || navigator.onLine === false) break;
+  }
   if (error) {
     let detalle = '';
     try { detalle = (await error.context?.json())?.error || ''; } catch {}
     if (!detalle && /not found|404/i.test(error.message || '')) detalle = 'La función de Aria aún no está instalada en la nube';
-    if (!detalle && /failed to send|fetch/i.test(error.message || '')) detalle = 'No pude llegar a Aria en la nube (¿sin internet, o la función aún no está instalada?)';
+    if (!detalle && /failed to send|fetch/i.test(error.message || '')) detalle = navigator.onLine === false ? 'Sin internet: Aria necesita conexión' : 'Se cayó la conexión con Aria (lo intenté 3 veces).';
     throw new Error(detalle || error.message || String(error));
   }
   if (!data?.content) throw new Error('Respuesta vacía de Aria');
@@ -329,7 +337,12 @@ export async function voz(payload) {
   if (!estado.usuario) throw new Error('Para la voz de ElevenLabs entra con tu cuenta en Ajustes → Celular y PC');
   if (navigator.onLine === false) throw new Error('Sin internet');
   const c = await sb();
-  const { data, error } = await conTiempo(c.functions.invoke('voz', { body: payload }), 30000, 'La voz tardó demasiado');
+  let data, error;
+  for (let intento = 0; intento < 2; intento++) {
+    if (intento) await new Promise((ok) => setTimeout(ok, 1200));
+    ({ data, error } = await conTiempo(c.functions.invoke('voz', { body: payload }), 30000, 'La voz tardó demasiado'));
+    if (!error || !/failed to send|fetch/i.test(error.message || '')) break;
+  }
   if (error) {
     let cuerpo = {};
     try { cuerpo = (await error.context?.json()) || {}; } catch {}
