@@ -2,6 +2,7 @@
 // La dirección y la clave pública van aquí; la seguridad la pone la base (cada quien solo ve su fila).
 import * as S from './store.js';
 import { avisosTodos } from './tiempo.js';
+import * as F from './finanzas.js';
 
 const URL_NUBE = 'https://dbrdygqbuwprosvalicd.supabase.co';
 const CLAVE_PUBLICA = 'sb_publishable_FycK_IPVktfaFldD2Ru6kg_wYQwmX6m';
@@ -378,13 +379,33 @@ export async function voz(payload) {
 }
 
 // Sube la lista de próximos avisos (solo si cambió); el servidor los manda a su hora
+// Junto con los avisos va un resumen ya calculado (las mismas cifras que muestra la app), para que
+// Claude Duet y otras herramientas lo lean sin tener que recalcular las tarjetas.
+export function resumenParaFuera(D) {
+  try {
+    const h = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
+    const R = F.resumenMes(D, h.slice(0, 7));
+    const r = (n) => Math.round(Number(n) || 0);
+    return {
+      fecha: h,
+      disponibleHoy: F.cajaHoy(D) === null ? null : r(F.cajaHoy(D)),
+      mes: { leQueda: r(R.queda), proyeccionCierre: r(R.proyeccion), gastado: r(R.consumo), conTarjeta: r(R.conTarjeta), ingresos: r(R.ingresos) },
+      tarjetas: D.tarjetas.map((t) => { const e = F.estadoTarjeta(D, t); return { nombre: t.nombre, cupo: r(e.cupo), usado: r(e.usado), disponible: r(e.disponible), vencido: r(e.vencido), proximoPago: e.proximo?.pendiente > 0 ? { fecha: e.proximo.pago, monto: r(e.proximo.pendiente) } : null }; }),
+      meDeben: D.deudas.filter((d) => d.tipo === 'meDeben' && F.saldoDeuda(d) > 0).map((d) => ({ persona: d.persona, saldo: r(F.saldoDeuda(d)), concepto: d.concepto || '' })),
+      yoDebo: D.deudas.filter((d) => d.tipo === 'yoDebo' && F.saldoDeuda(d) > 0).map((d) => ({ persona: d.persona, saldo: r(F.saldoDeuda(d)), concepto: d.concepto || '' })),
+    };
+  } catch { return null; }
+}
+
 async function subirAvisos(forzar = false) {
   if (!estado.usuario) return;
-  const lista = avisosTodos(S.get());
-  const huella = S.canon(lista) + new Date().toISOString().slice(0, 10);
+  const D = S.get();
+  const lista = avisosTodos(D);
+  const resumen = resumenParaFuera(D);
+  const huella = S.canon(lista) + S.canon(resumen) + new Date().toISOString().slice(0, 10);
   if (!forzar && localStorage.getItem('nexo.avisos.h') === huella) return;
   const c = await sb();
-  const { error } = await c.from('nexo_avisos').upsert({ user_id: estado.usuario, avisos: lista, actualizado: new Date().toISOString() });
+  const { error } = await c.from('nexo_avisos').upsert({ user_id: estado.usuario, avisos: lista, resumen, actualizado: new Date().toISOString() });
   if (!error) localStorage.setItem('nexo.avisos.h', huella);
 }
 

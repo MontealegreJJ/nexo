@@ -78,3 +78,5 @@ create table if not exists public.nexo_salud (
 create index if not exists nexo_salud_t on public.nexo_salud (user_id, t);
 alter table public.nexo_salud enable row level security;
 create policy "ver mi salud" on public.nexo_salud for select to authenticated using (auth.uid() = user_id);
+-- (18 dic) nexo_avisos.resumen jsonb: resumen ya calculado por la app (plata, tarjetas, deudas) para Duet y otras herramientas.
+alter table public.nexo_avisos add column if not exists resumen jsonb;
