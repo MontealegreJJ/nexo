@@ -60,3 +60,20 @@ returns void language sql security definer set search_path = public as $$
   on conflict (user_id) do update set avisos = coalesce(nexo_avisos.avisos, '[]'::jsonb) || jsonb_build_array(p_aviso);
 $$;
 revoke execute on function public.nexo_agregar_aviso(uuid, jsonb) from public, anon, authenticated;
+
+-- (18 dic, tarde) Cambiar o borrar desde el reloj, igual que la app
+create or replace function public.nexo_reemplazar(p_user uuid, p_lista text, p_item jsonb)
+returns void language sql security definer set search_path = public as $$
+  update nexo_datos set datos = jsonb_set(datos, array[p_lista],
+      coalesce((select jsonb_agg(case when e->>'id' = p_item->>'id' then p_item else e end) from jsonb_array_elements(datos->p_lista) e), '[]'::jsonb)),
+    actualizado = now()
+   where user_id = p_user;
+$$;
+revoke execute on function public.nexo_reemplazar(uuid, text, jsonb) from public, anon, authenticated;
+create or replace function public.nexo_borrar(p_user uuid, p_id text)
+returns void language sql security definer set search_path = public as $$
+  update nexo_datos set datos = jsonb_set(datos, '{borrados}', coalesce(datos->'borrados', '{}'::jsonb) || jsonb_build_object(p_id, (extract(epoch from now()) * 1000)::bigint)),
+    actualizado = now()
+   where user_id = p_user;
+$$;
+revoke execute on function public.nexo_borrar(uuid, text) from public, anon, authenticated;
