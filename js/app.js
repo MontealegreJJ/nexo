@@ -1,3 +1,4 @@
+import * as Rp from './reportes.js';
 import * as S from './store.js';
 import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO, COLORES_TARJETA, categoria } from './store.js';
 import { plata, plataCorta, hoy, nombreMes, fechaBonita, fechaRelativa, moverPeriodo, diasEntre, diasMes, esc, sum, periodoDe, sinTildes, mesCorto, uid, sumarDias } from './util.js';
@@ -39,7 +40,7 @@ function ruta() {
 // Las secciones van en un dial que gira alrededor del orbe. Al cambiar, la vista sale hacia un
 // lado y la nueva entra por el otro (como deslizar); hacia Aria se acerca desde el orbe.
 const cosmos = iniciarCosmos($('#cosmos'));
-const GRUPO = { tarjeta: 'tarjetas', deuda: 'deudas', ajustes: 'plan', nomina: 'plan', resumen: 'semana', correo: 'inicio' };
+const GRUPO = { tarjeta: 'tarjetas', deuda: 'deudas', ajustes: 'plan', nomina: 'plan', resumen: 'semana', correo: 'inicio', reportes: 'plan' };
 const ORDEN = ['inicio', 'semana', 'domicilios', 'salud', 'movimientos', 'tarjetas', 'deudas', 'plan', 'chat'];
 const ANIMS = ['sale', 'sale-izq', 'sale-der', 'aterriza', 'entra', 'entra-der', 'entra-izq'];
 const dial = $('#dial');
@@ -89,7 +90,7 @@ function pintar(viaje) {
   const { r, id, q } = ruta();
   if (r === 'aria' && q.get('t')) { const t = q.get('t'); history.replaceState(null, '', '#aria'); render(); ariaEnviar(t); return; }
   if (r === 'nuevo' || r === 'voz') { history.replaceState(null, '', '#inicio'); render(); hojaMovimiento({ linea: q.get('t') || '', voz: r === 'voz' }); return; }
-  const vistas = { inicio: vInicio, movimientos: vMovimientos, tarjetas: vTarjetas, tarjeta: vTarjeta, deudas: vDeudas, deuda: vDeuda, plan: vPlan, ajustes: vAjustes, nomina: vNomina, semana: vSemana, aria: vAria, chat: vChat, domicilios: vDomicilios, salud: vSalud, resumen: vResumen, correo: vCorreo };
+  const vistas = { inicio: vInicio, movimientos: vMovimientos, tarjetas: vTarjetas, tarjeta: vTarjeta, deudas: vDeudas, deuda: vDeuda, plan: vPlan, ajustes: vAjustes, nomina: vNomina, semana: vSemana, aria: vAria, chat: vChat, domicilios: vDomicilios, salud: vSalud, resumen: vResumen, correo: vCorreo, reportes: vReportes };
   const f = vistas[r] || vInicio;
   const nueva = r !== pintar.ultima || id !== pintar.ultimoId;
   const y = nueva ? 0 : window.scrollY;
@@ -684,6 +685,7 @@ function vInicio() {
   </a>` : ''}
 
   ${vCorreoInicio()}
+  ${vReportesInicio()}
 
   ${cardsInicioExtra(D)}
 
@@ -1870,6 +1872,7 @@ function vAjustes() {
   ${vAriaAjustes()}
   ${vAvisos()}
   ${vUbicacion()}
+  <a class="card enlace fila" href="#reportes"><span>${ic('alerta')} <b>Reportes a Claude</b></span><span class="chico muted">${Rp.pendientes().length ? `${Rp.pendientes().length} en cola` : 'ver'} ›</span></a>
   <a class="card enlace fila" href="#correo"><span>${ic('enviar')} <b>Correo (Gmail)</b></span><span class="chico muted">${S.get().ajustes.correo ? 'encendido' : 'configurar'} ›</span></a>
   <section class="card"><h3>Respaldo</h3>
     <p class="muted chico">En este dispositivo: ${n} movimientos, ${D.tarjetas.length} tarjetas. Los PDF y fotos de nómina se quedan en el dispositivo donde los subiste (los valores sí viajan).</p>
@@ -1878,7 +1881,7 @@ function vAjustes() {
   </section>
   <section class="card"><h3>Atajo para anotar</h3><p class="muted chico">Abre <code>${esc(location.origin + location.pathname)}#nuevo?t=25k almuerzo</code> y queda listo para guardar. Sirve para atajos del celular y, más adelante, para el reloj.</p></section>
   <button class="btn peligro ancho" id="borrar-todo">${ic('basura')} Borrar todos los datos</button>
-  <p class="muted chico centro">Aria · versión 37</p>`;
+  <p class="muted chico centro">Aria · versión ${Rp.VERSION_APP}</p>`;
 }
 
 // Ubicación (GPS): Aria sabe dónde estás, el clima es el de tu sitio y las rutas salen de donde estás
@@ -1927,6 +1930,7 @@ Nube.alEstado(() => {
   const r = ruta().r, ahora = !!Nube.estado.usuario;
   if (r === 'ajustes' && !document.querySelector('#nube-form input:focus')) render();
   else if (r === 'salud' && ahora !== conCuenta) render();
+  else if (r === 'reportes' && ahora !== conCuenta) render();
   conCuenta = ahora;
 });
 
@@ -3110,6 +3114,23 @@ function vCorreo() {
   return cab + cuerpo;
 }
 
+montar.reportes = () => {
+  if (!Nube.estado.usuario) return;
+  const f = $('#rep-form');
+  if (f) f.onsubmit = async (e) => {
+    e.preventDefault();
+    const b = f.querySelector('button'); b.disabled = true;
+    try { const r = await Rp.crear(f.texto.value, { chat: A.vista() }); toast(`Reporte #${r.id} enviado a Claude`); vibrar(20); render(); }
+    catch (er) { toast(er.message || String(er), null, 6000); b.disabled = false; }
+  };
+  const t = $('#rep-traer');
+  if (t) t.onclick = async () => { t.disabled = true; await traerReportes(true); toast('Reportes al día'); render(); };
+  traerReportes();
+  // al verlos aquí, los ya revisados dejan de salir en Inicio
+  const ids = Rp.porVer().map((r) => r.id);
+  if (ids.length) Rp.marcarVistos(ids);
+};
+
 montar.correo = () => {
   const D = S.get();
   if (!D.ajustes.correo || !Nube.estado.usuario) {
@@ -3236,8 +3257,8 @@ function cardsInicioExtra(D) {
 render();
 if (S.get().ajustes.gps) U.activar();
 // datos del reloj que llegan solos
-Nube.alEstado(() => { traerDelReloj(); traerCorreo(); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { traerDelReloj(); traerCorreo(); } });
+Nube.alEstado(() => { traerDelReloj(); traerCorreo(); traerReportes(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { traerDelReloj(); traerCorreo(); traerReportes(); } });
 // encender o apagar el GPS (desde Ajustes o la tarjeta de Inicio)
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-gps]');
@@ -3281,3 +3302,45 @@ async function sonarRecordatorio(r) {
 programarRecordatorios();
 S.alCambiar(() => programarRecordatorios());
 document.addEventListener('visibilitychange', () => { if (!document.hidden) programarRecordatorios(); });
+
+// ---------- reportes de fallas para Claude (js/reportes.js) ----------
+// Juan le dice a Aria (o escribe aquí) qué falla; Claude lo revisa cada pocas horas, arregla y publica.
+const huellaReportes = () => Rp.guardados().filas.map((r) => `${r.id}${r.estado}${r.visto ? 1 : 0}`).join();
+async function traerReportes(forzar = false) {
+  const antes = huellaReportes();
+  const filas = await Rp.traer(forzar);
+  if (!filas || huellaReportes() === antes) return;
+  const r = ruta().r;
+  if ((r === 'reportes' || r === 'inicio') && !document.activeElement?.matches('input, textarea')) render();
+}
+
+function vReportesInicio() {
+  const ver = Rp.porVer();
+  if (!ver.length) return '';
+  const r = ver[0];
+  const e = Rp.ESTADOS[r.estado] || {};
+  return `<a class="card enlace" href="#reportes"><div class="fila"><h3>${ic('check')} ${r.estado === 'arreglado' ? 'Claude arregló lo que reportaste' : 'Sobre lo que reportaste'}</h3><span class="tag ${e.color || 'verde'}">${esc(e.nombre || r.estado)}</span></div>
+    <p class="chico">${esc(r.respuesta || '')}</p>${ver.length > 1 ? `<p class="muted chico">y ${ver.length - 1} más</p>` : ''}${r.estado === 'arreglado' ? '<p class="muted chico">Si todavía lo ves igual, cierra la app y ábrela otra vez.</p>' : ''}</a>`;
+}
+
+function vReportes() {
+  const filas = Rp.guardados().filas;
+  const cab = `<a class="volver" href="#ajustes">${ic('atras')} Ajustes</a><h2 class="titulo">Reportes a Claude</h2>`;
+  if (!Nube.estado.usuario) return `${cab}<section class="card"><p class="muted chico">Para mandar reportes primero entra con tu cuenta en <a href="#ajustes">Ajustes → Celular y PC</a>.</p></section>`;
+  const cuando = (f) => (f ? fechaRelativa(new Date(f).toLocaleDateString('en-CA', { timeZone: 'America/Bogota' })) : '');
+  const item = (r) => {
+    const e = Rp.ESTADOS[r.estado] || {};
+    return `<div class="item reporte"><span class="txt"><b>#${r.id} · ${esc(r.texto)}</b>
+      ${r.respuesta ? `<small class="res">${esc(r.respuesta)}</small>` : ''}
+      <small>${cuando(r.creado)}${r.version ? ` · arreglado en la versión ${esc(r.version)}` : ''}</small></span>
+      <span class="val"><span class="tag ${e.color || 'verde'}">${esc(e.nombre || r.estado)}</span></span></div>`;
+  };
+  return `${cab}
+  <section class="card"><h3>${ic('alerta')} ¿Algo falla?</h3>
+    <p class="muted chico">Díselo a Aria ("Aria, está fallando…") o escríbelo aquí. Le llega a Claude con la versión, la pantalla y los últimos errores de este equipo. Lo revisa cada pocas horas entre 8 a. m. y 11 p. m., publica el arreglo y te llega un aviso.</p>
+    <form class="form" id="rep-form"><div class="campo"><textarea name="texto" rows="3" maxlength="2000" placeholder="Qué estabas haciendo, qué esperabas y qué pasó" required></textarea></div>
+    <button class="btn primario ancho">${ic('enviar')} Enviar a Claude</button></form></section>
+  <section class="card"><div class="fila"><h3>Tus reportes</h3><button class="btn chico" id="rep-traer">Actualizar</button></div>
+    ${filas.length ? `<div class="lista">${filas.map(item).join('')}</div>` : '<p class="muted chico">Todavía no has mandado ninguno.</p>'}</section>`;
+}
+

@@ -72,6 +72,15 @@ Deno.serve(async (req) => {
         total += await enviar(f.user_id, [a]);
       }
     }
+    // reportes de fallas que Claude ya revisó: se avisa una sola vez
+    const { data: reps } = await sb.from('nexo_reportes').select('id, user_id, estado, respuesta').in('estado', ['arreglado', 'no_se_pudo', 'necesita_juan']).eq('avisado', false).limit(20);
+    for (const r of reps || []) {
+      const titulo = r.estado === 'arreglado' ? 'Aria: ya quedó arreglado' : r.estado === 'necesita_juan' ? 'Aria: necesito algo de ti' : 'Aria: no pude arreglarlo';
+      const texto = String(r.respuesta || 'Revisé lo que me reportaste.').slice(0, 220);
+      const { data: marcado } = await sb.from('nexo_reportes').update({ avisado: true }).eq('id', r.id).eq('avisado', false).select('id');
+      if (!marcado?.length) continue; // otra vuelta ya lo avisó
+      total += await enviar(r.user_id, [{ id: `reporte-${r.id}`, titulo, texto, url: '#reportes' }]);
+    }
     return json({ turno: 'hora', hoy, total });
   }
 

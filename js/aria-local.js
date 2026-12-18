@@ -17,6 +17,9 @@ const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 const minAhora = () => new Date().getHours() * 60 + new Date().getMinutes();
 const punto = (s) => (/[.!?]$/.test(s) ? s : s + '.');
 const RE_RECORDAR = /\b(recuerdame|recordarme|recuerdeme|acuerdame|acuerdate|acordarme|avisame|aviseme|ponme un recordatorio|pon un recordatorio|no me dejes olvidar|que no se me olvide)\b/;
+// "está fallando…", "no funciona…", "reporta que…", "hay un error en…" (sin tildes y en minúsculas)
+const RE_FALLA = /\b(reportale|reporta(?= (?:que|esto|eso|una falla|un error|un problema|el|la|lo)\b)|esta(?:s)? fallando|funciona(?:s)? mal|esta(?:s)? mal hech[oa]|no (?:me )?(?:funciona|funcionan|sirve|sirven|carga|cargan|abre|guarda|guardo|deja|muestra|aparece|aparecen|suena|actualiza)|se (?:dano|trabo|traba|bloquea|bloqueo|cierra|cerro|pega|pego|congela|congelo)|(?:hay|tiene|sale|salio|me sale|me salio) (?:un|una) (?:error|bug|problema|falla)|esta bugueado|se bugueo)\b/;
+const RE_VER_REPORTES = /\b(mis reportes|los reportes|como van? (?:mis |los )?reportes|ya (?:lo )?arreglaste|ya arreglaron|ya quedo arreglado|claude (?:ya )?(?:lo )?arreglo)\b/;
 // un recordatorio al que le falta la hora: el siguiente mensaje puede ser solo la hora ("11")
 let recPendiente = null;
 
@@ -179,6 +182,15 @@ export async function responder(textoOriginal, EJECUTAR) {
     recPendiente = null;
     const c = leerCuando(/^\d/.test(n) ? 'a las ' + n : n);
     if (c) { await crearRec(p.texto, c); return out; }
+  }
+
+  // fallas de la app: van a Claude para que las arregle ("Aria, está fallando el botón de anotar")
+  if (RE_VER_REPORTES.test(n)) { await usar('ver_reportes', {}, (r) => r.texto.split('\n').slice(0, 3).join(' ')); return out; }
+  if (RE_FALLA.test(n) && !RE_RECORDAR.test(n)) {
+    const desc = cortar(orig, n, [/^\s*(aria|oye aria|hola aria)[\s,]*/]) || orig;
+    if (desc.split(/\s+/).length < 3) { di('¿Qué es lo que está fallando? Cuéntame dónde estabas y qué pasó, y se lo paso a Claude para que lo arregle.'); return out; }
+    await usar('reportar_falla', { descripcion: desc }, (r) => `Listo, ya le pasé el reporte a Claude. Lo revisa en unas horas y te llega un aviso cuando quede arreglado.`);
+    return out;
   }
 
   // recordatorios

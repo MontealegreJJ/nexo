@@ -250,6 +250,26 @@ export async function correosLeidos(ids) {
   const c = await sb();
   await c.from('nexo_correos').update({ leido: true }).in('id', ids);
 }
+// Reportes de fallas para Claude (tabla nexo_reportes; ver js/reportes.js)
+export async function crearReporte(texto, contexto) {
+  if (!estado.usuario) throw new Error('Necesitas entrar con tu cuenta');
+  const c = await sb();
+  const { data, error } = await c.from('nexo_reportes').insert({ texto, contexto }).select('id,creado,texto,estado,respuesta,version,resuelto,visto').single();
+  if (error) throw new Error(error.message);
+  return data;
+}
+export async function traerReportes() {
+  if (!estado.usuario || navigator.onLine === false) return null;
+  const c = await sb();
+  const { data, error } = await c.from('nexo_reportes').select('id,creado,texto,estado,respuesta,version,resuelto,visto').order('creado', { ascending: false }).limit(30);
+  if (error) throw new Error(error.message);
+  return data;
+}
+export async function reportesVistos(ids) {
+  const c = await sb();
+  const { error } = await c.from('nexo_reportes').update({ visto: true }).in('id', ids);
+  if (error) throw new Error(error.message);
+}
 // Trae lo que llegó del reloj en los últimos días: [{tipo, t, dato, recibido}] (en páginas de 1000)
 export async function traerReloj(dias = 8) {
   if (!estado.usuario || navigator.onLine === false) return null;

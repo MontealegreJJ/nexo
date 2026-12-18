@@ -657,3 +657,11 @@ body[data-planeta="domicilios"] .fab { display: none; }
 .top .correo-btn .punto { position: absolute; top: 2px; right: 0; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: #ff7a10; color: #1a0a00; font-size: 10px; font-weight: 800; line-height: 16px; text-align: center; }
 .top-der { display: flex; align-items: center; gap: 2px; }
 .icono[hidden] { display: none; }
+
+/* Reportes a Claude (v38) */
+.item.reporte { align-items: flex-start; gap: 10px; }
+.item.reporte .txt b { white-space: normal; font-weight: 600; }
+.item.reporte .txt small { white-space: normal; }
+.item.reporte .txt small.res { color: var(--texto); opacity: .85; margin-top: 3px; }
+.item.reporte .val { flex-shrink: 0; }
+#rep-form textarea { width: 100%; resize: vertical; }

@@ -1,3 +1,4 @@
+-- (La tabla nexo_reportes, de los reportes de fallas, está en supabase/reportes.sql)
 -- Nexo: una fila por persona con todos sus datos. Cada quien solo ve y cambia la suya.
 create table if not exists public.nexo_datos (
   user_id uuid primary key default auth.uid() references auth.users (id) on delete cascade,

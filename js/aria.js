@@ -11,6 +11,7 @@ import { plata, hoy, sumarDias, fechaBonita, sinTildes, diasEntre, moverPeriodo 
 import { responder, esRuta } from './aria-local.js';
 import { ultimaNoche, resumenSueno } from './salud.js';
 import * as U from './ubicacion.js';
+import * as Rp from './reportes.js';
 
 const LLAVE = 'nexo.aria.chat';
 const LLAVE_VOZ = 'nexo.aria.voz';
@@ -83,6 +84,7 @@ Cómo trabajas:
 - Si te cuenta algo de sí mismo que sirva a futuro (personas, gustos, metas, rutinas), lo guardas con recordar_dato.
 - La plata va en pesos colombianos ($25.000) y las horas en formato de 12 horas (7:30 p. m.).
 - Nunca pides ni guardas contraseñas, claves de bancos ni códigos.
+- Si te dice que algo de la app (o tú misma) está fallando, no funciona, se ve mal o hace algo raro, usas reportar_falla con sus palabras y lo que él te explicó; así le llega a Claude, que arregla el código y publica. Si no está claro qué falla, le preguntas una sola cosa antes. No prometes que quede en minutos: Claude lo revisa en unas horas y a él le llega un aviso. Si pregunta cómo van sus reportes, usas ver_reportes.
 - No das asesoría de inversiones.
 - Al final de cada mensaje de ${nombre} viene un bloque <contexto> con la fecha, la hora y un resumen del momento. Lo escribe la app, no ${nombre}.
 ${mem ? `\nLo que sabes de ${nombre} (te lo contó antes):\n${mem}\n` : ''}${extra ? `\nCómo quiere ${nombre} que seas (esto manda sobre lo de arriba si choca):\n${extra}\n` : ''}`;
@@ -118,6 +120,8 @@ function contexto() {
   partes.push(`Sus tarjetas: ${D.tarjetas.map((t) => t.nombre).join(', ')}.`);
   const u = U.ultima();
   if (u && U.minutos(u) <= 180) partes.push(`Dónde está (GPS del celular): ${U.texto(u)}.`);
+  const rev = Rp.porVer();
+  if (rev.length) partes.push(`Reportes de fallas que Claude ya revisó y Juan no ha visto (cuéntaselo con tacto si viene al caso): ${rev.slice(0, 3).map((r) => `"${r.texto.slice(0, 80)}" → ${Rp.ESTADOS[r.estado]?.nombre}: ${(r.respuesta || '').slice(0, 160)}`).join('; ')}.`);
   const recs = (D.recordatorios || []).filter((r) => !r.hecho && r.fecha === hoy());
   if (recs.length) partes.push(`Recordatorios de hoy: ${recs.map((r) => `${T.hora12(T.hm(r.hora))} ${r.texto}`).join('; ')}.`);
   return partes.join('\n');
@@ -306,6 +310,22 @@ export const HERRAMIENTAS = [
   {
     name: 'ver_deseos',
     description: 'La lista de cosas que Juan quiere comprarse, con precio, prioridad y si le alcanza para cada una. Úsala para "¿qué me puedo comprar?", "¿me alcanza para la RAM?" o para priorizar compras.',
+    input_schema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'reportar_falla',
+    description: 'Manda a Claude (quien programa la app) un reporte de algo que está fallando en la app o en Aria, para que lo arregle y publique la versión nueva. Úsala cuando Juan diga que algo falla, no funciona, se ve mal, se traba, calcula mal o hace algo raro. Junto al reporte va solo lo técnico (versión, pantalla, errores recientes y lo último que hablaron).',
+    input_schema: {
+      type: 'object',
+      properties: {
+        descripcion: { type: 'string', description: 'Qué falla, con las palabras de Juan y lo que él explicó: dónde estaba, qué hizo, qué esperaba y qué pasó. En primera persona de Juan si así lo dijo.' },
+      },
+      required: ['descripcion'],
+    },
+  },
+  {
+    name: 'ver_reportes',
+    description: 'Cómo van los reportes de fallas que Juan le mandó a Claude: cuáles están en cola, cuáles ya quedaron arreglados y qué respondió Claude.',
     input_schema: { type: 'object', properties: {} },
   },
 ];
@@ -629,6 +649,22 @@ export const EJECUTAR = {
     };
   },
 
+  async reportar_falla(i) {
+    let r;
+    try { r = await Rp.crear(i.descripcion, { chat: conv.vista }); } catch (e) { return { error: e.message || String(e) }; }
+    return {
+      texto: `Reporte #${r.id} enviado a Claude. Lo revisa en las próximas horas; cuando lo arregle (o si necesita algo de Juan) le llega un aviso al celular y queda en Ajustes → Reportes.`,
+      accion: { tipo: 'abrir', url: '#reportes', titulo: `Reporte #${r.id} para Claude`, detalle: r.texto.slice(0, 140) },
+    };
+  },
+
+  async ver_reportes() {
+    const filas = (await Rp.traer(true)) || Rp.guardados().filas;
+    if (!filas.length) return { texto: 'Juan no ha mandado reportes de fallas.' };
+    const linea = (r) => `- #${r.id} (${r.creado.slice(0, 10)}) "${r.texto.slice(0, 120)}": ${Rp.ESTADOS[r.estado]?.nombre || r.estado}${r.respuesta ? ` → ${r.respuesta}` : ''}${r.version ? ` (versión ${r.version})` : ''}`;
+    return { texto: filas.slice(0, 8).map(linea).join('\n'), accion: { tipo: 'abrir', url: '#reportes', titulo: 'Reportes a Claude', detalle: `${Rp.pendientes(filas).length} en cola · ${filas.filter((r) => r.estado === 'arreglado').length} arreglados` } };
+  },
+
   ver_deseos() {
     const D = S.get();
     const pend = (D.deseos || []).filter((d) => !d.comprado).sort((a, b) => (a.prioridad || 2) - (b.prioridad || 2));
@@ -694,6 +730,8 @@ export async function enviar(texto, { alPaso = () => {}, alEstado = () => {} } =
   }
   // si cambiaste de cerebro, la conversación con la IA empieza de nuevo (cada una tiene su formato)
   if (conv.cerebro && conv.cerebro !== cerebro()) { conv.mensajes = []; conv.system = ''; }
+  // con una versión nueva de la app, Aria arranca con sus instrucciones nuevas
+  if (conv.version !== Rp.VERSION_APP) { conv.mensajes = []; conv.system = ''; conv.version = Rp.VERSION_APP; }
   conv.cerebro = cerebro();
   if (!conv.system) conv.system = sistema();
   const antes = conv.mensajes.length;
