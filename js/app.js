@@ -1871,6 +1871,7 @@ function vAjustes() {
   ${vNube()}
   ${vAriaAjustes()}
   ${vAvisos()}
+  ${vRelojAria()}
   ${vUbicacion()}
   <a class="card enlace fila" href="#reportes"><span>${ic('alerta')} <b>Reportes a Claude</b></span><span class="chico muted">${Rp.pendientes().length ? `${Rp.pendientes().length} en cola` : 'ver'} ›</span></a>
   <a class="card enlace fila" href="#correo"><span>${ic('enviar')} <b>Correo (Gmail)</b></span><span class="chico muted">${S.get().ajustes.correo ? 'encendido' : 'configurar'} ›</span></a>
@@ -1882,6 +1883,35 @@ function vAjustes() {
   <section class="card"><h3>Atajo para anotar</h3><p class="muted chico">Abre <code>${esc(location.origin + location.pathname)}#nuevo?t=25k almuerzo</code> y queda listo para guardar. Sirve para atajos del celular y, más adelante, para el reloj.</p></section>
   <button class="btn peligro ancho" id="borrar-todo">${ic('basura')} Borrar todos los datos</button>
   <p class="muted chico centro">Aria · versión ${Rp.VERSION_APP}</p>`;
+}
+
+// Aria en el reloj (app de Wear OS en /reloj): el reloj muestra un código de 6 números y aquí se escribe
+let relojesVinculados = null;
+function vRelojAria() {
+  if (!Nube.configurada() || !Nube.estado.usuario) return '';
+  const rs = relojesVinculados;
+  const cuando = (f) => (f ? new Date(f).toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'nunca');
+  return `<section class="card" id="reloj-aria"><h3>${ic('reloj')} Aria en el reloj</h3>
+    <p class="muted chico">Con la app de Aria en tu Galaxy Watch le hablas desde la muñeca y te responde ahí mismo, aunque el celular esté guardado. Para vincularlo, abre Aria en el reloj y escribe aquí el código de 6 números que te muestra.</p>
+    <form class="form fila" id="reloj-form"><input name="codigo" inputmode="numeric" pattern="[0-9 ]{6,7}" maxlength="7" placeholder="000000" autocomplete="one-time-code" required style="flex:1;letter-spacing:.2em;text-align:center"><button class="btn primario">Vincular</button></form>
+    ${rs === null ? '<p class="muted chico">Buscando relojes…</p>' : rs.length ? `<div class="lista">${rs.map((r) => `<div class="item"><span class="txt"><b>${esc(r.nombre)}</b><small>Vinculado ${cuando(r.vinculado)} · último uso ${cuando(r.ultimo)}</small></span><button class="btn chico" data-quitar-reloj="${r.id}">Quitar</button></div>`).join('')}</div>` : '<p class="muted chico">Ningún reloj vinculado todavía.</p>'}
+  </section>`;
+}
+function montarRelojAria() {
+  const f = $('#reloj-form');
+  if (!f) return;
+  const repintar = () => { if (ruta().r === 'ajustes' && !document.activeElement?.matches('input, textarea')) render(); };
+  if (relojesVinculados === null) Nube.relojes().then((rs) => { relojesVinculados = rs; repintar(); }).catch(() => { relojesVinculados = []; repintar(); });
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const b = f.querySelector('button'); b.disabled = true;
+    try { const nombre = await Nube.vincularReloj(f.codigo.value); toast(`Listo: ${nombre} quedó vinculado`); vibrar(20); relojesVinculados = await Nube.relojes(); render(); }
+    catch (er) { toast(er.message || String(er), null, 6000); b.disabled = false; }
+  };
+  $$('[data-quitar-reloj]').forEach((b) => { b.onclick = async () => {
+    if (!confirm('¿Quitar este reloj? Dejará de poder hablar con Aria hasta que lo vincules otra vez.')) return;
+    try { await Nube.quitarReloj(Number(b.dataset.quitarReloj)); relojesVinculados = await Nube.relojes(); toast('Reloj quitado'); render(); } catch (er) { toast(er.message || String(er), null, 6000); }
+  }; });
 }
 
 // Ubicación (GPS): Aria sabe dónde estás, el clima es el de tu sitio y las rutas salen de donde estás
@@ -1936,6 +1966,7 @@ Nube.alEstado(() => {
 
 const FRASE_PRUEBA = 'Buenas noches, jefe. Mañana trabajas de siete a diez de la noche, y se ve lluvia desde las tres de la tarde. Yo que tú, llevaría el impermeable.';
 montar.ajustes = () => {
+  montarRelojAria();
   const ap = $('#aria-pers');
   if (ap) ap.onsubmit = (e) => { e.preventDefault(); S.guardarAjustes({ aria: { ...(S.get().ajustes.aria || {}), personalidad: new FormData(ap).get('personalidad').trim() } }); toast('Listo: Aria lo tendrá en cuenta desde la próxima conversación'); };
   const vs = $('#aria-voz-sel');

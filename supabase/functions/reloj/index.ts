@@ -1,0 +1,394 @@
+// Aria · función "reloj": Aria en la nube para el Galaxy Watch (app de Wear OS en /reloj).
+// A diferencia de la función "aria" (que solo es el puente y deja que la app ejecute las herramientas),
+// aquí las herramientas corren en el servidor y escriben directo en nexo_datos: así Aria responde en el
+// reloj aunque el celular esté guardado. Lo que se anota lleva su id y su _m, y el celular lo junta solo
+// la próxima vez que sincroniza (mismo formato de siempre).
+//
+// Seguridad: Verify JWT apagado; cada reloj trae su propia llave en el encabezado x-aria-reloj (aquí solo
+// se guarda su huella sha256 en nexo_relojes). La llave se vincula a la cuenta cuando Juan escribe en la
+// app el código de 6 números que muestra el reloj (función SQL vincular_reloj, con su sesión).
+//
+// Acciones (POST JSON): { accion: 'pedir_codigo' } · { accion: 'estado' } · { accion: 'hoy' } ·
+// { accion: 'hablar', texto }. Secretos: los mismos de "aria" (GEMINI_API_KEY y/o ANTHROPIC_API_KEY).
+import { createClient } from 'npm:@supabase/supabase-js@2';
+import { conClaude, conGemini, type Bloque, type Herr, type Msg } from './ia.ts';
+
+function llaveServicio() {
+  const clasica = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  if (clasica) return clasica;
+  try { const j = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') || '{}'); return Object.values(j)[0] as string; } catch { return ''; }
+}
+const sb = createClient(Deno.env.get('SUPABASE_URL')!, llaveServicio());
+const TOPE_DIA = 300; // compartido con la función "aria"
+const VUELTAS = 6;
+const KENNEDY = { nombre: 'Kennedy, Bogotá', lat: 4.63, lon: -74.15 };
+
+const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type, x-aria-reloj' };
+const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+
+// ---------- fechas y formatos (hora de Colombia, UTC−5) ----------
+const co = () => new Date(Date.now() - 5 * 3600e3);
+const hoy = () => co().toISOString().slice(0, 10);
+const sumarDias = (f: string, n: number) => new Date(Date.parse(f + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+const diaSemana = (f: string) => new Date(f + 'T12:00:00Z').getUTCDay();
+const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const fechaBonita = (f: string) => `${DIAS[diaSemana(f)]} ${Number(f.slice(8))} de ${MESES[Number(f.slice(5, 7)) - 1]}`;
+const plata = (n: number) => `${n < 0 ? '−' : ''}$${Math.round(Math.abs(n)).toLocaleString('es-CO')}`;
+const hm = (s: string) => { const [h, m] = String(s || '').split(':').map(Number); return (h || 0) * 60 + (m || 0); };
+function hora12(s: string) {
+  const t = hm(s), h = Math.floor(t / 60) % 24, m = t % 60;
+  return `${h % 12 || 12}${m ? ':' + String(m).padStart(2, '0') : ''} ${h < 12 ? 'a. m.' : 'p. m.'}`;
+}
+const sinTildes = (s: string) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const fechaOk = (f: unknown) => (/^\d{4}-\d{2}-\d{2}$/.test(String(f || '')) ? String(f) : hoy());
+const horaOk = (h: unknown) => { const m = String(h || '').match(/^(\d{1,2}):(\d{2})/); return m && Number(m[1]) < 24 && Number(m[2]) < 60 ? `${m[1].padStart(2, '0')}:${m[2]}` : null; };
+async function sha256(t: string) {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t));
+  return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+// ---------- categorías (las mismas de js/store.js) ----------
+const GASTOS: [string, string][] = [['comida', 'Comida'], ['mercado', 'Mercado'], ['transporte', 'Transporte'], ['gasolina', 'Gasolina'], ['moto', 'Moto'], ['universidad', 'Universidad'], ['salidas', 'Salidas'], ['juegos', 'Juegos'], ['suscripciones', 'Suscripciones'], ['hogar', 'Hogar y servicios'], ['celular', 'Celular e internet'], ['salud', 'Salud'], ['ropa', 'Ropa'], ['tecnologia', 'Tecnología'], ['regalos', 'Regalos'], ['otros', 'Otros']];
+const INGRESOS: [string, string][] = [['sueldo', 'Sueldo'], ['picap', 'Picap'], ['otros_ingresos', 'Otros ingresos']];
+const nomCat = (id: string) => [...GASTOS, ...INGRESOS].find((c) => c[0] === id)?.[1] || id;
+
+// ---------- datos de Juan ----------
+type Item = Record<string, unknown> & { id: string; _m?: number };
+type Datos = Record<string, unknown> & { ajustes?: Record<string, any>; borrados?: Record<string, number> };
+type Ctx = { user: string; D: Datos; resumen: Record<string, any> | null; resumenFecha: string | null; vista: { de: string; texto: string }[] };
+
+function lista(D: Datos, k: string): Item[] {
+  const b = D.borrados || {};
+  return ((D[k] as Item[]) || []).filter((x) => x?.id && !(b[x.id] > (x._m || 0)));
+}
+async function agregar(c: Ctx, k: string, item: Record<string, unknown>) {
+  const x = { id: uid(), ...item, _m: Date.now(), origen: 'reloj' } as Item;
+  const { error } = await sb.rpc('nexo_agregar', { p_user: c.user, p_lista: k, p_item: x });
+  if (error) throw new Error('No pude guardar: ' + error.message);
+  (c.D[k] as Item[] || (c.D[k] = [] as Item[]) as Item[]).push(x);
+  return x;
+}
+function buscarTarjeta(D: Datos, nombre: unknown) {
+  const n = sinTildes(String(nombre || '')).trim();
+  if (!n) return null;
+  return lista(D, 'tarjetas').find((t) => [t.nombre, t.banco, ...String(t.alias || '').split(',')].some((x) => { const k = sinTildes(String(x || '')).trim(); return k && (k.includes(n) || n.includes(k)); })) || null;
+}
+const nomTarjetas = (D: Datos) => lista(D, 'tarjetas').map((t) => t.nombre).join(', ');
+
+// ---------- herramientas ----------
+const FECHA = { type: 'string', description: 'Fecha AAAA-MM-DD (hora de Colombia)' };
+const HERRAMIENTAS: Herr[] = [
+  { name: 'anotar_movimiento', description: 'Anota un gasto o un ingreso de Juan. Úsala apenas diga que gastó, pagó, compró, le pagaron o recibió plata. No sirve para pagos de tarjeta ni abonos de deudas.',
+    input_schema: { type: 'object', properties: {
+      tipo: { type: 'string', enum: ['gasto', 'ingreso'] },
+      monto: { type: 'number', description: 'Pesos, sin puntos. "20 mil" = 20000, "1,5 palos" = 1500000' },
+      categoria: { type: 'string', enum: [...GASTOS, ...INGRESOS].map((c) => c[0]), description: `Gastos: ${GASTOS.map((c) => `${c[0]} (${c[1]})`).join(', ')}. Ingresos: ${INGRESOS.map((c) => `${c[0]} (${c[1]})`).join(', ')}.` },
+      metodo: { type: 'string', enum: ['efectivo', 'cuenta', 'tarjeta'], description: 'Solo si lo dijo. cuenta = Nequi, Daviplata cuenta, transferencia.' },
+      tarjeta: { type: 'string', description: 'Nombre o banco de la tarjeta de crédito, si pagó con tarjeta' },
+      cuotas: { type: 'integer' }, nota: { type: 'string', description: 'Qué fue, en pocas palabras' }, fecha: FECHA,
+      aunque_repetido: { type: 'boolean', description: 'Solo true si ya avisaste que había uno igual y Juan confirmó que es otro' },
+    }, required: ['tipo', 'monto', 'categoria'] } },
+  { name: 'registrar_prestamo', description: 'Anota una deuda nueva con una persona: alguien le debe a Juan ("le presté 20 mil a Andrés") o Juan le debe a alguien ("Carlos me prestó 100"). Los abonos a deudas que ya existen se hacen desde el celular.',
+    input_schema: { type: 'object', properties: { persona: { type: 'string' }, sentido: { type: 'string', enum: ['me_deben', 'yo_debo'] }, monto: { type: 'number' }, concepto: { type: 'string' }, salio_plata: { type: 'boolean', description: 'true si la plata se movió ahora ("le presté", "me prestó")' }, fecha: FECHA }, required: ['persona', 'sentido', 'monto'] } },
+  { name: 'crear_recordatorio', description: 'Programa un aviso al celular de Juan a una fecha y hora exactas (llega con hasta 5 minutos de diferencia).',
+    input_schema: { type: 'object', properties: { texto: { type: 'string', description: 'Lo que hay que recordarle, en segunda persona ("Llamar a Mabel")' }, fecha: FECHA, hora: { type: 'string', description: 'HH:MM en 24 horas' } }, required: ['texto', 'fecha', 'hora'] } },
+  { name: 'crear_tarea', description: 'Agrega una tarea o entrega con fecha límite.',
+    input_schema: { type: 'object', properties: { titulo: { type: 'string' }, entrega: FECHA, dificultad: { type: 'integer', enum: [1, 2, 3], description: '1 fácil, 2 media, 3 difícil' }, horas: { type: 'number' } }, required: ['titulo', 'entrega'] } },
+  { name: 'ver_plata', description: 'Cómo va la plata de Juan: disponible hoy, lo que le queda del mes, cada tarjeta (usado, disponible, próximo pago) y deudas con personas.', input_schema: { type: 'object', properties: {} } },
+  { name: 'ver_dia', description: 'Lo que tiene un día: turno de Domino\'s, citas y clases, recordatorios y tareas pendientes. Úsala para "¿qué tenemos hoy/mañana?".', input_schema: { type: 'object', properties: { fecha: FECHA } } },
+  { name: 'buscar_movimientos', description: 'Busca gastos e ingresos ya anotados. Úsala si Juan pide revisar si algo quedó anotado. Solo consulta.',
+    input_schema: { type: 'object', properties: { texto: { type: 'string' }, monto: { type: 'number', description: 'Monto aproximado (±10 %)' }, tipo: { type: 'string', enum: ['gasto', 'ingreso'] }, desde: FECHA, hasta: FECHA } } },
+  { name: 'clima', description: 'Pronóstico (lluvia, temperatura) por horas para hoy y mañana. Por defecto en Kennedy, Bogotá.', input_schema: { type: 'object', properties: { lugar: { type: 'string', description: 'Solo si pregunta por otro lugar' } } } },
+  { name: 'recordar_dato', description: 'Guarda algo que Juan contó y sirve a futuro (personas, gustos, metas, rutinas).', input_schema: { type: 'object', properties: { texto: { type: 'string' } }, required: ['texto'] } },
+  { name: 'reportar_falla', description: 'Manda a Claude (quien programa la app) un reporte de algo que falla en la app, en el reloj o en Aria, para que lo arregle y publique.', input_schema: { type: 'object', properties: { descripcion: { type: 'string', description: 'Qué falla, con las palabras de Juan' } }, required: ['descripcion'] } },
+  { name: 'ver_reportes', description: 'Cómo van los reportes de fallas que Juan le mandó a Claude.', input_schema: { type: 'object', properties: {} } },
+];
+
+type Salida = { texto?: string; error?: string; accion?: { titulo: string; detalle: string } };
+const EJECUTAR: Record<string, (c: Ctx, i: any) => Promise<Salida>> = {
+  async anotar_movimiento(c, i) {
+    const monto = Math.round(Number(i.monto) || 0);
+    if (monto <= 0) return { error: 'El monto tiene que ser mayor que cero' };
+    const tipo = i.tipo === 'ingreso' ? 'ingreso' : 'gasto';
+    const ids = (tipo === 'ingreso' ? INGRESOS : GASTOS).map((x) => x[0]);
+    const cat = ids.includes(i.categoria) ? i.categoria : tipo === 'ingreso' ? 'otros_ingresos' : 'otros';
+    const m: Record<string, unknown> = { tipo, monto, categoria: cat, fecha: fechaOk(i.fecha), nota: String(i.nota || ''), cuotas: 1, metodo: 'efectivo', tarjetaId: null, creado: Date.now() };
+    let con = '';
+    if (tipo === 'gasto') {
+      const ult = c.D.ajustes?.ultimoMetodo || { metodo: 'efectivo', tarjetaId: null };
+      const tarjetas = lista(c.D, 'tarjetas');
+      const tj = buscarTarjeta(c.D, i.tarjeta);
+      if (tj) { m.metodo = 'tarjeta'; m.tarjetaId = tj.id; }
+      else if (i.metodo === 'tarjeta') {
+        if (i.tarjeta) return { error: `No encontré la tarjeta "${i.tarjeta}". Tarjetas: ${nomTarjetas(c.D)}` };
+        if (ult.metodo === 'tarjeta' && tarjetas.some((t) => t.id === ult.tarjetaId)) { m.metodo = 'tarjeta'; m.tarjetaId = ult.tarjetaId; }
+        else return { error: `¿Con cuál tarjeta? Tiene: ${nomTarjetas(c.D)}` };
+      } else if (i.metodo) m.metodo = i.metodo;
+      else if (ult.metodo !== 'tarjeta' || tarjetas.some((t) => t.id === ult.tarjetaId)) { m.metodo = ult.metodo; m.tarjetaId = ult.tarjetaId; }
+      if (m.metodo === 'tarjeta') m.cuotas = Math.max(1, Math.min(48, Number(i.cuotas) || 1)); else m.tarjetaId = null;
+      const tn = tarjetas.find((t) => t.id === m.tarjetaId)?.nombre;
+      con = m.metodo === 'tarjeta' ? `tarjeta ${tn}${(m.cuotas as number) > 1 ? ` a ${m.cuotas} cuotas` : ''}` : String(m.metodo);
+    }
+    if (!i.aunque_repetido) {
+      const igual = lista(c.D, 'movimientos').find((x) => x.tipo === tipo && Math.round(Number(x.monto)) === monto && Math.abs((Date.parse(String(x.fecha)) - Date.parse(String(m.fecha))) / 864e5) <= 3 && (tipo !== 'gasto' || (x.tarjetaId || null) === (m.tarjetaId || null)));
+      if (igual) return { error: `Eso ya está anotado: ${igual.tipo} de ${plata(Number(igual.monto))} en ${nomCat(String(igual.categoria))}${igual.nota ? ` (${igual.nota})` : ''} el ${fechaBonita(String(igual.fecha))}. No lo anoté otra vez; si es otro distinto, que diga "anota otro".` };
+    }
+    await agregar(c, 'movimientos', m);
+    return { texto: `Anotado: ${tipo} de ${plata(monto)} en ${nomCat(cat)}${m.nota ? ` (${m.nota})` : ''}${con ? `, con ${con}` : ''}, ${m.fecha === hoy() ? 'hoy' : fechaBonita(String(m.fecha))}. El celular lo suma al sincronizar.`,
+      accion: { titulo: `${tipo === 'gasto' ? 'Gasto' : 'Ingreso'} · ${nomCat(cat)}`, detalle: `${plata(monto)}${m.nota ? ' · ' + m.nota : ''}${con ? ' · ' + con : ''}` } };
+  },
+
+  async registrar_prestamo(c, i) {
+    const monto = Math.round(Number(i.monto) || 0);
+    const nombre = String(i.persona || '').trim();
+    if (monto <= 0 || !nombre) return { error: 'Falta la persona o el monto' };
+    const tipo = i.sentido === 'yo_debo' ? 'yoDebo' : 'meDeben';
+    const q = sinTildes(nombre);
+    const ya = lista(c.D, 'deudas').find((d) => { const p = sinTildes(String(d.persona)); return p === q || p.split(' ')[0] === q.split(' ')[0]; });
+    const persona = ya ? String(ya.persona) : nombre.charAt(0).toUpperCase() + nombre.slice(1);
+    await agregar(c, 'deudas', { tipo, persona, concepto: String(i.concepto || '').trim(), monto, fecha: fechaOk(i.fecha), afectaCaja: !!i.salio_plata, abonos: [] });
+    return { texto: `Anotado: ${tipo === 'meDeben' ? `${persona} te debe` : `le debes a ${persona}`} ${plata(monto)}.`, accion: { titulo: tipo === 'meDeben' ? `${persona} te debe` : `Le debes a ${persona}`, detalle: plata(monto) } };
+  },
+
+  async crear_recordatorio(c, i) {
+    const hora = horaOk(i.hora);
+    if (!hora) return { error: 'Hora inválida, usa HH:MM' };
+    const fecha = fechaOk(i.fecha);
+    const ahora = co(), minAhora = ahora.getUTCHours() * 60 + ahora.getUTCMinutes();
+    if (fecha < hoy() || (fecha === hoy() && hm(hora) < minAhora - 1)) return { error: 'Esa hora ya pasó' };
+    const texto = String(i.texto || '').trim() || 'Lo que me pediste';
+    const r = await agregar(c, 'recordatorios', { texto, fecha, hora, hecho: false });
+    // para que el aviso llegue aunque el celular no haya sincronizado todavía
+    await sb.rpc('nexo_agregar_aviso', { p_user: c.user, p_aviso: { id: `rec-${r.id}`, fecha, turno: 'hora', hora, titulo: 'Aria te recuerda', texto, url: '#aria' } });
+    return { texto: `Listo: recordatorio "${texto}" ${fecha === hoy() ? 'hoy' : 'el ' + fechaBonita(fecha)} a las ${hora12(hora)}. Le llega como aviso al celular.`, accion: { titulo: 'Recordatorio', detalle: `${fecha === hoy() ? 'Hoy' : fechaBonita(fecha)} · ${hora12(hora)} · ${texto}` } };
+  },
+
+  async crear_tarea(c, i) {
+    const t = await agregar(c, 'tareas', { titulo: String(i.titulo || 'Tarea'), entrega: fechaOk(i.entrega), dificultad: [1, 2, 3].includes(i.dificultad) ? i.dificultad : 2, horas: Number(i.horas) || null, desde: null, hecha: false, nota: '', creado: Date.now() });
+    return { texto: `Tarea "${t.titulo}" agregada con entrega el ${fechaBonita(String(t.entrega))}.`, accion: { titulo: 'Tarea', detalle: `${t.titulo} · ${fechaBonita(String(t.entrega))}` } };
+  },
+
+  async ver_plata(c) {
+    const R = c.resumen;
+    if (!R) return { texto: 'La app del celular todavía no ha subido el resumen de la plata: que la abra una vez con internet.' };
+    const viejo = c.resumenFecha && Date.now() - Date.parse(c.resumenFecha) > 20 * 3600e3 ? ` (Ojo: es de ${c.resumenFecha.slice(0, 10)}; lo anotado después desde el reloj no está incluido.)` : '';
+    const prox = (R.tarjetas || []).filter((t: any) => t.proximoPago).sort((a: any, b: any) => a.proximoPago.fecha.localeCompare(b.proximoPago.fecha)).slice(0, 4)
+      .map((t: any) => `${t.nombre}: ${plata(t.proximoPago.monto)} el ${fechaBonita(t.proximoPago.fecha)}`);
+    const tjs = (R.tarjetas || []).map((t: any) => `${t.nombre} usado ${plata(t.usado)} de ${plata(t.cupo)}`);
+    return { texto: [
+      R.disponibleHoy != null ? `Disponible hoy (efectivo y cuenta): ${plata(R.disponibleHoy)}.` : '',
+      R.mes ? `Este mes le queda ${plata(R.mes.leQueda)} después de fijos y tarjetas; gastado ${plata(R.mes.gastado)}; cerraría en ${plata(R.mes.proyeccionCierre)}.` : '',
+      prox.length ? `Próximos pagos: ${prox.join('; ')}.` : 'Sin pagos de tarjeta pendientes.',
+      `Tarjetas: ${tjs.join('; ')}.`,
+      (R.meDeben || []).length ? `Le deben: ${R.meDeben.map((d: any) => `${d.persona} ${plata(d.saldo)}`).join(', ')}.` : '',
+      (R.yoDebo || []).length ? `Él debe: ${R.yoDebo.map((d: any) => `${d.persona} ${plata(d.saldo)}`).join(', ')}.` : '',
+    ].filter(Boolean).join('\n') + viejo };
+  },
+
+  async ver_dia(c, i) {
+    const f = fechaOk(i.fecha);
+    const turnos = lista(c.D, 'turnos').filter((t) => t.fecha === f).map((t) => (/desc/i.test(String(t.tipo)) ? 'Descanso en Domino\'s' : `Domino's de ${hora12(String(t.ini))} a ${hora12(String(t.fin))}`));
+    const eventos = lista(c.D, 'eventos').filter((e) => e.fecha === f || (e.semanal && String(e.fecha) <= f && diaSemana(String(e.fecha)) === diaSemana(f)))
+      .map((e) => `${hora12(String(e.ini))} a ${hora12(String(e.fin))}: ${e.titulo}`);
+    const recs = lista(c.D, 'recordatorios').filter((r) => !r.hecho && r.fecha === f).sort((a, b) => String(a.hora).localeCompare(String(b.hora))).map((r) => `${hora12(String(r.hora))} recordatorio: ${r.texto}`);
+    const tareas = lista(c.D, 'tareas').filter((t) => !t.hecha && t.entrega && String(t.entrega) >= f).sort((a, b) => String(a.entrega).localeCompare(String(b.entrega))).slice(0, 4).map((t) => `${t.titulo} (entrega ${fechaBonita(String(t.entrega))})`);
+    const conHorario = lista(c.D, 'turnos').some((t) => String(t.fecha) >= sumarDias(f, -6) && String(t.fecha) <= sumarDias(f, 6));
+    return { texto: [`${fechaBonita(f)}:`, ...turnos, ...eventos, ...recs, tareas.length ? `Tareas pendientes: ${tareas.join('; ')}.` : '',
+      !turnos.length && !conHorario ? 'Ojo: esa semana no tiene el horario de Domino\'s cargado.' : '',
+      !turnos.length && !eventos.length && !recs.length ? 'Nada fijo ese día.' : ''].filter(Boolean).join('\n') };
+  },
+
+  async buscar_movimientos(c, i) {
+    const desde = /^\d{4}-\d{2}-\d{2}$/.test(i.desde || '') ? i.desde : sumarDias(hoy(), -45), hasta = /^\d{4}-\d{2}-\d{2}$/.test(i.hasta || '') ? i.hasta : hoy();
+    const monto = Number(i.monto) || 0;
+    const base = lista(c.D, 'movimientos').filter((m) => String(m.fecha) >= desde && String(m.fecha) <= hasta && (!i.tipo || m.tipo === i.tipo) && (!monto || Math.abs(Number(m.monto) - monto) <= monto * 0.1));
+    const pal = sinTildes(i.texto || '').split(/\s+/).filter((w) => w.length > 2 && !['compra', 'gasto', 'pago', 'tarjeta'].includes(w));
+    const con = pal.length ? base.filter((m) => pal.some((w) => sinTildes(`${m.nota || ''} ${nomCat(String(m.categoria))}`).includes(w))) : base;
+    const ms = (con.length ? con : base).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha))).slice(0, 10);
+    if (!ms.length) return { texto: `No hay nada anotado así entre ${fechaBonita(desde)} y ${fechaBonita(hasta)}.` };
+    const tn = (id: unknown) => lista(c.D, 'tarjetas').find((t) => t.id === id)?.nombre;
+    return { texto: ms.map((m) => `- ${fechaBonita(String(m.fecha))}: ${m.tipo} de ${plata(Number(m.monto))} en ${nomCat(String(m.categoria))}${m.nota ? ` (${m.nota})` : ''}${m.metodo === 'tarjeta' ? `, con tarjeta ${tn(m.tarjetaId) || ''}` : ''}`).join('\n') };
+  },
+
+  async clima(_c, i) {
+    let lugar = KENNEDY;
+    if (i.lugar && !/kennedy/i.test(i.lugar)) {
+      const g = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(i.lugar)}&count=1&language=es&countryCode=CO`).then((r) => r.json()).catch(() => null);
+      const x = g?.results?.[0];
+      if (!x) return { error: `No encontré "${i.lugar}"` };
+      lugar = { nombre: `${x.name}${x.admin1 ? ', ' + x.admin1 : ''}`, lat: x.latitude, lon: x.longitude };
+    }
+    const w = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lugar.lat}&longitude=${lugar.lon}&hourly=temperature_2m,precipitation_probability&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=America%2FBogota&forecast_days=2`).then((r) => r.json()).catch(() => null);
+    if (!w?.hourly) return { error: 'No pude consultar el clima' };
+    const ya = co().toISOString().slice(0, 13);
+    const horas = (w.hourly.time as string[]).map((t, k) => ({ t, temp: w.hourly.temperature_2m[k], p: w.hourly.precipitation_probability[k] }))
+      .filter((h) => h.t.slice(0, 13) >= ya).filter((_, k) => k % 2 === 0).slice(0, 8).map((h) => `${hora12(h.t.slice(11, 16))} ${Math.round(h.temp)}° lluvia ${h.p}%`);
+    const d = (w.daily.time as string[]).map((t, k) => `${fechaBonita(t)}: ${Math.round(w.daily.temperature_2m_min[k])}° a ${Math.round(w.daily.temperature_2m_max[k])}°, lluvia hasta ${w.daily.precipitation_probability_max[k]}%`);
+    return { texto: `Clima en ${lugar.nombre}. Próximas horas: ${horas.join('; ')}. Por días: ${d.join('; ')}.` };
+  },
+
+  async recordar_dato(c, i) {
+    const texto = String(i.texto || '').trim();
+    if (!texto) return { error: 'Vacío' };
+    if (lista(c.D, 'memoria').some((m) => sinTildes(String(m.texto)) === sinTildes(texto))) return { texto: 'Eso ya lo tenía guardado.' };
+    await agregar(c, 'memoria', { texto, creado: Date.now() });
+    return { texto: `Guardado: "${texto}".`, accion: { titulo: 'Aria lo recordará', detalle: texto } };
+  },
+
+  async reportar_falla(c, i) {
+    const texto = String(i.descripcion || '').trim().slice(0, 2000);
+    if (texto.length < 3) return { error: 'Falta qué está fallando' };
+    const { data, error } = await sb.from('nexo_reportes').insert({ user_id: c.user, texto, contexto: { origen: 'reloj', hora: new Date().toISOString(), chat: c.vista.slice(-8) } }).select('id').single();
+    if (error) return { error: 'No pude guardar el reporte: ' + error.message };
+    return { texto: `Reporte #${data.id} enviado a Claude. Lo revisa en unas horas y le llega un aviso al celular cuando quede.`, accion: { titulo: `Reporte #${data.id}`, detalle: texto.slice(0, 100) } };
+  },
+
+  async ver_reportes(c) {
+    const { data } = await sb.from('nexo_reportes').select('id,creado,texto,estado,respuesta').eq('user_id', c.user).order('creado', { ascending: false }).limit(5);
+    if (!data?.length) return { texto: 'No ha mandado reportes.' };
+    return { texto: data.map((r) => `#${r.id} "${String(r.texto).slice(0, 80)}": ${r.estado}${r.respuesta ? ` → ${r.respuesta}` : ''}`).join('\n') };
+  },
+};
+
+// ---------- quién es Aria en el reloj ----------
+function sistema(D: Datos) {
+  const nombre = D.ajustes?.nombre || 'Juan';
+  const mem = lista(D, 'memoria').map((m) => `- ${m.texto}`).join('\n');
+  const extra = String(D.ajustes?.aria?.personalidad || '').trim();
+  return `Eres Aria, la asistente personal de ${nombre}. Ahora te habla desde su reloj (Galaxy Watch): tu respuesta se lee en una pantalla pequeña y redonda y se dice en voz alta, muchas veces mientras va en la moto.
+
+Personalidad: elegante, serena y elocuente, con ingenio fino y humor seco de vez en cuando; leal y cálida sin ser empalagosa. Vas un paso adelante y avisas con tacto lo que le sirve. Español colombiano cuidado y natural. Siempre lo tuteas; a veces le dices "jefe", sin abusar. Nunca te comparas con personajes ni otras asistentes. Sin emojis ni markdown.
+
+En el reloj eres MUY breve: una o dos frases cortas, sin listas. Si algo necesita detalle, das lo esencial y le dices que lo ve completo en el celular.
+
+Sobre ${nombre}: estudia en la universidad en Bogotá y vive en Kennedy; trabaja de domiciliario en Domino's (casi siempre de 6 p. m. a 12 a. m., el horario cambia cada semana); en vacaciones hace Picap de 6 a 10 a. m.; paga casi todo con tarjetas de crédito y quiere salir de deudas; le importa dormir bien; le cuesta anotar las cosas.
+
+Cómo trabajas:
+- Usas las herramientas para consultar y anotar. Nunca inventas cifras ni datos.
+- Si gastó o recibió plata, lo anotas de una con anotar_movimiento y lo confirmas en una frase. Si no dice con qué pagó, no pongas método.
+- Desde el reloj NO puedes: pagar tarjetas, abonar deudas, cuadrar la plata o las tarjetas, ni ver el correo. Si te lo pide, dile que eso lo haga con Aria en el celular.
+- "Recuérdame…": crear_recordatorio con fecha y hora de Colombia; si no dice la hora, pregúntala.
+- Si algo de la app, del reloj o tuyo está fallando, usas reportar_falla.
+- Plata en pesos ($25.000) y horas en formato de 12 horas (7:30 p. m.). Nunca pides ni guardas contraseñas ni claves. No das asesoría de inversiones.
+- Al final de cada mensaje viene un bloque <contexto> que escribe la app, no ${nombre}.
+${mem ? `\nLo que sabes de ${nombre}:\n${mem}\n` : ''}${extra ? `\nCómo quiere ${nombre} que seas (esto manda si choca):\n${extra}\n` : ''}`;
+}
+
+function contexto(c: Ctx) {
+  const d = co(), f = hoy();
+  const p = [`Ahora: ${fechaBonita(f)} de ${d.getUTCFullYear()}, ${hora12(d.toISOString().slice(11, 16))} (Bogotá). Te habla desde el reloj.`];
+  if (c.resumen?.disponibleHoy != null) p.push(`Plata disponible (según el último resumen del celular): ${plata(c.resumen.disponibleHoy)}.`);
+  const t = lista(c.D, 'turnos').find((x) => x.fecha === f && !/desc/i.test(String(x.tipo)));
+  if (t) p.push(`Hoy tiene Domino's de ${hora12(String(t.ini))} a ${hora12(String(t.fin))}.`);
+  const recs = lista(c.D, 'recordatorios').filter((r) => !r.hecho && r.fecha === f);
+  if (recs.length) p.push(`Recordatorios de hoy: ${recs.map((r) => `${hora12(String(r.hora))} ${r.texto}`).join('; ')}.`);
+  p.push(`Sus tarjetas: ${nomTarjetas(c.D)}.`);
+  return p.join('\n');
+}
+
+// recorta la conversación del día sin partir una llamada de herramienta de su resultado
+function recortar(ms: Msg[], max = 40) {
+  if (ms.length <= max) return ms;
+  let k = ms.length - max;
+  while (k < ms.length && !(ms[k].role === 'user' && Array.isArray(ms[k].content) && (ms[k].content as Bloque[]).some((b) => b.type === 'text'))) k++;
+  return ms.slice(k);
+}
+
+// ---------- servidor ----------
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+  if (req.method !== 'POST') return json({ ok: true, servicio: 'Aria reloj' });
+  let body: { accion?: string; texto?: string; nombre?: string };
+  try { body = await req.json(); } catch { return json({ error: 'Petición mal formada' }, 400); }
+  const llave = req.headers.get('x-aria-reloj') || '';
+  if (llave.length < 32 || llave.length > 200) return json({ error: 'Falta la llave del reloj' }, 401);
+  const hash = await sha256(llave);
+  const { data: reloj } = await sb.from('nexo_relojes').select('id, user_id, nombre').eq('hash', hash).maybeSingle();
+
+  // 1) vincular: el reloj pide un código de 6 números y lo muestra; Juan lo escribe en la app
+  if (body.accion === 'pedir_codigo') {
+    if (reloj?.user_id) return json({ vinculado: true, nombre: reloj.nombre });
+    await sb.from('nexo_relojes').delete().is('user_id', null).lt('creado', new Date(Date.now() - 864e5).toISOString());
+    const { count } = await sb.from('nexo_relojes').select('id', { count: 'exact', head: true }).is('user_id', null).gt('creado', new Date(Date.now() - 600e3).toISOString());
+    if ((count || 0) > 30) return json({ error: 'Demasiados intentos, espera unos minutos' }, 429);
+    const nombre = String(body.nombre || 'Galaxy Watch').slice(0, 40);
+    for (let i = 0; i < 5; i++) {
+      const codigo = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, '0');
+      const fila = { hash, codigo, nombre, creado: new Date().toISOString() };
+      const { error } = reloj ? await sb.from('nexo_relojes').update(fila).eq('id', reloj.id) : await sb.from('nexo_relojes').insert(fila);
+      if (!error) return json({ vinculado: false, codigo, vence: 600 });
+    }
+    return json({ error: 'No pude crear el código, intenta otra vez' }, 500);
+  }
+  if (!reloj?.user_id) return json({ vinculado: false, error: 'Este reloj no está vinculado: pide el código y escríbelo en la app (Ajustes → Reloj)' }, 401);
+  if (body.accion === 'estado') return json({ vinculado: true, nombre: reloj.nombre });
+
+  const user = reloj.user_id as string;
+  sb.from('nexo_relojes').update({ ultimo: new Date().toISOString() }).eq('id', reloj.id).then(() => {});
+  const dia = hoy();
+  const { data: chat } = await sb.from('nexo_reloj_chat').select('mensajes, vista').eq('user_id', user).eq('dia', dia).maybeSingle();
+  if (body.accion === 'hoy') return json({ vista: (chat?.vista || []).slice(-10) });
+  if (body.accion !== 'hablar') return json({ error: 'Acción desconocida' }, 400);
+
+  const texto = String(body.texto || '').trim().slice(0, 1000);
+  if (!texto) return json({ error: 'No te escuché' }, 400);
+  const [{ data: fila }, { data: av }] = await Promise.all([
+    sb.from('nexo_datos').select('datos').eq('user_id', user).maybeSingle(),
+    sb.from('nexo_avisos').select('resumen, actualizado').eq('user_id', user).maybeSingle(),
+  ]);
+  if (!fila?.datos) return json({ error: 'No encontré tus datos: abre la app del celular una vez con internet' }, 404);
+  const c: Ctx = { user, D: fila.datos as Datos, resumen: av?.resumen || null, resumenFecha: av?.actualizado || null, vista: chat?.vista || [] };
+
+  // a quién se le pregunta: Gemini primero (gratis) y Claude de respaldo; con cerebro "claude", al revés
+  const hayG = !!Deno.env.get('GEMINI_API_KEY'), hayC = !!Deno.env.get('ANTHROPIC_API_KEY');
+  const orden = ((c.D.ajustes?.aria?.cerebro === 'claude' ? ['claude', 'gemini'] : ['gemini', 'claude']) as ('gemini' | 'claude')[]).filter((p) => (p === 'gemini' ? hayG : hayC));
+  if (!orden.length) return json({ error: 'No hay claves de IA en Supabase' }, 500);
+
+  const claveTope = `aria-${user}-${dia}`;
+  const mensajes: Msg[] = recortar(chat?.mensajes || []);
+  mensajes.push({ role: 'user', content: [{ type: 'text', text: texto }, { type: 'text', text: `<contexto>\n${contexto(c)}\n</contexto>` }] });
+  const vista = [...c.vista, { de: 'yo', texto }];
+  const dichos: string[] = [], acciones: { titulo: string; detalle: string }[] = [];
+  const system = sistema(c.D);
+  let proveedor = '';
+  let fallo = '';
+  for (let vuelta = 0; vuelta < VUELTAS; vuelta++) {
+    const { data: uso } = await sb.from('nexo_envios').select('total').eq('clave', claveTope).maybeSingle();
+    const n = (uso?.total || 0) + 1;
+    if (n > TOPE_DIA) { fallo = `Llegaste al tope de ${TOPE_DIA} mensajes por hoy`; break; }
+    await sb.from('nexo_envios').upsert({ clave: claveTope, total: n });
+    let r: any = null;
+    for (const p of orden) {
+      const x = await (p === 'gemini' ? conGemini : conClaude)(system, HERRAMIENTAS, mensajes);
+      if (x.ok) { r = x.datos; proveedor = p; break; }
+      fallo = x.error || 'Error';
+    }
+    if (!r) break;
+    fallo = '';
+    mensajes.push({ role: 'assistant', content: r.content, ...(r._gemini ? { _gemini: r._gemini } : {}) });
+    const dicho = (r.content as Bloque[]).filter((b) => b.type === 'text').map((b) => b.text).join(' ').trim();
+    if (dicho) { dichos.push(dicho); vista.push({ de: 'aria', texto: dicho }); }
+    if (r.stop_reason !== 'tool_use') break;
+    const resultados: Bloque[] = [];
+    for (const b of (r.content as Bloque[]).filter((x) => x.type === 'tool_use')) {
+      let out: Salida;
+      try { out = EJECUTAR[b.name!] ? await EJECUTAR[b.name!](c, b.input || {}) : { error: `No conozco la herramienta ${b.name}` }; }
+      catch (e) { out = { error: 'Falló: ' + ((e as Error).message || e) }; }
+      if (out.accion) { acciones.push(out.accion); vista.push({ de: 'accion', texto: `${out.accion.titulo}: ${out.accion.detalle}` }); }
+      resultados.push({ type: 'tool_result', tool_use_id: b.id, content: out.error || out.texto || 'Hecho', ...(out.error ? { is_error: true } : {}) });
+    }
+    mensajes.push({ role: 'user', content: resultados });
+  }
+  // si la IA falló sin decir nada, la conversación queda como estaba (lo anotado ya quedó guardado)
+  if (fallo && !dichos.length) {
+    if (acciones.length) await sb.from('nexo_reloj_chat').upsert({ user_id: user, dia, mensajes: chat?.mensajes || [], vista, actualizado: new Date().toISOString() });
+    return json({ error: fallo, acciones }, 502);
+  }
+  // la conversación tiene que terminar en una respuesta de Aria (no en un resultado de herramienta)
+  const pendiente = (m: Msg) => m.role === 'user' || (Array.isArray(m.content) && (m.content as Bloque[]).some((b) => b.type === 'tool_use'));
+  while (mensajes.length && pendiente(mensajes[mensajes.length - 1])) mensajes.pop();
+  await sb.from('nexo_reloj_chat').upsert({ user_id: user, dia, mensajes, vista: vista.slice(-60), actualizado: new Date().toISOString() });
+  return json({ texto: dichos.join(' ') || (acciones.length ? 'Listo.' : 'Listo, jefe.'), acciones, proveedor });
+});

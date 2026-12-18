@@ -251,6 +251,25 @@ export async function correosLeidos(ids) {
   const c = await sb();
   await c.from('nexo_correos').update({ leido: true }).in('id', ids);
 }
+// Aria en el reloj (función "reloj"): vincular con el código que muestra el reloj, ver y quitar relojes
+export async function vincularReloj(codigo) {
+  const c = await sb();
+  const { data, error } = await c.rpc('vincular_reloj', { p_codigo: String(codigo || '').replace(/\D/g, '') });
+  if (error) throw new Error(error.message);
+  return data;
+}
+export async function relojes() {
+  if (!estado.usuario) return [];
+  const c = await sb();
+  const { data, error } = await c.from('nexo_relojes').select('id,nombre,vinculado,ultimo').not('user_id', 'is', null).order('vinculado', { ascending: false });
+  if (error) throw new Error(error.message);
+  return data || [];
+}
+export async function quitarReloj(id) {
+  const c = await sb();
+  const { error } = await c.from('nexo_relojes').delete().eq('id', id);
+  if (error) throw new Error(error.message);
+}
 // Reportes de fallas para Claude (tabla nexo_reportes; ver js/reportes.js)
 export async function crearReporte(texto, contexto) {
   if (!estado.usuario) throw new Error('Necesitas entrar con tu cuenta');

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Aria</string>
+    <string name="tile_nombre">Hablar con Aria</string>
+</resources>

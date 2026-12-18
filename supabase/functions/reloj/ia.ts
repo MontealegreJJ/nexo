@@ -1,0 +1,159 @@
+// Aria · IA para la función "reloj": las mismas llamadas a Claude y Gemini de la función "aria"
+// (misma traducción de formatos, mismos modelos y respaldos), pero devuelven datos en vez de Response.
+// Si cambias algo de cómo se habla con Claude o Gemini en aria/index.ts, cámbialo aquí también.
+import Anthropic from 'npm:@anthropic-ai/sdk';
+import { GoogleGenAI } from 'npm:@google/genai';
+
+const MODELO = Deno.env.get('ARIA_MODELO') || 'claude-opus-5-5';
+const MODELO_GEMINI = Deno.env.get('GEMINI_MODELO') || 'gemini-3.8-flash';
+// en vez de una respuesta HTTP: { ok, status, datos | error }
+const json = (o: Record<string, unknown>, status = 200) => ({ ok: status < 400, status, ...(status < 400 ? { datos: o } : { error: String(o.error || 'Error') }) });
+
+export type Bloque = { type: string; text?: string; id?: string; name?: string; input?: unknown; tool_use_id?: string; content?: unknown; is_error?: boolean; source?: { type?: string; media_type?: string; data?: string } };
+export type Msg = { role: 'user' | 'assistant'; content: string | Bloque[]; _gemini?: { role: string; parts: unknown[]; modelo?: string } };
+export type Herr = { name: string; description: string; input_schema: { type?: string; properties?: Record<string, unknown>; required?: string[] } };
+export type Resp = { content: Bloque[]; stop_reason: string; _gemini?: { role: string; parts: unknown[]; modelo?: string } | null };
+
+// ---------- Claude ----------
+export async function conClaude(system: string, tools: Herr[], messages: Msg[]) {
+  const claude = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY') });
+  const conFallback = !MODELO.startsWith('claude-haiku');
+  try {
+    const r = await claude.beta.messages.create({
+      model: MODELO,
+      max_tokens: 16000,
+      betas: [...(conFallback ? ['server-side-fallback-2026-07-01'] : []), 'thinking-binding-controls-2026-08-01'],
+      ...(conFallback ? { fallbacks: 'default' } : {}),
+      // si algo del historial no cuadra, se descarta ese razonamiento en vez de fallar
+      thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } },
+      output_config: { effort: 'low' },
+      cache_control: { type: 'ephemeral' },
+      system,
+      ...(tools.length ? { tools: tools as unknown as Anthropic.Beta.BetaToolUnion[] } : {}),
+      messages: messages.map((m) => ({ role: m.role, content: m.content })) as Anthropic.Beta.BetaMessageParam[],
+    } as Anthropic.Beta.MessageCreateParamsNonStreaming);
+    return json({ content: r.content, stop_reason: r.stop_reason, stop_details: r.stop_details ?? null, usage: r.usage, model: r.model });
+  } catch (e) {
+    if (e instanceof Anthropic.AuthenticationError) return json({ error: 'La clave de Claude no sirve: revísala en los secretos' }, 502);
+    if (e instanceof Anthropic.PermissionDeniedError) return json({ error: 'La cuenta de Claude no tiene permiso (¿sin créditos?)' }, 502);
+    if (e instanceof Anthropic.RateLimitError) return json({ error: 'Claude está ocupado, intenta en un momento' }, 429);
+    if (e instanceof Anthropic.BadRequestError) return json({ error: 'Claude rechazó la petición: ' + e.message }, 400);
+    if (e instanceof Anthropic.APIError) return json({ error: `Error de Claude (${e.status}): ${e.message}` }, 502);
+    return json({ error: 'No pude hablar con Claude: ' + String(e) }, 502);
+  }
+}
+
+// ---------- Gemini: traduce del formato de Claude y de vuelta ----------
+const sinId = (id?: string) => !id || id.startsWith('gx_');
+const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const saturado = (e: unknown) => { const m = String((e as Error)?.message || e); const st = (e as { status?: number }).status; return st === 503 || st === 500 || /UNAVAILABLE|overloaded|high demand|INTERNAL/i.test(m); };
+let respaldos: string[] | null = null;
+// modelos "flash" que tenga la cuenta, para cuando el principal esté lleno (los más livianos primero)
+async function modelosRespaldo(ai: GoogleGenAI) {
+  if (respaldos) return respaldos;
+  const fijo = (Deno.env.get('GEMINI_RESPALDO') || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const hallados: string[] = [];
+  try {
+    const pager = await ai.models.list();
+    for await (const m of pager as AsyncIterable<{ name?: string; supportedActions?: string[] }>) {
+      const n = (m.name || '').replace(/^models\//, '');
+      if (!/^gemini-[\d.]+-flash(-lite)?$/.test(n) || n === MODELO_GEMINI) continue;
+      if (m.supportedActions && !m.supportedActions.includes('generateContent')) continue;
+      hallados.push(n);
+    }
+  } catch { /* si no se puede listar, solo los fijos */ }
+  const ver = (n: string) => parseFloat(n.split('-')[1]) || 0;
+  hallados.sort((a, b) => (Number(b.endsWith('lite')) - Number(a.endsWith('lite'))) || ver(b) - ver(a));
+  respaldos = [...fijo, ...hallados.filter((n) => !fijo.includes(n))].slice(0, 2);
+  return respaldos;
+}
+// las firmas de razonamiento son del modelo que las creó: al cambiar de modelo se reemplazan por la de "saltar validación"
+function sinFirmas(contents: { role: string; parts: Record<string, unknown>[] }[]) {
+  return contents.map((c) => ({ ...c, parts: c.parts.filter((p) => !p.thought).map((p) => {
+    const { thoughtSignature: _f, ...resto } = p;
+    return resto.functionCall ? { ...resto, thoughtSignature: 'skip_thought_signature_validator' } : resto;
+  }) }));
+}
+export async function conGemini(system: string, tools: Herr[], messages: Msg[]) {
+  const ai = new GoogleGenAI({ apiKey: Deno.env.get('GEMINI_API_KEY')! });
+  const nombres: Record<string, string> = {};
+  const contents = messages.map((m) => {
+    // la respuesta de Gemini se guarda tal cual (con sus firmas de razonamiento) y se devuelve igual
+    if (m.role === 'assistant' && m._gemini?.parts) {
+      for (const b of (m.content as Bloque[]) || []) if (b.type === 'tool_use' && b.id) nombres[b.id] = b.name!;
+      return { role: m._gemini.role, parts: m._gemini.parts };
+    }
+    const bloques: Bloque[] = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content;
+    const parts: unknown[] = [];
+    for (const b of bloques) {
+      if (b.type === 'text' && b.text) parts.push({ text: b.text });
+      // fotos (las comandas de domicilios): mismo formato de Claude, Gemini las recibe como inlineData
+      else if (b.type === 'image' && b.source?.data) parts.push({ inlineData: { mimeType: b.source.media_type || 'image/jpeg', data: b.source.data } });
+      // notas de voz (el dictado con IA): solo Gemini entiende audio
+      else if (b.type === 'audio' && b.source?.data) parts.push({ inlineData: { mimeType: b.source.media_type || 'audio/wav', data: b.source.data } });
+      // una llamada que no vino de Gemini (la hizo Claude) no trae firma: se marca para que no la valide
+      else if (b.type === 'tool_use') { nombres[b.id!] = b.name!; parts.push({ functionCall: { ...(sinId(b.id) ? {} : { id: b.id }), name: b.name, args: b.input || {} }, thoughtSignature: 'skip_thought_signature_validator' }); }
+      else if (b.type === 'tool_result') {
+        const texto = typeof b.content === 'string' ? b.content : JSON.stringify(b.content);
+        parts.push({ functionResponse: { ...(sinId(b.tool_use_id) ? {} : { id: b.tool_use_id }), name: nombres[b.tool_use_id!] || 'herramienta', response: b.is_error ? { error: texto } : { resultado: texto } } });
+      }
+    }
+    return { role: m.role === 'assistant' ? 'model' : 'user', parts };
+  });
+  const declaraciones = tools.map((t) => ({
+    name: t.name, description: t.description,
+    ...(t.input_schema?.properties && Object.keys(t.input_schema.properties).length ? { parametersJsonSchema: t.input_schema } : {}),
+  }));
+  const pedir = (model: string, cont: unknown[]) => ai.models.generateContent({
+    model,
+    contents: cont,
+    config: {
+      systemInstruction: system, ...(declaraciones.length ? { tools: [{ functionDeclarations: declaraciones }] } : {}), maxOutputTokens: 8000,
+      // pensar poco: responde más rápido y alcanza para lo que hace Aria
+      ...(/^gemini-3/.test(model) ? { thinkingConfig: { thinkingLevel: 'LOW' } } : {}),
+    },
+  } as Parameters<typeof ai.models.generateContent>[0]);
+  try {
+    // si el modelo está lleno: reintenta una vez y luego prueba modelos de respaldo
+    let r: Awaited<ReturnType<typeof pedir>> | undefined, usado = MODELO_GEMINI, ultimo: unknown;
+    const intentos: [string, number][] = [[MODELO_GEMINI, 0], [MODELO_GEMINI, 1500]];
+    for (const m of await modelosRespaldo(ai)) intentos.push([m, 0]);
+    for (const [m, pausa] of intentos) {
+      if (pausa) await esperar(pausa);
+      // firmas de otro modelo en el historial → se reemplazan
+      const ajenas = messages.some((x) => x._gemini && (x._gemini.modelo || MODELO_GEMINI) !== m);
+      try { r = await pedir(m, ajenas ? sinFirmas(contents as never) : contents); usado = m; break; }
+      catch (e) {
+        ultimo = e;
+        const limite = (e as { status?: number }).status === 429 || /RESOURCE_EXHAUSTED/.test(String((e as Error)?.message));
+        if (!saturado(e) && !limite) throw e; // cada modelo tiene su propio cupo gratis
+      }
+    }
+    if (!r) throw ultimo;
+    const cand = r.candidates?.[0];
+    const parts = (cand?.content?.parts || []) as { text?: string; thought?: boolean; functionCall?: { id?: string; name: string; args?: unknown } }[];
+    const content: Bloque[] = [];
+    for (const p of parts) {
+      if (p.functionCall) content.push({ type: 'tool_use', id: p.functionCall.id || 'gx_' + crypto.randomUUID().slice(0, 8), name: p.functionCall.name, input: p.functionCall.args || {} });
+      else if (p.text && !p.thought) content.push({ type: 'text', text: p.text });
+    }
+    const fin = String(cand?.finishReason || '');
+    const stop_reason = content.some((b) => b.type === 'tool_use') ? 'tool_use'
+      : fin === 'MAX_TOKENS' ? 'max_tokens'
+      : /SAFETY|PROHIBITED|BLOCKLIST|SPII|RECITATION/.test(fin) || (!cand && r.promptFeedback?.blockReason) ? 'refusal' : 'end_turn';
+    const u = r.usageMetadata || {};
+    return json({
+      content, stop_reason, model: usado,
+      usage: { input_tokens: u.promptTokenCount || 0, cache_read_input_tokens: u.cachedContentTokenCount || 0, output_tokens: (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0) },
+      _gemini: cand?.content ? { role: 'model', parts: cand.content.parts || [], modelo: usado } : null,
+    });
+  } catch (e) {
+    const msg = String((e as Error)?.message || e);
+    const st = (e as { status?: number }).status;
+    if (st === 429 || /RESOURCE_EXHAUSTED|429/.test(msg)) return json({ error: 'Gemini llegó a su límite gratis por ahora: intenta en un rato o usa el modo básico' }, 429);
+    if (/API key|API_KEY_INVALID|PERMISSION_DENIED|401|403/.test(msg)) return json({ error: 'La clave de Gemini no sirve: revísala en los secretos' }, 502);
+    if (saturado(e)) return json({ error: 'Gemini gratis está lleno en este momento: intenta en un minuto o usa el modo básico' }, 503);
+    return json({ error: 'Error de Gemini: ' + msg.slice(0, 400) }, 502);
+  }
+}
+
