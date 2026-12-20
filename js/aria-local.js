@@ -3,7 +3,7 @@
 import * as S from './store.js';
 import * as F from './finanzas.js';
 import * as T from './tiempo.js';
-import { interpretar, numerosEnPalabras } from './parser.js';
+import { interpretar, numerosEnPalabras, leerMonto } from './parser.js';
 import { plata, hoy, sumarDias, fechaBonita, sinTildes } from './util.js';
 import * as Sa from './salud.js';
 import * as Rs from './resumen.js';
@@ -22,6 +22,28 @@ const RE_FALLA = /\b(reportale|reporta(?= (?:que|esto|eso|una falla|un error|un 
 const RE_VER_REPORTES = /\b(mis reportes|los reportes|como van? (?:mis |los )?reportes|ya (?:lo )?arreglaste|ya arreglaron|ya quedo arreglado|claude (?:ya )?(?:lo )?arreglo)\b/;
 // un recordatorio al que le falta la hora: el siguiente mensaje puede ser solo la hora ("11")
 let recPendiente = null;
+// una pregunta de bolsillo sin responder ("¿De Nequi o de la Cuenta BBVA?"): se completa con la respuesta
+let bolPendiente = null;
+
+// Bolsillo mencionado: Nequi, efectivo o la Cuenta BBVA ("bbva" solo, sin "cuenta", es la tarjeta)
+function bolsilloEn(n) {
+  if (/\bnequi\b/.test(n)) return 'nequi';
+  if (/\b(efectivo|cash)\b/.test(n)) return 'efectivo';
+  if (/\b(?:cuenta|debito|ahorros?)\s+(?:de\s+|del\s+)?(?:la\s+|el\s+)?bbva\b|\bbbva\s+(?:cuenta|debito|ahorros?)\b/.test(n)) return 'bbva';
+  return null;
+}
+// "efectivo 28 mil, nequi 152.800 y en la cuenta bbva 73.400" → { efectivo, nequi, bbva }
+function montosPorBolsillo(orig) {
+  const n = ' ' + sinTildes(orig) + ' ';
+  const CLAVE = '(efectivo|nequi|(?:la\\s+)?cuenta\\s+(?:de\\s+)?(?:la\\s+)?bbva|bbva)';
+  const NUM = '(\\$?\\s?\\d[\\d.,]*\\s*(?:mil|k|lucas?|millon(?:es)?|palos?)?)';
+  const out = {};
+  const id = (w) => (w.includes('nequi') ? 'nequi' : w.includes('efectivo') ? 'efectivo' : 'bbva');
+  for (const m of n.matchAll(new RegExp(`${CLAVE}\\s*(?:tengo|hay|me quedan?|tiene|:|=|,)?\\s*${NUM}`, 'g'))) { const v = leerMonto(m[2])?.valor || 0; if (v > 0 && !(id(m[1]) in out)) out[id(m[1])] = v; }
+  for (const m of n.matchAll(new RegExp(`${NUM}\\s*(?:pesos\\s+)?(?:en|de)\\s+(?:el\\s+|la\\s+)?${CLAVE}`, 'g'))) { const v = leerMonto(m[1])?.valor || 0; if (v > 0 && !(id(m[2]) in out)) out[id(m[2])] = v; }
+  for (const k of Object.keys(out)) if (out[k] < 1000) out[k] *= 1000; // "28" = 28 mil
+  return out;
+}
 
 // Quita del texto original los pedazos que coinciden en el texto normalizado (mismo largo, sin tildes)
 function cortar(orig, norm, regexes) {
@@ -99,15 +121,16 @@ function diaTexto(fecha) {
 
 function plataTexto() {
   const D = S.get(), per = hoy().slice(0, 7);
-  const R = F.resumenMes(D, per), caja = F.cajaHoy(D, per);
+  const R = F.resumenMes(D, per), B = F.cajaPorBolsillo(D, per);
   const partes = [];
-  if (caja !== null) partes.push(`Tienes ${plata(caja)} disponibles hoy entre efectivo y cuenta`);
+  if (B) partes.push(`Tienes ${plata(B.total)} disponibles hoy: ${plata(B.efectivo)} en efectivo, ${plata(B.nequi)} en Nequi y ${plata(B.bbva)} en la Cuenta BBVA`);
   partes.push(`Cuando entre lo que falta y pagues lo pendiente, terminas el mes con unos ${plata(R.queda)}`);
   const prox = D.tarjetas.map((t) => ({ t, p: F.estadoTarjeta(D, t).proximo })).filter((x) => x.p?.pendiente > 0).sort((a, b) => a.p.pago.localeCompare(b.p.pago))[0];
   if (prox) partes.push(`El próximo pago es ${prox.t.nombre}: ${plata(prox.p.pendiente)} el ${fechaBonita(prox.p.pago, { dia: true })}`);
   const deben = D.deudas.filter((d) => d.tipo === 'meDeben' && F.saldoDeuda(d) > 0);
   if (deben.length) partes.push(`Te deben ${plata(deben.reduce((a, d) => a + F.saldoDeuda(d), 0))} entre ${deben.length} personas`);
-  return partes.map(punto).join(' ');
+  const cons = F.consejos(D).slice(0, 2);
+  return partes.map(punto).join(' ') + (cons.length ? ` Te recomiendo: ${cons.map((c) => c.texto).join(' ')}` : '');
 }
 
 async function climaTexto(n) {
@@ -169,6 +192,7 @@ export async function responder(textoOriginal, EJECUTAR) {
   const di = (texto) => out.push({ de: 'aria', texto });
   const usar = async (nombre, entrada, frase) => {
     const r = await EJECUTAR[nombre](entrada);
+    if (r.pide === 'bolsillo') { bolPendiente = { nombre, entrada, campo: r.campo, frase, t: Date.now() }; di(r.pregunta); return null; }
     if (r.error) { di(r.error); return null; }
     if (r.accion) out.push({ de: 'accion', accion: r.accion });
     if (frase) di(frase(r)); return r;
@@ -177,6 +201,16 @@ export async function responder(textoOriginal, EJECUTAR) {
   const crearRec = (texto, c) => usar('crear_recordatorio', { texto, fecha: c.fecha, hora: c.hora }, () => `Listo, te aviso ${c.fecha === hoy() ? 'hoy' : c.fecha === sumarDias(hoy(), 1) ? 'mañana' : 'el ' + fechaBonita(c.fecha, { dia: true })} a las ${T.hora12(T.hm(c.hora))}: ${texto.charAt(0).toLowerCase() + texto.slice(1)}.`);
 
   // la respuesta a "¿A qué hora te lo recuerdo?": "11", "11 y media", "a las 11 pm", "mañana a las 8", "en una hora"
+  if (bolPendiente && Date.now() - bolPendiente.t < 10 * 60000) {
+    const b = bolsilloEn(n) || (/^\s*(?:en |de |con |desde |la |el )*(?:la )?(?:cuenta|bbva)\b/.test(n) && n.split(/\s+/).length <= 4 ? 'bbva' : null);
+    if (b && n.split(/\s+/).length <= 6) {
+      const p = bolPendiente;
+      bolPendiente = null;
+      await usar(p.nombre, { ...p.entrada, [p.campo]: b }, p.frase);
+      return out;
+    }
+    bolPendiente = null;
+  }
   if (recPendiente && Date.now() - recPendiente.t < 10 * 60000) {
     const p = recPendiente;
     recPendiente = null;
@@ -325,10 +359,31 @@ export async function responder(textoOriginal, EJECUTAR) {
     return out;
   }
 
-  // "tengo 53 mil disponibles": cuadrar la plata de la app con la real
-  if (/\b(tengo|me quedan|me queda|hay)\b.*\b(disponibles?|en total|entre efectivo y cuenta|de plata|en plata)\b/.test(n) && !/\?|\b(cuanto|cuanta)\b/.test(n)) {
-    const rc = interpretar(orig, D);
-    if (rc.monto > 0) { await usar('cuadrar_plata', { real: rc.monto }, (x) => x.texto); return out; }
+  // "en Nequi tengo 152.800 y en efectivo 28 mil": cuadrar cada bolsillo con lo real
+  const sinGasto = !/\?|\b(cuanto|cuanta|gaste|pague|compre|saque|pase|transferi|debo|debe|meti|recargue|consigne|preste|presto)\b/.test(n);
+  const mb0 = sinGasto ? montosPorBolsillo(orig) : {};
+  if (sinGasto && (/\b(tengo|me quedan|me queda|hay|cuadra|cuadrar|saldos?)\b/.test(n) || Object.keys(mb0).length >= 2)) {
+    const mb = mb0;
+    if (Object.keys(mb).length) { await usar('cuadrar_plata', mb, (x) => x.texto); return out; }
+    if (/\b(disponibles?|en total|de plata|en plata)\b/.test(n)) { di('¿Cuánto tienes en cada bolsillo? Dime algo como: efectivo 28 mil, Nequi 152 mil y Cuenta BBVA 73 mil.'); return out; }
+  }
+
+  // traslados entre bolsillos: "saqué 50 mil del cajero", "pasé 100 mil de BBVA a Nequi"
+  const esTraslado = /\b(saque|retire|retiro)\b.*\b(cajero|efectivo)\b/.test(n) || /\b(pase|pasé|transferi|movi|meti|consigne|recargue|cargue)\b.*\b(a|al|en|hacia)\s+(?:la\s+|mi\s+)?(nequi|efectivo|cuenta(?:\s+bbva)?|bbva)\b/.test(n);
+  if (esTraslado && !/\?/.test(n)) {
+    const rt = interpretar(orig, D);
+    if (rt.monto > 0) {
+      const monto = rt.monto < 1000 ? rt.monto * 1000 : rt.monto;
+      const aB = (w) => (w.includes('nequi') ? 'nequi' : w.includes('efectivo') || w.includes('cajero') ? 'efectivo' : 'bbva');
+      let hacia = /\b(cajero)\b/.test(n) ? 'efectivo' : null, desde = null;
+      const mh = n.match(/\b(?:a|al|en|hacia)\s+(?:la\s+|mi\s+)?(nequi|efectivo|cuenta(?:\s+bbva)?|bbva)\b/); if (!hacia && mh) hacia = aB(mh[1]);
+      const md = n.match(/\b(?:de|del|desde)\s+(?:la\s+|mi\s+|el\s+)?(nequi|efectivo|cuenta(?:\s+bbva)?|bbva)\b/); if (md) desde = aB(md[1]);
+      if (desde === hacia) desde = null;
+      const frase = (x) => x.texto;
+      if (!desde) { bolPendiente = { nombre: 'trasladar', entrada: { hacia, monto, fecha: rt.fecha }, campo: 'desde', frase, t: Date.now() }; di(`¿De dónde salió la plata: Nequi${hacia === 'efectivo' ? '' : ', efectivo'} o la Cuenta BBVA?`); return out; }
+      await usar('trasladar', { desde, hacia, monto, fecha: rt.fecha }, frase);
+      return out;
+    }
   }
 
   // "la Daviplata debe 2.904.209": cuadrar la tarjeta con lo que dice el banco
@@ -343,7 +398,7 @@ export async function responder(textoOriginal, EJECUTAR) {
   if (tPagada) {
     const rp = interpretar(orig, D);
     const todo = /\b(todo|toda|total|completa|completo)\b/.test(n) || !(rp.monto > 0);
-    await usar('pagar_tarjeta', { tarjeta: tPagada.nombre, ...(todo ? { todo: true } : { monto: rp.monto }), fecha: rp.fecha }, (x) => x.texto.replace(/ Disponible ahora/, ' Te quedan disponibles'));
+    await usar('pagar_tarjeta', { tarjeta: tPagada.nombre, ...(todo ? { todo: true } : { monto: rp.monto }), fecha: rp.fecha, ...(bolsilloEn(n) ? { desde: bolsilloEn(n) } : {}) }, (x) => x.texto);
     return out;
   }
 
@@ -356,18 +411,18 @@ export async function responder(textoOriginal, EJECUTAR) {
   if (r.monto > 0 && r.monto < 1000 && Number.isInteger(r.monto)) r.monto *= 1000;
   // "Tomás me pagó todo" (sin monto): salda la deuda
   if (r.tipo === 'abono' && r.persona && !(r.monto > 0) && /\b(todo|completo|completa|paz y salvo|lo que (?:me|le) debia)\b/.test(n)) {
-    await usar('registrar_abono', { persona: r.persona, sentido: r.sub === 'yoDebo' ? 'yo_pague' : 'me_pagaron', fecha: r.fecha }, (y) => y.texto.replace(/ Disponible ahora/, ' Te quedan disponibles'));
+    await usar('registrar_abono', { persona: r.persona, sentido: r.sub === 'yoDebo' ? 'yo_pague' : 'me_pagaron', fecha: r.fecha, ...(bolsilloEn(n) ? { bolsillo: bolsilloEn(n) } : {}) }, (y) => y.texto);
     return out;
   }
   if (r.monto > 0 && !/\b(cuanto|como voy|queda)\b/.test(n)) {
     // abonos y préstamos van a la deuda de la persona (antes quedaban como ingreso suelto: pasó con Tomás)
     if (r.tipo === 'abono' && r.persona) {
-      const x = await usar('registrar_abono', { persona: r.persona, monto: r.monto, sentido: r.sub === 'yoDebo' ? 'yo_pague' : 'me_pagaron', fecha: r.fecha }, (y) => y.texto.replace(/ Disponible ahora/, ' Te quedan disponibles'));
-      if (!x) out.push({ de: 'accion', accion: { tipo: 'abrir', titulo: 'Abono', detalle: `${plata(r.monto)} · ${r.persona}`, url: `#nuevo?t=${encodeURIComponent(orig)}` } });
+      const x = await usar('registrar_abono', { persona: r.persona, monto: r.monto, sentido: r.sub === 'yoDebo' ? 'yo_pague' : 'me_pagaron', fecha: r.fecha, ...(bolsilloEn(n) ? { bolsillo: bolsilloEn(n) } : {}) }, (y) => y.texto);
+      if (!x && !bolPendiente) out.push({ de: 'accion', accion: { tipo: 'abrir', titulo: 'Abono', detalle: `${plata(r.monto)} · ${r.persona}`, url: `#nuevo?t=${encodeURIComponent(orig)}` } });
       return out;
     }
     if (r.tipo === 'prestamo' && r.persona) {
-      await usar('registrar_prestamo', { persona: r.persona, monto: r.monto, sentido: r.sub === 'yoDebo' ? 'yo_debo' : 'me_deben', fecha: r.fecha, salio_plata: /\b(preste|presto)\b/.test(n) }, (y) => y.texto);
+      await usar('registrar_prestamo', { persona: r.persona, monto: r.monto, sentido: r.sub === 'yoDebo' ? 'yo_debo' : 'me_deben', fecha: r.fecha, salio_plata: /\b(preste|presto)\b/.test(n), ...(bolsilloEn(n) ? { bolsillo: bolsilloEn(n) } : {}) }, (y) => y.texto);
       return out;
     }
     if (r.tipo === 'prestamo' || r.tipo === 'abono') {
@@ -381,9 +436,9 @@ export async function responder(textoOriginal, EJECUTAR) {
     while (pal.length && PREP.has(sinTildes(pal[0]))) pal.shift();
     const nota = cap(pal.join(' '));
     const tj = r.tarjetaId ? D.tarjetas.find((t) => t.id === r.tarjetaId)?.nombre : null;
-    await usar('anotar_movimiento', { tipo: r.tipo, monto: r.monto, categoria: r.categoria || (r.tipo === 'ingreso' ? 'otros_ingresos' : 'otros'), metodo: r.metodo || undefined, tarjeta: tj || undefined, cuotas: r.cuotas, nota, fecha: r.fecha, aunque_repetido: /\b(otro|otra|de nuevo|otra vez)\b/.test(n) },
-      (x) => x.texto.replace(/^Anotado: /, 'Anotado: ').replace(/Disponible ahora/, 'Te quedan disponibles'));
-    if (!r.categoria) di('No supe la categoría y lo dejé en "Otros". Si quieres, tócalo en Movimientos y lo cambias.');
+    await usar('anotar_movimiento', { tipo: r.tipo, monto: r.monto, categoria: r.categoria || (r.tipo === 'ingreso' ? 'otros_ingresos' : 'otros'), metodo: r.bolsillo || r.metodo || undefined, tarjeta: tj || undefined, cuotas: r.cuotas, nota, fecha: r.fecha, aunque_repetido: /\b(otro|otra|de nuevo|otra vez)\b/.test(n) },
+      (x) => x.texto);
+    if (!r.categoria && !bolPendiente) di('No supe la categoría y lo dejé en "Otros". Si quieres, tócalo en Movimientos y lo cambias.');
     return out;
   }
 

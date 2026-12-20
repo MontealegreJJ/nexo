@@ -3,8 +3,11 @@
 # Correr cada vez que cambie js/finanzas.js, js/store.js, js/util.js o js/nomina.js, y volver a desplegar "reloj".
 cd "$(dirname "$0")"
 cat > /tmp/entrada-app.js <<'JS'
-export * as F from '__JS__/finanzas.js';
-export * as U from '__JS__/util.js';
+// solo lo que usa index.ts (así el paquete cabe en el límite de 64 KB del despliegue)
+import { cajaHoy, cajaPorBolsillo, consejos, deudaPorPeriodo, estadoTarjeta, resumenMes, saldoDeuda } from '__JS__/finanzas.js';
+import { moverPeriodo } from '__JS__/util.js';
+export const F = { cajaHoy, cajaPorBolsillo, consejos, deudaPorPeriodo, estadoTarjeta, resumenMes, saldoDeuda };
+export const U = { moverPeriodo };
 export { categoria } from '__JS__/store.js';
 JS
 sed -i "s#__JS__#$(cd ../../../js && pwd)#g" /tmp/entrada-app.js

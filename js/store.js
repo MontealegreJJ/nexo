@@ -29,6 +29,15 @@ export const CATEGORIAS_INGRESO = [
   { id: 'saldo_anterior', nombre: 'Plata de antes', color: '#5eead4' },
 ];
 const TODAS = [...CATEGORIAS_GASTO, ...CATEGORIAS_INGRESO];
+
+// Dónde está la plata disponible (sin tarjetas de crédito). Los movimientos que no dicen bolsillo:
+// efectivo → Efectivo; "cuenta" → Cuenta BBVA (allá llega la nómina).
+export const BOLSILLOS = [
+  { id: 'efectivo', nombre: 'Efectivo', corto: 'Efectivo' },
+  { id: 'nequi', nombre: 'Nequi', corto: 'Nequi' },
+  { id: 'bbva', nombre: 'Cuenta BBVA', corto: 'Cta. BBVA' },
+];
+export const bolsillo = (id) => BOLSILLOS.find((b) => b.id === id) || null;
 export const categoria = (id) => TODAS.find((c) => c.id === id) || { id, nombre: id || 'Sin categoría', color: '#c4c4c9' };
 
 export const COLORES_TARJETA = ['#f4f4f5', '#a1a1aa', '#3f3f46', '#18181b', '#7c3aed', '#2563eb', '#0891b2', '#059669', '#d97706', '#db2777', '#be123c', '#4f46e5'];
@@ -38,10 +47,11 @@ function vacio() {
     version: 1,
     ajustes: { nombre: '', alertaPct: 80 },
     tarjetas: [],      // {id,nombre,banco,ultimos,color,cupo,diaCorte,diaPago,tasaEA,cuotaManejo,beneficios:[{categoria,pct,tipo}],alias}
-    movimientos: [],   // {id,tipo:'gasto'|'ingreso',monto,fecha,categoria,metodo:'efectivo'|'cuenta'|'tarjeta',tarjetaId,cuotas,nota,creado}
+    movimientos: [],   // {id,tipo:'gasto'|'ingreso',monto,fecha,categoria,metodo:'efectivo'|'cuenta'|'tarjeta',bolsillo:'efectivo'|'nequi'|'bbva',tarjetaId,cuotas,nota,creado}
+    traslados: [],     // {id,fecha,desde,hacia,monto,nota} plata que pasa de un bolsillo a otro (sacar del cajero, pasar a Nequi)
     fijos: [],         // {id,tipo:'gasto'|'ingreso',nombre,monto,dia,categoria,metodo,tarjetaId,desde,activo}
     fijosHechos: {},   // {'2026-12': [fijoId]}
-    pagosTarjeta: [],  // {id,tarjetaId,periodo,monto,fecha}
+    pagosTarjeta: [],  // {id,tarjetaId,periodo,monto,fecha,bolsillo}
     presupuestos: {},  // {categoriaId: monto mensual}
     deudas: [],        // {id,tipo:'meDeben'|'yoDebo',persona,concepto,monto,fecha,abonos:[{id,monto,fecha,nota}]}
     desprendibles: [], // {id,fechaPago,desde,neto,devengado,deducciones,conceptos:[{nombre,valor,tipo}],archivoId,archivoNombre,archivoTipo,manual}
@@ -216,6 +226,9 @@ export function marcarFijo(id, per, hecho) {
 export const pagarTarjeta = (p) => upsert('pagosTarjeta', { fecha: hoy(), ...p });
 export const borrarPagoTarjeta = (id) => quitar('pagosTarjeta', id);
 
+export const guardarTraslado = (t) => upsert('traslados', { fecha: hoy(), ...t });
+export const borrarTraslado = (id) => quitar('traslados', id);
+
 export function guardarPresupuesto(cat, monto) {
   if (monto > 0) datos.presupuestos[cat] = monto; else delete datos.presupuestos[cat];
   guardar();
@@ -223,10 +236,10 @@ export function guardarPresupuesto(cat, monto) {
 
 export function guardarDeuda(d) { if (!d.abonos) d.abonos = []; return upsert('deudas', d); }
 export const borrarDeuda = (id) => quitar('deudas', id);
-export function abonar(deudaId, monto, fecha = hoy(), nota = '') {
+export function abonar(deudaId, monto, fecha = hoy(), nota = '', bolsilloId = null) {
   const d = datos.deudas.find((x) => x.id === deudaId);
   if (!d) return null;
-  const a = { id: uid(), monto, fecha, nota };
+  const a = { id: uid(), monto, fecha, nota, ...(bolsilloId ? { bolsillo: bolsilloId } : {}) };
   d.abonos.push(a);
   guardar();
   return a;

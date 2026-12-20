@@ -665,3 +665,20 @@ body[data-planeta="domicilios"] .fab { display: none; }
 .item.reporte .txt small.res { color: var(--texto); opacity: .85; margin-top: 3px; }
 .item.reporte .val { flex-shrink: 0; }
 #rep-form textarea { width: 100%; resize: vertical; }
+
+/* ---- bolsillos (Efectivo, Nequi, Cuenta BBVA) y recomendaciones ---- */
+.bolsillos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0 4px; }
+.bolsillo { background: var(--sup); border: 1px solid var(--borde); border-radius: 12px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.bolsillo span { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.bolsillo span::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--c, var(--muted)); }
+.bolsillo b { font-size: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.b-efectivo { --c: #4ade80; } .b-nequi { --c: #e879f9; } .b-bbva { --c: #60a5fa; }
+.bols-acc { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0 6px; }
+.bols-acc .btn { flex: 1; justify-content: center; }
+.chip small { opacity: .7; margin-left: 4px; font-size: 11px; }
+.consejos h3 { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.consejos .orbe-mini { width: 16px; height: 16px; }
+.consejo { display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; border-top: 1px solid var(--borde); font-size: 14px; color: var(--texto); text-decoration: none; line-height: 1.4; }
+.consejo:first-of-type { border-top: 0; padding-top: 2px; }
+.consejo > i { flex: none; width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; background: var(--muted); }
+.consejo.rojo > i { background: var(--rojo); } .consejo.amarillo > i { background: var(--amarillo); } .consejo.verde > i { background: var(--verde, #4ade80); }

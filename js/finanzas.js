@@ -2,7 +2,7 @@
 // Los intereses son aproximados: abono constante a capital + interés sobre el saldo,
 // que es como liquidan la mayoría de bancos en Colombia. Compras a 1 cuota no pagan interés.
 import { aFecha, iso, hoy, diasMes, fechaDia, periodo, periodoDe, sumarMeses, moverPeriodo, diasEntre, sum } from './util.js';
-import { categoria } from './store.js';
+import { categoria, BOLSILLOS } from './store.js';
 import { sueldoMes, pagosPendientes, novedades } from './nomina.js';
 
 export const tasaMensual = (ea) => Math.pow(1 + (Number(ea) || 0) / 100, 1 / 12) - 1;
@@ -135,13 +135,16 @@ export function resumenMes(D, per) {
 
   const ingresosVar = sum(ingresosMov, (m) => m.monto);
   const ingresosFijos = sum(fijosIng, (f) => f.monto) + (sueldo ? sueldo.esperado : 0);
-  const consumo = sum(gastos, (m) => m.monto);
+  // los ajustes de "cuadrar saldos" mueven la plata disponible, pero no son gastos ni ingresos de verdad
+  const ajusteGas = sum(gastos.filter((m) => m.ajuste), (m) => m.monto);
+  const ajusteIng = sum(ingresosMov.filter((m) => m.ajuste), (m) => m.monto);
+  const consumo = sum(gastos, (m) => m.monto) - ajusteGas;
   const directo = sum(gastos.filter((m) => m.metodo !== 'tarjeta'), (m) => m.monto);
-  const conTarjeta = consumo - directo;
+  const conTarjeta = sum(gastos.filter((m) => m.metodo === 'tarjeta'), (m) => m.monto);
   const fijosDirectos = sum(fijosGas.filter((f) => f.metodo !== 'tarjeta'), (f) => f.monto);
 
   const porCategoria = {};
-  for (const m of gastos) porCategoria[m.categoria] = (porCategoria[m.categoria] || 0) + m.monto;
+  for (const m of gastos) if (!m.ajuste) porCategoria[m.categoria] = (porCategoria[m.categoria] || 0) + m.monto;
   const porIngreso = {};
   for (const m of ingresosMov) porIngreso[m.categoria] = (porIngreso[m.categoria] || 0) + m.monto;
 
@@ -164,7 +167,7 @@ export function resumenMes(D, per) {
   const h = hoy();
   if (per === h.slice(0, 7)) {
     const dia = Number(h.slice(8)), dm = diasMes(...per.split('-').map(Number));
-    ritmoDiario = directo / dia;
+    ritmoDiario = (directo - ajusteGas) / dia;
     proyeccion = queda - ritmoDiario * (dm - dia);
   }
 
@@ -177,7 +180,7 @@ export function resumenMes(D, per) {
     per, movs, gastos, ingresosVar, ingresosFijos, ingresos: ingresosFijos + ingresosVar,
     consumo, directo, conTarjeta, fijosIng, fijosGas, fijosDirectos, hechos,
     porCategoria, porIngreso, tarjetas, pagoTarjetas, pendienteTarjetas, siguiente, prestamosNeto, sueldo,
-    queda, proyeccion, ritmoDiario, presupuesto,
+    queda, proyeccion, ritmoDiario, presupuesto, ajusteGas, ajusteIng,
   };
 }
 
@@ -302,29 +305,131 @@ export function estudio(D) {
 
 // Datos de Picap del mes (ganancia neta)
 // ---- Plata que tienes HOY: solo lo que ya entró y ya salió (necesita la "plata de antes" del mes) ----
-export function cajaHoy(D, per = hoy().slice(0, 7)) {
+// ---- Bolsillos: Efectivo, Nequi y Cuenta BBVA ----
+// A qué bolsillo pertenece algo que movió plata. Lo viejo sin bolsillo: efectivo → Efectivo; lo demás → `defecto`.
+export function bolsilloDe(x, defecto = 'bbva') {
+  if (x?.bolsillo && BOLSILLOS.some((b) => b.id === x.bolsillo)) return x.bolsillo;
+  if (x?.metodo === 'efectivo') return 'efectivo';
+  return defecto;
+}
+
+// Cuánta plata hay hoy en cada bolsillo (y el total). null si este mes no hay "Plata de antes" (no se ha cuadrado).
+export function cajaPorBolsillo(D, per = hoy().slice(0, 7)) {
   const h = hoy();
   const enMes = (f) => f && periodoDe(f) === per && f <= h;
-  const movs = D.movimientos.filter((m) => !m.previa && enMes(m.fecha));
   if (!D.movimientos.some((m) => m.categoria === 'saldo_anterior' && periodoDe(m.fecha) === per)) return null;
+  const b = Object.fromEntries(BOLSILLOS.map((x) => [x.id, 0]));
+  const mover = (id, v) => { b[id in b ? id : 'bbva'] += Number(v) || 0; };
+  const nomina = D.ajustes?.bolsilloNomina || 'bbva';
+  const movs = D.movimientos.filter((m) => !m.previa && enMes(m.fecha));
   const desp = (D.desprendibles || []).filter((d) => enMes(d.fechaPago));
   const hayDesp = desp.length > 0;
-  let caja = sum(desp, (d) => d.neto || 0);
-  caja += sum(movs.filter((m) => m.tipo === 'ingreso' && !(hayDesp && m.categoria === 'sueldo')), (m) => m.monto);
-  caja -= sum(movs.filter((m) => m.tipo === 'gasto' && m.metodo !== 'tarjeta'), (m) => m.monto);
+  for (const d of desp) mover(nomina, d.neto || 0);
+  for (const m of movs) {
+    if (m.tipo === 'ingreso' && !(hayDesp && m.categoria === 'sueldo')) mover(bolsilloDe(m, m.categoria === 'sueldo' ? nomina : 'bbva'), m.monto);
+    else if (m.tipo === 'gasto' && m.metodo !== 'tarjeta') mover(bolsilloDe(m), -m.monto);
+  }
   const hechos = new Set(D.fijosHechos[per] || []);
   for (const f of D.fijos) {
     if (!hechos.has(f.id) || f.metodo === 'tarjeta') continue;
-    if (f.tipo === 'gasto') caja -= f.monto;
-    else if (!(f.categoria === 'sueldo' && (D.desprendibles || []).length)) caja += f.monto;
+    if (f.tipo === 'gasto') mover(bolsilloDe(f), -f.monto);
+    else if (!(f.categoria === 'sueldo' && (D.desprendibles || []).length)) mover(bolsilloDe(f, f.categoria === 'sueldo' ? nomina : 'bbva'), f.monto);
   }
-  caja -= sum(D.pagosTarjeta.filter((p) => enMes(p.fecha) && !p.ajuste), (p) => p.monto);
+  for (const p of D.pagosTarjeta) if (enMes(p.fecha) && !p.ajuste) mover(bolsilloDe(p), -p.monto);
   for (const d of D.deudas) {
     const signo = d.tipo === 'meDeben' ? 1 : -1;
-    if (d.afectaCaja && enMes(d.fecha)) caja -= signo * (Number(d.monto) || 0);
-    for (const a of d.abonos || []) if (enMes(a.fecha)) caja += signo * (Number(a.monto) || 0);
+    if (d.afectaCaja && enMes(d.fecha)) mover(bolsilloDe(d), -signo * (Number(d.monto) || 0));
+    for (const a of d.abonos || []) if (enMes(a.fecha)) mover(bolsilloDe(a, bolsilloDe(d)), signo * (Number(a.monto) || 0));
   }
-  return caja;
+  for (const t of D.traslados || []) {
+    if (!enMes(t.fecha)) continue;
+    mover(t.desde, -t.monto);
+    mover(t.hacia, t.monto);
+  }
+  return { ...b, total: Object.values(b).reduce((x, y) => x + y, 0) };
+}
+
+// Plata disponible hoy (efectivo + Nequi + cuenta), sin tarjetas de crédito
+export function cajaHoy(D, per = hoy().slice(0, 7)) {
+  const r = cajaPorBolsillo(D, per);
+  return r ? r.total : null;
+}
+
+// ---- Recomendaciones de plata (lo que Aria le aconseja a Juan con sus números reales) ----
+// Cada una: { nivel: 'rojo'|'amarillo'|'verde'|'info', clave, texto, ir? }. Ordenadas de lo más urgente a lo menos.
+export function consejos(D) {
+  const h = hoy(), per = h.slice(0, 7);
+  const $ = (n) => '$' + Math.round(n).toLocaleString('es-CO');
+  const nomB = (id) => BOLSILLOS.find((x) => x.id === id)?.nombre || id;
+  const R = resumenMes(D, per);
+  const B = cajaPorBolsillo(D, per);
+  const dia = Number(h.slice(8)), diasRest = diasMes(...per.split('-').map(Number)) - dia + 1;
+  const out = [];
+  const cuando = (f) => { const n = diasEntre(h, f); return n <= 0 ? 'hoy' : n === 1 ? 'mañana' : `el ${Number(f.slice(8))}`; };
+
+  // 1) Tarjetas que vencen en los próximos 10 días: ¿alcanza la plata? ¿desde qué bolsillo?
+  const pagos = D.tarjetas.map((t) => ({ t, s: estadoTarjeta(D, t) })).map((x) => ({ ...x, e: x.s.proximo }))
+    .filter((x) => x.e && x.e.pendiente > 0 && diasEntre(h, x.e.pago) <= 10).sort((a, b) => a.e.pago.localeCompare(b.e.pago));
+  let libre = B ? B.total : null;
+  const saldos = B ? { ...B } : null;
+  for (const { t, e } of pagos) {
+    const n = diasEntre(h, e.pago);
+    const nivel = n <= 2 ? 'rojo' : 'amarillo';
+    if (libre === null) { out.push({ nivel, clave: 'pagar', texto: `Paga la ${t.nombre}: ${$(e.pendiente)} ${cuando(e.pago)}.`, ir: `#tarjeta/${t.id}` }); continue; }
+    if (libre >= e.pendiente) {
+      const desde = ['bbva', 'nequi', 'efectivo'].filter((id) => saldos[id] >= e.pendiente).sort((a, b) => saldos[b] - saldos[a])[0];
+      out.push({ nivel, clave: 'pagar', ir: `#tarjeta/${t.id}`, texto: `Te recomiendo pagar la ${t.nombre} (${$(e.pendiente)}) ${cuando(e.pago)}${desde ? ` desde ${nomB(desde)}` : ' juntando de tus bolsillos'}: te quedarían ${$(libre - e.pendiente)}.` });
+      libre -= e.pendiente;
+      if (desde) saldos[desde] -= e.pendiente;
+    } else {
+      // ¿llega la quincena antes de que venza?
+      const diasN = (D.ajustes?.nomina?.activo === false ? [] : (D.ajustes?.nomina?.dias || [])).map(Number).filter(Boolean);
+      const quincena = diasN.map((d) => { const f = `${per}-${String(Math.min(d, diasMes(...per.split('-').map(Number)))).padStart(2, '0')}`; return f; }).filter((f) => f > h && f <= e.pago).sort()[0];
+      out.push({ nivel: quincena ? 'amarillo' : 'rojo', clave: 'pagar', ir: `#tarjeta/${t.id}`, texto: quincena
+        ? `Para la ${t.nombre} (${$(e.pendiente)}, vence ${cuando(e.pago)}) hoy te faltan ${$(e.pendiente - Math.max(0, libre))}, pero el ${Number(quincena.slice(8))} te llega la quincena: guárdala para eso y no gastes de más antes.`
+        : `No te alcanza para la ${t.nombre} (${$(e.pendiente)}, vence ${cuando(e.pago)}): te faltan ${$(e.pendiente - Math.max(0, libre))}. No gastes en nada que no sea necesario hasta pagarla y paga al menos el mínimo para no caer en mora.` });
+      libre = Math.max(0, libre - e.pendiente);
+    }
+  }
+
+  // 2) Lo que se gastó vs lo que entra este mes
+  const entra = R.ingresos - R.ajusteIng; // los ajustes de cuadrar no son ingresos ni gastos
+  const gastado = R.consumo;
+  if (entra > 0 && gastado > 0) {
+    const pct = gastado / entra;
+    if (pct >= 1) out.push({ nivel: 'rojo', clave: 'gasto', ir: '#movimientos', texto: `Este mes llevas ${$(gastado)} en gastos y te entran ${$(entra)}: ya gastaste más de lo que ganas. Frena las compras y las salidas hasta que llegue la próxima plata.` });
+    else if (pct >= 0.8) out.push({ nivel: 'amarillo', clave: 'gasto', ir: '#movimientos', texto: `Llevas ${$(gastado)} en gastos de ${$(entra)} que te entran este mes (${Math.round(pct * 100)} %). Te estás acercando al límite: quedan ${diasRest} días.` });
+  }
+  // 3) ¿Termina el mes en rojo? Cuánto puede gastar al día
+  if (R.proyeccion !== null && R.proyeccion < 0) {
+    const base = B ? Math.min(B.total, R.queda) : R.queda;
+    out.push({ nivel: 'amarillo', clave: 'ritmo', ir: '#movimientos', texto: base > 0
+      ? `A este ritmo terminas el mes en ${$(R.proyeccion)}. Para no quedar en rojo, gasta máximo ${$(base / diasRest)} al día (sin tarjeta) hasta fin de mes.`
+      : `A este ritmo terminas el mes en ${$(R.proyeccion)} y ya no queda margen: evita gastar con efectivo o cuenta lo que no sea necesario.` });
+  }
+  // 4) Tarjetas con el cupo casi lleno: cuál usar en su lugar
+  const usables = D.tarjetas.map((t) => ({ t, s: estadoTarjeta(D, t) })).filter((x) => x.s.cupo);
+  for (const { t, s } of usables) {
+    if (s.pctUsado < 0.8) continue;
+    const otra = usables.filter((x) => x.t.id !== t.id && x.s.pctUsado < 0.5 && x.s.disponible > 0).sort((a, b) => (Number(a.t.tasaEA) || 99) - (Number(b.t.tasaEA) || 99))[0];
+    out.push({ nivel: s.pctUsado >= 0.95 ? 'rojo' : 'amarillo', clave: 'cupo', ir: `#tarjeta/${t.id}`, texto: `La ${t.nombre} va en ${Math.round(s.pctUsado * 100)} % del cupo: no le cargues más${otra ? `; si necesitas la tarjeta, usa la ${otra.t.nombre} (le quedan ${$(otra.s.disponible)})` : ''}.` });
+  }
+  // 5) Topes por categoría
+  for (const p of R.presupuesto) {
+    if (p.pct < 0.8) continue;
+    const n = categoria(p.cat).nombre;
+    out.push({ nivel: p.pct > 1 ? 'rojo' : 'amarillo', clave: 'tope', ir: '#plan', texto: p.pct > 1 ? `Te pasaste en ${n}: llevas ${$(p.gastado)} de ${$(p.tope)}. Para el resto del mes, mejor nada más en ${n}.` : `${n} va en ${$(p.gastado)} de ${$(p.tope)} (${Math.round(p.pct * 100)} %): te quedan ${$(p.tope - p.gastado)} para ${diasRest} días.` });
+  }
+  // 6) Plata que sobra: abonar a la tarjeta con más interés
+  if (B && libre !== null) {
+    const fijosPend = sum(R.fijosGas.filter((f) => !R.hechos.has(f.id) && f.metodo !== 'tarjeta'), (f) => f.monto);
+    const colchon = libre - fijosPend - R.ritmoDiario * diasRest;
+    const cara = D.tarjetas.map((t) => ({ t, s: estadoTarjeta(D, t) })).filter((x) => x.s.usado > 0 && Number(x.t.tasaEA) > 0).sort((a, b) => Number(b.t.tasaEA) - Number(a.t.tasaEA))[0];
+    if (colchon >= 100000 && cara) out.push({ nivel: 'verde', clave: 'sobra', ir: `#tarjeta/${cara.t.id}`, texto: `Después de tus pagos y lo que sueles gastar hasta fin de mes te sobrarían ≈ ${$(colchon)}. Si abonas ${$(Math.min(colchon * 0.7, cara.s.usado))} a la ${cara.t.nombre} (la de más interés, ${cara.t.tasaEA} % EA), pagas menos intereses.` });
+  }
+  if (!B) out.push({ nivel: 'info', clave: 'cuadrar', texto: 'Dile a Aria cuánto tienes en Efectivo, Nequi y la Cuenta BBVA para darte consejos con tu plata real.' });
+  const orden = { rojo: 0, amarillo: 1, verde: 2, info: 3 };
+  return out.sort((a, b) => orden[a.nivel] - orden[b.nivel]).slice(0, 6);
 }
 
 // ---- Meta de ahorro: cuánto guardar cada mes según lo que de verdad te queda ----

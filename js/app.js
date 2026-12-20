@@ -311,10 +311,13 @@ const colorPct = (p) => (p > 1 ? 'var(--rojo)' : p >= (S.get().ajustes.alertaPct
 const textoSobre = (hex) => { const n = parseInt(String(hex || '#333').slice(1), 16); const l = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; return l > 0.55 ? '#0b0b0c' : '#fafafa'; };
 const nombreTarjeta = (id) => S.get().tarjetas.find((t) => t.id === id)?.nombre || 'Tarjeta';
 function metodoTxt(m) {
-  if (m.tipo === 'ingreso') return '';
   if (m.metodo === 'tarjeta') return nombreTarjeta(m.tarjetaId) + cuotasTxt(m.cuotas);
-  return m.metodo === 'cuenta' ? 'Cuenta' : 'Efectivo';
+  if (m.tipo === 'ingreso' && !m.bolsillo) return '';
+  return S.bolsillo(F.bolsilloDe(m))?.corto || 'Efectivo';
 }
+// chips de Efectivo / Nequi / Cuenta BBVA (sel = id elegido, o null)
+const opcionesBol = () => [['', 'Elige…'], ...S.BOLSILLOS.map((b) => [b.id, b.nombre])];
+const chipsBol = (sel, attr = 'data-bol') => S.BOLSILLOS.map((b) => `<button type="button" class="chip ${sel === b.id ? 'on' : ''}" ${attr}="${b.id}">${b.nombre}</button>`).join('');
 
 // Formulario genérico
 function formulario({ titulo, campos, valores = {}, guardar, borrar, textoGuardar = 'Guardar', pie = '' }) {
@@ -383,8 +386,9 @@ function hojaMovimiento({ linea = '', mov = null, tipo = null, auto = false, voz
   const D = S.get();
   const ult = D.ajustes.ultimoMetodo || { metodo: 'efectivo', tarjetaId: null };
   const f = mov
-    ? { ...mov, sub: null }
-    : { tipo: tipo || 'gasto', monto: 0, categoria: null, metodo: ult.metodo, tarjetaId: ult.tarjetaId, cuotas: 1, persona: '', deudaId: null, fecha: hoy(), nota: '', sub: 'meDeben', afectaCaja: true };
+    ? { ...mov, sub: null, bol: F.bolsilloDe(mov) }
+    : { tipo: tipo || 'gasto', monto: 0, categoria: null, metodo: ult.metodo, tarjetaId: ult.tarjetaId, cuotas: 1, persona: '', deudaId: null, fecha: hoy(), nota: '', sub: 'meDeben', afectaCaja: true,
+      bol: ult.metodo === 'tarjeta' ? 'efectivo' : (ult.bolsillo || (ult.metodo === 'efectivo' ? 'efectivo' : null)) };
   if (f.metodo === 'tarjeta' && !D.tarjetas.some((t) => t.id === f.tarjetaId)) { f.metodo = 'efectivo'; f.tarjetaId = null; }
   const editando = !!mov;
   const tipos = [['gasto', 'Gasto'], ['ingreso', 'Ingreso'], ['prestamo', 'Préstamo'], ['abono', 'Abono']];
@@ -410,17 +414,19 @@ function hojaMovimiento({ linea = '', mov = null, tipo = null, auto = false, voz
         <input id="hm-monto" class="monto-grande" inputmode="decimal" autocomplete="off" placeholder="$0" value="${f.monto ? plata(f.monto) : ''}">
         ${esMov ? `<div class="campo"><label>Categoría</label><div class="chips">${cats.map((c) => `<button type="button" class="chip ${f.categoria === c.id ? 'on' : ''}" data-cat="${c.id}" style="--c:${c.color}">${c.nombre}</button>`).join('')}</div></div>` : ''}
         ${f.tipo === 'gasto' ? `<div class="campo"><label>¿Con qué pagaste?</label><div class="chips">
-            <button type="button" class="chip ${f.metodo === 'efectivo' ? 'on' : ''}" data-met="efectivo">Efectivo</button>
-            <button type="button" class="chip ${f.metodo === 'cuenta' ? 'on' : ''}" data-met="cuenta">Cuenta / Nequi</button>
+            ${chipsBol(f.metodo === 'tarjeta' ? null : f.bol)}
             ${D.tarjetas.map((t) => `<button type="button" class="chip ${f.metodo === 'tarjeta' && f.tarjetaId === t.id ? 'on' : ''}" data-tj="${t.id}" style="--c:${t.color}">${esc(t.nombre)}</button>`).join('')}
           </div></div>
           ${f.metodo === 'tarjeta' ? `<div class="campo fila-cuotas"><label>Cuotas</label><div class="stepper"><button type="button" data-cuo="-1">−</button><b>${f.cuotas}</b><button type="button" data-cuo="1">+</button></div>
             <div class="chips mini">${[1, 3, 6, 12, 24, 36].map((n) => `<button type="button" class="chip ${f.cuotas === n ? 'on' : ''}" data-cuotas="${n}">${n}</button>`).join('')}</div></div>` : ''}
           <div id="hm-pista" class="pista-tarjeta"></div>` : ''}
+        ${f.tipo === 'ingreso' ? `<div class="campo"><label>¿A dónde entró?</label><div class="chips">${chipsBol(f.bol)}</div></div>` : ''}
         ${f.tipo === 'prestamo' ? `<div class="campo"><label>${f.sub === 'meDeben' ? '¿A quién?' : '¿Quién te prestó?'}</label><input id="hm-persona" list="hm-personas" autocomplete="off" value="${esc(f.persona || '')}"><datalist id="hm-personas">${personas.map((p) => `<option value="${esc(p)}">`).join('')}</datalist></div>
-          <label class="check"><input type="checkbox" id="hm-caja" ${f.afectaCaja ? 'checked' : ''}> <span>${f.sub === 'meDeben' ? 'La plata salió de mi bolsillo este mes' : 'La plata me entró este mes'}</span></label>` : ''}
+          <label class="check"><input type="checkbox" id="hm-caja" ${f.afectaCaja ? 'checked' : ''}> <span>${f.sub === 'meDeben' ? 'La plata salió de mi bolsillo este mes' : 'La plata me entró este mes'}</span></label>
+          ${f.afectaCaja ? `<div class="campo"><label>${f.sub === 'meDeben' ? '¿De dónde salió?' : '¿A dónde entró?'}</label><div class="chips">${chipsBol(f.bol)}</div></div>` : ''}` : ''}
         ${f.tipo === 'abono' ? (abiertas.length ? `<div class="campo"><label>¿De cuál deuda?</label><select id="hm-deuda">${abiertas.map((d) => `<option value="${d.id}" ${d.id === f.deudaId ? 'selected' : ''}>${esc(d.persona)} · debe ${plata(F.saldoDeuda(d))}${d.concepto ? ' · ' + esc(d.concepto) : ''}</option>`).join('')}</select></div>`
           : `<p class="vacio-mini">No hay deudas abiertas ${f.sub === 'meDeben' ? 'de otras personas contigo' : 'tuyas'}.</p>`) : ''}
+        ${f.tipo === 'abono' && abiertas.length ? `<div class="campo"><label>${f.sub === 'meDeben' ? '¿A dónde te entró?' : '¿De dónde salió?'}</label><div class="chips">${chipsBol(f.bol)}</div></div>` : ''}
         <div class="dos">
           <div class="campo"><label>Fecha</label><input id="hm-fecha" type="date" value="${f.fecha}"></div>
           <div class="campo"><label>${f.tipo === 'prestamo' ? 'Concepto' : 'Nota'}</label><input id="hm-nota" autocomplete="off" value="${esc(f.nota || '')}" placeholder="Opcional"></div>
@@ -469,13 +475,14 @@ function hojaMovimiento({ linea = '', mov = null, tipo = null, auto = false, voz
       leerCampos();
       if (b.dataset.tipo) { f.tipo = b.dataset.tipo; f.categoria = null; }
       if (b.dataset.sub) f.sub = b.dataset.sub;
-      if (b.dataset.cat) { f.categoria = b.dataset.cat; autoTarjeta(); }
-      if (b.dataset.met) { f.metodo = b.dataset.met; f.tarjetaId = null; f.cuotas = 1; f.manual = true; }
+      if (b.dataset.cat) { f.categoria = b.dataset.cat; autoTarjeta(); if (f.tipo === 'ingreso' && f.categoria === 'sueldo') f.bol = S.get().ajustes.bolsilloNomina || 'bbva'; }
+      if (b.dataset.bol) { if (f.tipo === 'gasto') { f.metodo = b.dataset.bol === 'efectivo' ? 'efectivo' : 'cuenta'; f.tarjetaId = null; f.cuotas = 1; f.manual = true; } f.bol = b.dataset.bol; }
       if (b.dataset.tj) { f.metodo = 'tarjeta'; f.tarjetaId = b.dataset.tj; f.manual = true; }
       if (b.dataset.cuo) f.cuotas = Math.min(48, Math.max(1, f.cuotas + Number(b.dataset.cuo)));
       if (b.dataset.cuotas) f.cuotas = Number(b.dataset.cuotas);
       pintar();
     });
+    cuerpo.addEventListener('change', (e) => { if (e.target.id === 'hm-caja') { leerCampos(); pintar(); } });
     cuerpo.addEventListener('input', (e) => {
       if (e.target.id === 'hm-monto' || e.target.id === 'hm-fecha') { leerCampos(); pista(); }
     });
@@ -489,7 +496,7 @@ function hojaMovimiento({ linea = '', mov = null, tipo = null, auto = false, voz
         f.tipo = r.tipo; f.monto = r.monto; f.fecha = r.fecha; f.cuotas = r.cuotas;
         if (r.categoria) f.categoria = r.categoria;
         f.manual = !!r.metodo;
-        if (r.metodo) { f.metodo = r.metodo; f.tarjetaId = r.tarjetaId; } else autoTarjeta();
+        if (r.metodo) { f.metodo = r.metodo; f.tarjetaId = r.tarjetaId; if (r.metodo !== 'tarjeta') f.bol = r.bolsillo || (r.metodo === 'efectivo' ? 'efectivo' : null); } else autoTarjeta();
         if (r.sub) f.sub = r.sub;
         if (r.persona) f.persona = r.persona;
         if (r.deudaId) f.deudaId = r.deudaId;
@@ -549,10 +556,12 @@ function hojaMovimiento({ linea = '', mov = null, tipo = null, auto = false, voz
       if (!(f.monto > 0)) { toast('Falta el valor'); h.querySelector('#hm-monto')?.focus(); return; }
       if (f.tipo === 'gasto' || f.tipo === 'ingreso') {
         if (f.tipo === 'gasto' && f.metodo === 'tarjeta' && !f.tarjetaId) { toast('¿Con cuál tarjeta?'); return; }
+        if ((f.tipo === 'ingreso' || f.metodo !== 'tarjeta') && !f.bol) { toast(f.tipo === 'ingreso' ? '¿A dónde entró: Efectivo, Nequi o Cuenta BBVA?' : '¿Con qué pagaste: Efectivo, Nequi o Cuenta BBVA?'); return; }
         const m = {
           id: mov?.id, tipo: f.tipo, monto: f.monto, fecha: f.fecha, nota: f.nota,
           categoria: f.categoria || (f.tipo === 'ingreso' ? 'otros_ingresos' : 'otros'),
-          metodo: f.tipo === 'gasto' ? f.metodo : 'cuenta', tarjetaId: f.tipo === 'gasto' && f.metodo === 'tarjeta' ? f.tarjetaId : null,
+          metodo: f.tipo === 'gasto' && f.metodo === 'tarjeta' ? 'tarjeta' : f.bol === 'efectivo' ? 'efectivo' : 'cuenta', tarjetaId: f.tipo === 'gasto' && f.metodo === 'tarjeta' ? f.tarjetaId : null,
+          ...(f.tipo === 'gasto' && f.metodo === 'tarjeta' ? {} : { bolsillo: f.bol }),
           cuotas: f.tipo === 'gasto' && f.metodo === 'tarjeta' ? f.cuotas : 1, previa: mov?.previa || false,
         };
         // sueldo variable: se anota como pago de nómina (sin documento)
@@ -576,7 +585,7 @@ function hojaMovimiento({ linea = '', mov = null, tipo = null, auto = false, voz
             return;
           }
         }
-        if (!editando && m.tipo === 'gasto') S.guardarAjustes({ ultimoMetodo: { metodo: m.metodo, tarjetaId: m.tarjetaId } });
+        if (!editando && m.tipo === 'gasto') S.guardarAjustes({ ultimoMetodo: { metodo: m.metodo, tarjetaId: m.tarjetaId, bolsillo: m.bolsillo || null } });
         const antes = mov ? { ...mov } : null;
         const g = S.guardarMovimiento(m);
         cerrarHoja();
@@ -586,7 +595,8 @@ function hojaMovimiento({ linea = '', mov = null, tipo = null, auto = false, voz
       }
       if (f.tipo === 'prestamo') {
         if (!f.persona) { toast('¿Con quién?'); h.querySelector('#hm-persona')?.focus(); return; }
-        const d = S.guardarDeuda({ tipo: f.sub, persona: f.persona, concepto: f.nota, monto: f.monto, fecha: f.fecha, afectaCaja: f.afectaCaja });
+        if (f.afectaCaja && !f.bol) { toast(f.sub === 'meDeben' ? '¿De dónde salió la plata?' : '¿A dónde entró la plata?'); return; }
+        const d = S.guardarDeuda({ tipo: f.sub, persona: f.persona, concepto: f.nota, monto: f.monto, fecha: f.fecha, afectaCaja: f.afectaCaja, ...(f.afectaCaja ? { bolsillo: f.bol } : {}) });
         cerrarHoja();
         toast(f.sub === 'meDeben' ? `${f.persona} te debe ${plata(f.monto)}` : `Le debes ${plata(f.monto)} a ${f.persona}`, () => S.borrarDeuda(d.id));
         return;
@@ -594,7 +604,8 @@ function hojaMovimiento({ linea = '', mov = null, tipo = null, auto = false, voz
       if (f.tipo === 'abono') {
         const d = D.deudas.find((x) => x.id === f.deudaId);
         if (!d) { toast(f.persona ? `No encontré una deuda abierta con ${f.persona}` : 'Elige la deuda'); return; }
-        const a = S.abonar(d.id, f.monto, f.fecha, f.nota);
+        if (!f.bol) { toast(d.tipo === 'meDeben' ? '¿A dónde te entró la plata?' : '¿De dónde salió la plata?'); return; }
+        const a = S.abonar(d.id, f.monto, f.fecha, f.nota, f.bol);
         cerrarHoja();
         const queda = F.saldoDeuda(S.get().deudas.find((x) => x.id === d.id));
         toast(queda > 0 ? `Abono de ${plata(f.monto)}. ${d.tipo === 'meDeben' ? `${d.persona} aún debe` : 'Aún debes'} ${plata(queda)}` : `${d.tipo === 'meDeben' ? d.persona + ' quedó a paz y salvo' : 'Quedaste a paz y salvo con ' + d.persona}`, () => S.quitarAbono(d.id, a.id));
@@ -605,6 +616,63 @@ function hojaMovimiento({ linea = '', mov = null, tipo = null, auto = false, voz
     if (hb) hb.onclick = () => { const copia = { ...mov }; S.borrarMovimiento(mov.id); cerrarHoja(); toast('Movimiento borrado', () => S.guardarMovimiento(copia)); };
     pintar();
     if (editando) setTimeout(() => h.querySelector('#hm-monto')?.focus(), 60);
+  });
+}
+
+// ---------- bolsillos: mover plata y cuadrar ----------
+function formTraslado() {
+  const f = { desde: 'bbva', hacia: 'efectivo' };
+  abrirHoja(`${cabHoja('Mover plata')}
+    <p class="muted chico">Pasar plata entre tus bolsillos no es gasto ni ingreso: solo cambia dónde está.</p>
+    <input id="tr-monto" class="monto-grande" inputmode="decimal" autocomplete="off" placeholder="$0">
+    <div id="tr-cuerpo"></div>
+    <div class="dos"><div class="campo"><label>Fecha</label><input id="tr-fecha" type="date" value="${hoy()}"></div>
+      <div class="campo"><label>Nota</label><input id="tr-nota" autocomplete="off" placeholder="Cajero, recarga…"></div></div>
+    <div class="acciones"><button class="btn primario" id="tr-guardar">Mover</button></div>`, (h) => {
+    h.querySelector('[data-cerrar]').onclick = cerrarHoja;
+    const cuerpo = h.querySelector('#tr-cuerpo');
+    const pintar = () => {
+      const B = F.cajaPorBolsillo(S.get());
+      const saldo = (id) => (B ? ` <small>${plataCorta(B[id])}</small>` : '');
+      const fila = (campo, sel) => S.BOLSILLOS.map((b) => `<button type="button" class="chip ${sel === b.id ? 'on' : ''}" data-${campo}="${b.id}">${b.nombre}${saldo(b.id)}</button>`).join('');
+      cuerpo.innerHTML = `<div class="campo"><label>Sale de</label><div class="chips">${fila('desde', f.desde)}</div></div>
+        <div class="campo"><label>Llega a</label><div class="chips">${fila('hacia', f.hacia)}</div></div>`;
+    };
+    cuerpo.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.desde) { f.desde = b.dataset.desde; if (f.hacia === f.desde) f.hacia = S.BOLSILLOS.find((x) => x.id !== f.desde).id; }
+      if (b.dataset.hacia) { f.hacia = b.dataset.hacia; if (f.hacia === f.desde) f.desde = S.BOLSILLOS.find((x) => x.id !== f.hacia).id; }
+      pintar();
+    });
+    h.querySelector('#tr-guardar').onclick = () => {
+      const monto = leerPlata(h.querySelector('#tr-monto').value);
+      if (!(monto > 0)) { toast('Falta el valor'); return; }
+      const t = S.guardarTraslado({ desde: f.desde, hacia: f.hacia, monto, fecha: h.querySelector('#tr-fecha').value || hoy(), nota: h.querySelector('#tr-nota').value.trim() });
+      cerrarHoja();
+      toast(`Moví ${plata(monto)} de ${S.bolsillo(f.desde).corto} a ${S.bolsillo(f.hacia).corto}`, () => S.borrarTraslado(t.id));
+    };
+    pintar();
+    setTimeout(() => h.querySelector('#tr-monto')?.focus(), 60);
+  });
+}
+
+function formCuadrarPlata() {
+  const B = F.cajaPorBolsillo(S.get());
+  abrirHoja(`${cabHoja('Cuadrar saldos')}
+    <p class="muted chico">Pon lo que tienes de verdad en cada bolsillo (mira Nequi y la app del BBVA). La diferencia queda anotada como un ajuste. Deja vacío el que no quieras tocar.</p>
+    ${S.BOLSILLOS.map((b) => `<div class="campo"><label>${b.nombre}${B ? ` <small class="muted">· la app dice ${plata(B[b.id])}</small>` : ''}</label><input data-real="${b.id}" inputmode="decimal" autocomplete="off" placeholder="$0" value="${B ? plata(Math.max(0, Math.round(B[b.id]))) : ''}"></div>`).join('')}
+    <div class="acciones"><button class="btn primario" id="cp-guardar">Cuadrar</button></div>`, (h) => {
+    h.querySelector('[data-cerrar]').onclick = cerrarHoja;
+    h.querySelector('#cp-guardar').onclick = () => {
+      const v = {};
+      h.querySelectorAll('[data-real]').forEach((i) => { if (i.value.trim()) v[i.dataset.real] = leerPlata(i.value); });
+      if (!Object.keys(v).length) { toast('Pon al menos un saldo'); return; }
+      const r = A.cuadrarBolsillos(v);
+      cerrarHoja();
+      toast(r.ids.length ? `Listo: ${r.lineas.filter((l) => !/ya estaba/.test(l)).length} ${r.ids.length === 1 ? 'bolsillo cuadrado' : 'bolsillos cuadrados'} · tienes ${plata(r.B.total)}` : 'Ya estaba todo cuadrado', r.ids.length ? () => r.ids.forEach((id) => S.borrarMovimiento(id)) : null, 7000);
+    };
+    const pr = h.querySelector('[data-real]');
+    setTimeout(() => { pr?.focus(); pr?.select(); }, 60);
   });
 }
 
@@ -625,8 +693,10 @@ function vInicio() {
   const D = S.get();
   const h = hoy(), per = h.slice(0, 7);
   const R = F.resumenMes(D, per);
-  const caja = F.cajaHoy(D, per);
-  const al = F.alertas(D);
+  const bols = F.cajaPorBolsillo(D, per);
+  const caja = bols ? bols.total : null;
+  const cons = F.consejos(D).filter((c) => c.clave !== 'tope'); // los topes de presupuesto ya salen en los avisos
+  const al = F.alertas(D).filter((a) => !(cons.some((c) => c.clave === 'pagar') && /^Pagar /.test(a.texto)) && !(cons.some((c) => c.clave === 'cupo') && /% del cupo/.test(a.texto)));
   const hora = new Date().getHours();
   const saludo = hora < 12 ? 'Buenos días' : hora < 19 ? 'Buenas tardes' : 'Buenas noches';
   const nuevo = !D.tarjetas.length && !D.fijos.length && !D.movimientos.length && !(D.desprendibles || []).length;
@@ -666,12 +736,15 @@ function vInicio() {
   <section class="card resumen">
     ${caja !== null ? `<div class="fila"><span class="muted">Tienes hoy</span><a href="#movimientos" class="muted chico">${nombreMes(per)}</a></div>
     <div class="cifra ${caja < 0 ? 'rojo' : ''}" data-cuenta="caja" data-v="${Math.round(caja)}">${plata(caja)}</div>
+    <div class="bolsillos">${S.BOLSILLOS.map((b) => `<div class="bolsillo b-${b.id}"><span>${b.nombre}</span><b class="${bols[b.id] < 0 ? 'rojo' : ''}">${plata(bols[b.id])}</b></div>`).join('')}</div>
+    <div class="bols-acc"><button class="btn chico" data-mover-plata>${ic('billetera')} Mover plata</button><button class="btn chico" data-cuadrar-plata>Cuadrar saldos</button></div>
     <p class="muted chico">Cuando te paguen lo que falta y pagues lo pendiente, terminas el mes con ≈ <b class="${R.queda < 0 ? 'rojo' : ''}">${plata(R.queda)}</b> (antes de comida y gasolina).</p>` : `<div class="fila"><span class="muted">Te queda este mes</span><a href="#movimientos" class="muted chico">${nombreMes(per)}</a></div>
-    <div class="cifra ${R.queda < 0 ? 'rojo' : ''}" data-cuenta="queda" data-v="${Math.round(R.queda)}">${plata(R.queda)}</div>`}
+    <div class="cifra ${R.queda < 0 ? 'rojo' : ''}" data-cuenta="queda" data-v="${Math.round(R.queda)}">${plata(R.queda)}</div>
+    <div class="bols-acc"><button class="btn chico primario" data-cuadrar-plata>${ic('billetera')} Poner cuánto tengo en Efectivo, Nequi y BBVA</button></div>`}
     ${caja !== null ? (porDia ? `<p class="muted chico">Puedes gastar ≈ <b>${plataCorta(porDia)}</b> al día hasta fin de mes</p>` : '') : R.proyeccion !== null && R.movs.length ? `<p class="muted chico">A este ritmo terminas el mes con <b class="${R.proyeccion < 0 ? 'rojo' : 'verde'}">${plata(R.proyeccion)}</b>${porDia ? ` · puedes gastar ≈ <b>${plataCorta(porDia)}</b> al día` : ''}</p>` : porDia ? `<p class="muted chico">Puedes gastar ≈ <b>${plataCorta(porDia)}</b> al día hasta fin de mes</p>` : ''}
     <div class="desglose">
       <div><span>${R.sueldo ? 'Ingresos (sueldo estimado)' : 'Ingresos'}</span><b class="verde">${plata(R.ingresos)}</b></div>
-      <div><span>Efectivo y cuenta</span><b>${plata(-R.directo)}</b></div>
+      <div><span>Efectivo, Nequi y cuenta</span><b>${plata(-R.directo)}</b></div>
       <div><span>Gastos fijos</span><b>${plata(-R.fijosDirectos)}</b></div>
       <div><span>Tarjetas (pago de este mes)</span><b>${plata(-R.pagoTarjetas)}</b></div>
       ${R.prestamosNeto ? `<div><span>Préstamos y abonos</span><b>${plata(R.prestamosNeto, { signo: true })}</b></div>` : ''}
@@ -696,6 +769,8 @@ function vInicio() {
   ${(D.metas || []).map((m) => { const P = F.planAhorro(D, m); return `<a class="card enlace" href="#plan"><div class="fila"><h3>${ic('meta')} ${esc(m.nombre)}</h3><span class="chico muted">${Math.round(P.pct * 100)} % ›</span></div>
     ${barra(P.pct)}<p class="chico muted">Llevas ${plata(P.ahorrado)} de ${plataCorta(m.objetivo)}${P.esteMes.falta ? ` · este mes guarda <b>${plata(P.esteMes.falta)}</b>` : P.esteMes.meta ? ' · este mes ya cumpliste' : ''}</p></a>`; }).join('')}
 
+  ${cons.length ? `<section class="card consejos"><h3><i class="orbe-mini"></i> Aria te recomienda</h3>${cons.map((c) => `<a class="consejo ${c.nivel}" ${c.ir ? `href="${c.ir}"` : ''}><i></i><span>${esc(c.texto)}</span></a>`).join('')}</section>` : ''}
+
   ${al.length ? `<section class="alertas">${al.slice(0, 6).map((a) => `<a class="alerta ${a.nivel}" ${a.ir ? `href="${a.ir}"` : ''}>${ic(a.nivel === 'info' ? 'info' : 'alerta')}<span>${esc(a.texto)}</span></a>`).join('')}${al.length > 6 ? `<p class="muted chico">y ${al.length - 6} avisos más</p>` : ''}</section>` : ''}
 
   ${proximos.length ? `<section class="card"><h3>Próximos pagos</h3><div class="lista">${proximos.slice(0, 8).map((p) => `
@@ -719,6 +794,9 @@ function vInicio() {
 }
 
 function filaMov(m) {
+  if (m._tr) return `<button class="item mov" data-traslado="${m.id}"><span class="punto" style="background:var(--muted)"></span>
+    <span class="txt"><b>${esc(S.bolsillo(m.desde)?.corto || m.desde)} → ${esc(S.bolsillo(m.hacia)?.corto || m.hacia)}</b><small>Mover plata · ${fechaRelativa(m.fecha)}${m.nota ? ' · ' + esc(m.nota) : ''}</small></span>
+    <span class="val muted">${plata(m.monto)}</span></button>`;
   const c = categoria(m.categoria);
   const sub = [metodoTxt(m), m.previa ? 'saldo que ya traías' : ''].filter(Boolean).join(' · ');
   return `<button class="item mov" data-mov="${m.id}"><span class="punto" style="background:${c.color}"></span>
@@ -790,6 +868,7 @@ function vMovimientos() {
   if (filtroMov === 'gastos') movs = movs.filter((m) => m.tipo === 'gasto');
   if (filtroMov === 'ingresos') movs = movs.filter((m) => m.tipo === 'ingreso');
   if (filtroMov === 'tarjeta') movs = movs.filter((m) => m.metodo === 'tarjeta' && m.tipo === 'gasto');
+  if (filtroMov === 'todos') movs = movs.concat((D.traslados || []).filter((t) => periodoDe(t.fecha) === mesVista).map((t) => ({ ...t, _tr: true, tipo: 'traslado', creado: t.creado || t._m || 0 })));
   movs.sort((a, b) => b.fecha.localeCompare(a.fecha) || b.creado - a.creado);
   const grupos = {};
   for (const m of movs) (grupos[m.fecha] ||= []).push(m);
@@ -797,11 +876,11 @@ function vMovimientos() {
   const max = cats[0]?.[1] || 1;
   return `
   <div class="mes-nav"><button class="icono" data-mes="-1" aria-label="Mes anterior">${ic('atras')}</button><h2>${nombreMes(mesVista)}</h2><button class="icono" data-mes="1" aria-label="Mes siguiente">${ic('adelante')}</button></div>
-  <section class="kpis card"><div><small>Ingresos</small><b class="verde">${plataCorta(R.ingresosVar)}</b></div><div><small>Gastos</small><b>${plataCorta(R.consumo)}</b></div><div><small>Con tarjeta</small><b>${plataCorta(R.conTarjeta)}</b></div></section>
+  <section class="kpis card"><div><small>Ingresos</small><b class="verde">${plataCorta(R.ingresosVar - R.ajusteIng)}</b></div><div><small>Gastos</small><b>${plataCorta(R.consumo)}</b></div><div><small>Con tarjeta</small><b>${plataCorta(R.conTarjeta)}</b></div></section>
   ${cats.length ? `<section class="card"><h3>¿En qué se fue?</h3>${cats.map(([c, v]) => `<div class="cat-barra"><span>${categoria(c).nombre}</span>${barra(v / max, categoria(c).color)}<b>${plataCorta(v)}</b></div>`).join('')}</section>` : ''}
   <p class="pista centro">Toca un movimiento para editarlo · deslízalo a la izquierda para borrarlo</p>
   <div class="chips filtros">${[['todos', 'Todos'], ['gastos', 'Gastos'], ['ingresos', 'Ingresos'], ['tarjeta', 'Con tarjeta']].map(([k, l]) => `<button class="chip ${filtroMov === k ? 'on' : ''}" data-filtro="${k}">${l}</button>`).join('')}</div>
-  ${Object.keys(grupos).length ? Object.entries(grupos).map(([f, ms]) => `<h4 class="dia">${fechaBonita(f, { dia: true })}<span>${plata(sum(ms.filter((m) => m.tipo === 'gasto' && !m.previa), (m) => m.monto))}</span></h4><div class="lista card">${ms.map(filaMov).join('')}</div>`).join('')
+  ${Object.keys(grupos).length ? Object.entries(grupos).map(([f, ms]) => `<h4 class="dia">${fechaBonita(f, { dia: true })}<span>${plata(sum(ms.filter((m) => m.tipo === 'gasto' && !m.previa && !m.ajuste), (m) => m.monto))}</span></h4><div class="lista card">${ms.map(filaMov).join('')}</div>`).join('')
     : `<div class="vacio">${ic('lista')}<p>No hay movimientos en ${nombreMes(mesVista)}.</p><button class="btn primario" data-nuevo>${ic('mas')} Anotar algo</button></div>`}`;
 }
 
@@ -949,11 +1028,13 @@ function formPagoTarjeta(t) {
     campos: [
       { k: 'periodo', label: '¿Qué extracto pagaste?', tipo: 'select', opciones: pers.map((e) => [e.periodo, `Pago del ${fechaBonita(e.pago)} · debes ${plata(e.pendiente)}`]) },
       { k: 'monto', label: 'Valor pagado', tipo: 'plata' },
+      { k: 'bolsillo', label: '¿Con qué plata la pagaste?', tipo: 'select', opciones: opcionesBol() },
       { k: 'fecha', label: 'Fecha', tipo: 'fecha' },
     ],
     guardar: (v) => {
       if (!v.monto) return 'Falta el valor';
-      const p = S.pagarTarjeta({ tarjetaId: t.id, periodo: v.periodo, monto: v.monto, fecha: v.fecha });
+      if (!v.bolsillo) return '¿Con qué plata la pagaste: Efectivo, Nequi o Cuenta BBVA?';
+      const p = S.pagarTarjeta({ tarjetaId: t.id, periodo: v.periodo, monto: v.monto, fecha: v.fecha, bolsillo: v.bolsillo });
       toast(`Pago de ${plata(v.monto)} registrado`, () => S.borrarPagoTarjeta(p.id));
     },
   });
@@ -1034,7 +1115,8 @@ function vDeuda(id) {
     <div class="cifra ${saldo <= 0 ? 'verde' : ''}">${saldo > 0 ? plata(saldo) : 'A paz y salvo'}</div>
     ${barra(pagado / d.monto, 'var(--verde)')}<small class="muted">${plata(pagado)} pagado de ${plata(d.monto)}</small></section>
   ${saldo > 0 ? `<form class="card abono-rapido" id="abono-form"><label>Registrar abono</label><div class="fila"><input id="abono-monto" inputmode="decimal" placeholder="$0" autocomplete="off"><button class="btn primario">Abonar</button></div>
-    <div class="chips mini"><button type="button" class="chip" data-todo="${saldo}">Todo (${plataCorta(saldo)})</button>${saldo >= 20000 ? `<button type="button" class="chip" data-todo="${Math.round(saldo / 2)}">La mitad</button>` : ''}</div></form>` : ''}
+    <div class="chips mini"><button type="button" class="chip" data-todo="${saldo}">Todo (${plataCorta(saldo)})</button>${saldo >= 20000 ? `<button type="button" class="chip" data-todo="${Math.round(saldo / 2)}">La mitad</button>` : ''}</div>
+    <div class="chips mini" id="abono-bol"><span class="muted chico">${d.tipo === 'meDeben' ? 'Entró a:' : 'Salió de:'}</span>${chipsBol(null, 'data-abono-bol')}</div></form>` : ''}
   <div class="botones">${saldo > 0 && d.tipo === 'meDeben' ? `<a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(msg)}">${ic('whatsapp')} Recordarle</a>` : ''}<button class="btn" data-editar-deuda="${d.id}">${ic('editar')} Editar</button></div>
   ${d.abonos.length ? `<h3 class="sub">Abonos</h3><div class="lista card">${[...d.abonos].sort((a, b) => b.fecha.localeCompare(a.fecha)).map((a) => `<div class="item"><span class="txt"><b>${plata(a.monto)}</b><small>${fechaBonita(a.fecha)}${a.nota ? ' · ' + esc(a.nota) : ''}</small></span><button class="icono" data-quitar-abono="${a.id}" aria-label="Quitar abono">${ic('cerrar')}</button></div>`).join('')}</div>` : ''}`;
 }
@@ -1052,10 +1134,13 @@ function formDeuda(d = null) {
       { k: 'concepto', label: 'Concepto', ph: 'Almuerzo, préstamo, boletas…' },
       { k: 'fecha', label: 'Fecha', tipo: 'fecha' },
       { k: 'afectaCaja', label: 'La plata salió (o entró) de mi bolsillo este mes', tipo: 'check', ayuda: 'Déjalo sin marcar si es una deuda de antes.' },
+      { k: 'bolsillo', label: 'Si salió o entró: ¿de qué bolsillo?', tipo: 'select', opciones: opcionesBol() },
     ],
     guardar: (v) => {
       if (!v.persona) return 'Falta la persona';
       if (!v.monto) return 'Falta el valor';
+      if (v.afectaCaja && !v.bolsillo) return '¿De qué bolsillo salió o entró la plata?';
+      if (!v.afectaCaja) delete v.bolsillo;
       S.guardarDeuda(v);
       if (!d) pestañaDeuda = v.tipo;
       toast(d ? 'Deuda actualizada' : 'Deuda anotada');
@@ -1210,11 +1295,13 @@ function formAporte(m, signo) {
 function formFijo(f = null, tipo = 'gasto') {
   const D = S.get();
   const t = f?.tipo || tipo;
-  const metodos = [['efectivo', 'Efectivo'], ['cuenta', 'Cuenta / débito automático'], ...D.tarjetas.map((x) => [`tc:${x.id}`, `Tarjeta ${x.nombre}`])];
+  const metodos = [['efectivo', 'Efectivo'], ['b:nequi', 'Nequi'], ['b:bbva', 'Cuenta BBVA / débito automático'], ...D.tarjetas.map((x) => [`tc:${x.id}`, `Tarjeta ${x.nombre}`])];
+  const dondeEntra = S.BOLSILLOS.map((b) => [`b:${b.id}`, b.nombre]);
+  const metDe = (x) => (x.metodo === 'tarjeta' ? `tc:${x.tarjetaId}` : x.metodo === 'efectivo' && !x.bolsillo ? 'efectivo' : `b:${F.bolsilloDe(x, x.categoria === 'sueldo' ? (D.ajustes.bolsilloNomina || 'bbva') : 'bbva')}`);
   const cats = (t === 'ingreso' ? CATEGORIAS_INGRESO : CATEGORIAS_GASTO).map((c) => [c.id, c.nombre]);
   formulario({
     titulo: f ? 'Editar fijo' : t === 'ingreso' ? 'Ingreso fijo' : 'Gasto fijo',
-    valores: f ? { ...f, met: f.metodo === 'tarjeta' ? `tc:${f.tarjetaId}` : f.metodo } : { tipo: t, dia: t === 'ingreso' ? 30 : 5, categoria: t === 'ingreso' ? 'sueldo' : 'hogar', met: 'cuenta', activo: true },
+    valores: f ? { ...f, met: metDe(f) } : { tipo: t, dia: t === 'ingreso' ? 30 : 5, categoria: t === 'ingreso' ? 'sueldo' : 'hogar', met: 'b:bbva', activo: true },
     campos: [
       { k: 'nombre', label: 'Nombre', ph: t === 'ingreso' ? 'Sueldo' : 'Arriendo, Netflix, plan celular…' },
       { k: 'monto', label: 'Valor al mes', tipo: 'plata', ayuda: t === 'ingreso' ? 'Si te pagan por quincenas, agrega dos (día 15 y día 30).' : '' },
@@ -1222,14 +1309,15 @@ function formFijo(f = null, tipo = 'gasto') {
       { k: 'dia', label: 'Día del mes', tipo: 'select', opciones: Array.from({ length: 31 }, (_, i) => [i + 1, String(i + 1)]) },
       { k: 'categoria', label: 'Categoría', tipo: 'select', opciones: cats },
       { html: '</div>' },
-      ...(t === 'gasto' ? [{ k: 'met', label: '¿Cómo se paga?', tipo: 'select', opciones: metodos }] : []),
+      t === 'gasto' ? { k: 'met', label: '¿Cómo se paga?', tipo: 'select', opciones: metodos } : { k: 'met', label: '¿A dónde entra?', tipo: 'select', opciones: dondeEntra },
       { k: 'activo', label: 'Activo', tipo: 'check', ayuda: 'Desmárcalo para pausarlo sin borrarlo.' },
     ],
     guardar: (v) => {
       if (!v.nombre) return 'Ponle un nombre';
       if (!v.monto) return 'Falta el valor';
       v.dia = Number(v.dia);
-      if (v.met?.startsWith('tc:')) { v.metodo = 'tarjeta'; v.tarjetaId = v.met.slice(3); } else { v.metodo = v.met || 'cuenta'; v.tarjetaId = null; }
+      if (v.met?.startsWith('tc:')) { v.metodo = 'tarjeta'; v.tarjetaId = v.met.slice(3); delete v.bolsillo; }
+      else { const b = v.met?.startsWith('b:') ? v.met.slice(2) : 'efectivo'; v.bolsillo = b; v.metodo = b === 'efectivo' ? 'efectivo' : 'cuenta'; v.tarjetaId = null; }
       delete v.met;
       S.guardarFijo(v);
       toast(f ? 'Actualizado' : 'Agregado');
@@ -2068,11 +2156,14 @@ montar.deuda = (id) => {
   const inp = $('#abono-monto');
   inp.addEventListener('blur', () => { const n = leerPlata(inp.value); inp.value = n ? plata(n) : ''; });
   $$('[data-todo]').forEach((b) => (b.onclick = () => { inp.value = plata(Number(b.dataset.todo)); }));
+  let bol = null;
+  $$('[data-abono-bol]').forEach((b) => (b.onclick = () => { bol = b.dataset.abonoBol; $$('[data-abono-bol]').forEach((x) => x.classList.toggle('on', x === b)); }));
   fm.onsubmit = (e) => {
     e.preventDefault();
     const n = leerPlata(inp.value);
     if (!n) { toast('Falta el valor'); return; }
-    const a = S.abonar(id, n);
+    if (!bol) { toast('Elige el bolsillo: Efectivo, Nequi o Cuenta BBVA'); return; }
+    const a = S.abonar(id, n, hoy(), '', bol);
     toast(`Abono de ${plata(n)} anotado`, () => S.quitarAbono(id, a.id));
   };
 };
@@ -2105,7 +2196,7 @@ montar.plan = () => {
 
 // ---------- clics globales ----------
 document.addEventListener('click', (e) => {
-  const b = e.target.closest('[data-mes],[data-filtro],[data-nuevo],[data-mov],[data-nueva-tarjeta],[data-editar-tc],[data-pagar-tc],[data-previa],[data-cuadrar-tc],[data-borrar-tc],[data-quitar-pago],[data-nueva-deuda],[data-pest],[data-editar-deuda],[data-quitar-abono],[data-nuevo-fijo],[data-editar-fijo],[data-hecho],[data-pagar-fijo],[data-mis-tarjetas],[data-aplicar-plan],[data-cerrar]');
+  const b = e.target.closest('[data-mes],[data-filtro],[data-nuevo],[data-mov],[data-nueva-tarjeta],[data-editar-tc],[data-pagar-tc],[data-previa],[data-cuadrar-tc],[data-borrar-tc],[data-quitar-pago],[data-nueva-deuda],[data-pest],[data-editar-deuda],[data-quitar-abono],[data-nuevo-fijo],[data-editar-fijo],[data-hecho],[data-pagar-fijo],[data-mis-tarjetas],[data-aplicar-plan],[data-mover-plata],[data-cuadrar-plata],[data-traslado],[data-cerrar]');
   if (!b) return;
   const D = S.get();
   const d = b.dataset;
@@ -2114,6 +2205,9 @@ document.addEventListener('click', (e) => {
   else if (d.filtro) { filtroMov = d.filtro; render(); }
   else if (d.nuevo !== undefined) hojaMovimiento();
   else if (d.mov) { const m = D.movimientos.find((x) => x.id === d.mov); if (m) hojaMovimiento({ mov: m }); }
+  else if (d.moverPlata !== undefined) formTraslado();
+  else if (d.traslado) { const t = (D.traslados || []).find((x) => x.id === d.traslado); if (t && confirm(`¿Quitar el movimiento de ${plata(t.monto)} de ${S.bolsillo(t.desde)?.corto} a ${S.bolsillo(t.hacia)?.corto}?`)) { S.borrarTraslado(t.id); toast('Quitado', () => S.guardarTraslado(t)); } }
+  else if (d.cuadrarPlata !== undefined) formCuadrarPlata();
   else if (d.misTarjetas !== undefined) { S.cargarMisTarjetas(); toast('Listo: ahora completa los datos de cada una'); }
   else if (d.aplicarPlan !== undefined) { const p = F.planUso(D); if (p) { F.aplicarPlanUso(D, p); S.guardar(); toast('Plan aplicado: al anotar se elige la tarjeta sola'); } }
   else if (d.nuevaTarjeta !== undefined) formTarjeta();
@@ -2165,11 +2259,11 @@ function burbujaAria(it, k) {
   if (it.de === 'aria') return `<div class="msg ella">${esc(it.texto).replace(/\n/g, '<br>')}${it.por ? `<small class="msg-por">${esc(A.NOMBRE_IA[it.por] || it.por)}</small>` : ''}</div>`;
   if (it.de === 'error') return `<div class="msg error">${ic('alerta')} ${esc(it.texto)}${it.reintentar ? ` <button class="btn chico" data-aria-reintentar="${esc(it.reintentar)}">Reintentar</button>` : ''}</div>`;
   const a = it.accion;
-  const icono = { movimiento: 'rayo', recordatorio: 'reloj', tarea: 'reloj', evento: 'reloj', whatsapp: 'whatsapp', memoria: 'check', deseo: 'bolsa', mapa: 'moto', abono: 'check', pagoTarjeta: 'tarjeta', deuda: 'personas' }[a.tipo] || 'check';
+  const icono = { movimiento: 'rayo', recordatorio: 'reloj', tarea: 'reloj', evento: 'reloj', whatsapp: 'whatsapp', memoria: 'check', deseo: 'bolsa', mapa: 'moto', abono: 'check', pagoTarjeta: 'tarjeta', deuda: 'personas', traslado: 'billetera', ajustes: 'billetera' }[a.tipo] || 'check';
   const botones = a.tipo === 'abrir' ? `<a class="btn chico primario" href="${esc(a.url)}">Revisar</a>` : a.tipo === 'mapa' ? `<a class="btn chico primario" href="${esc(a.url)}" target="_blank" rel="noopener">Abrir Maps</a>` : a.tipo === 'whatsapp'
     ? `<a class="btn chico primario" href="${esc(a.url)}" target="_blank" rel="noopener">Abrir WhatsApp</a>`
     : a.deshecho ? '<span class="chico muted">Deshecho</span>'
-    : ['movimiento', 'recordatorio', 'tarea', 'evento', 'abono', 'pagoTarjeta', 'deuda'].includes(a.tipo) || (a.tipo === 'deseo' && a.id) ? `<button class="btn chico" data-aria-deshacer="${k}">Deshacer</button>` : a.tipo === 'deseo' ? '<a class="btn chico" href="#plan">Ver lista</a>' : '';
+    : ['movimiento', 'recordatorio', 'tarea', 'evento', 'abono', 'pagoTarjeta', 'deuda', 'traslado', 'ajustes'].includes(a.tipo) || (a.tipo === 'deseo' && a.id) ? `<button class="btn chico" data-aria-deshacer="${k}">Deshacer</button>` : a.tipo === 'deseo' ? '<a class="btn chico" href="#plan">Ver lista</a>' : '';
   return `<div class="msg accion ${a.deshecho ? 'off' : ''}"><span class="acc-ic">${ic(icono)}</span><span class="txt"><b>${esc(a.titulo)}</b><small>${esc(a.detalle || '')}</small></span>${botones}</div>`;
 }
 

@@ -408,6 +408,8 @@ export function resumenParaFuera(D) {
     return {
       fecha: h,
       disponibleHoy: F.cajaHoy(D) === null ? null : r(F.cajaHoy(D)),
+      bolsillos: (() => { const B = F.cajaPorBolsillo(D); return B ? { efectivo: r(B.efectivo), nequi: r(B.nequi), cuentaBBVA: r(B.bbva) } : null; })(),
+      recomendaciones: F.consejos(D).map((c) => ({ nivel: c.nivel, texto: c.texto })),
       mes: { leQueda: r(R.queda), proyeccionCierre: r(R.proyeccion), gastado: r(R.consumo), conTarjeta: r(R.conTarjeta), ingresos: r(R.ingresos) },
       tarjetas: D.tarjetas.map((t) => { const e = F.estadoTarjeta(D, t); return { nombre: t.nombre, cupo: r(e.cupo), usado: r(e.usado), disponible: r(e.disponible), vencido: r(e.vencido), proximoPago: e.proximo?.pendiente > 0 ? { fecha: e.proximo.pago, monto: r(e.proximo.pendiente) } : null }; }),
       meDeben: D.deudas.filter((d) => d.tipo === 'meDeben' && F.saldoDeuda(d) > 0).map((d) => ({ persona: d.persona, saldo: r(F.saldoDeuda(d)), concepto: d.concepto || '' })),

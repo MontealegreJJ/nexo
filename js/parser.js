@@ -102,7 +102,7 @@ export function numerosEnPalabras(texto) {
 
 export function interpretar(texto, D) {
   const original = numerosEnPalabras(String(texto || '').trim()).replace(/\$\s?/g, '');
-  const r = { tipo: 'gasto', monto: 0, categoria: null, metodo: null, tarjetaId: null, cuotas: 1, persona: null, deudaId: null, fecha: hoy(), nota: '' };
+  const r = { tipo: 'gasto', monto: 0, categoria: null, metodo: null, bolsillo: null, tarjetaId: null, cuotas: 1, persona: null, deudaId: null, fecha: hoy(), nota: '' };
   if (!original) return r;
   let t = ' ' + sinTildes(original) + ' ';
   const quitar = (frag) => { t = t.replace(frag, ' '); };
@@ -116,10 +116,13 @@ export function interpretar(texto, D) {
   const mc = t.match(/\b(?:a\s+)?(\d{1,2})\s*cuotas?\b/) || t.match(/\bx\s?(\d{1,2})\b/);
   if (mc) { r.cuotas = Math.max(1, Number(mc[1])); quitar(mc[0]); }
 
+  // la Cuenta BBVA (bolsillo) no es la tarjeta BBVA: "de la cuenta BBVA", "débito BBVA", "transferí desde BBVA"
+  const reCtaBbva = /\b(?:(?:de |desde |por |con |en )?(?:la |mi )?(?:cuenta|debito|ahorros?|transferencia|transferi)\s+(?:de |del |desde )?(?:la |el )?bbva|bbva\s+(?:cuenta|debito|ahorros?))\b/;
+  if (reCtaBbva.test(t)) { r.metodo = 'cuenta'; r.bolsillo = 'bbva'; quitar(reCtaBbva); }
   // tarjeta: por alias, nombre o banco
   let mejorT = null;
   const escRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  for (const tj of D.tarjetas) {
+  for (const tj of r.metodo ? [] : D.tarjetas) {
     const claves = [tj.nombre, ...(String(tj.alias || '').split(','))].map((x) => sinTildes(x).trim()).filter((x) => x.length >= 2);
     for (const c of claves) {
       const re = new RegExp(`(^|\\s)${escRe(c)}(?=\\s)`);
@@ -132,13 +135,14 @@ export function interpretar(texto, D) {
       if (re.test(t) && !mejorT) mejorT = { tj, c: w, re };
     }
   }
-  if (mejorT) { r.metodo = 'tarjeta'; r.tarjetaId = mejorT.tj.id; quitar(mejorT.re); quitar(/\b(con la|con)\s+(tarjeta\s+)?(?=\s)/); }
+  if (r.metodo) { /* ya era la cuenta BBVA */ }
+  else if (mejorT) { r.metodo = 'tarjeta'; r.tarjetaId = mejorT.tj.id; quitar(mejorT.re); quitar(/\b(con la|con)\s+(tarjeta\s+)?(?=\s)/); }
   else if (/\b(tarjeta|credito|tc)\b/.test(t)) { r.metodo = 'tarjeta'; if (D.tarjetas.length === 1) r.tarjetaId = D.tarjetas[0].id; quitar(/\b(con la |con )?(tarjeta|credito|tc)\b/); }
   if (!r.metodo) {
     for (const w of EFECTIVO) if (new RegExp(`\\b${w}\\b`).test(t)) { r.metodo = 'efectivo'; quitar(new RegExp(`\\b(en |con )?${w}\\b`)); break; }
   }
   if (!r.metodo) {
-    for (const w of CUENTA) if (new RegExp(`\\b${w}\\b`).test(t)) { r.metodo = 'cuenta'; quitar(new RegExp(`\\b(por |con |de )?${w}\\b`)); break; }
+    for (const w of CUENTA) if (new RegExp(`\\b${w}\\b`).test(t)) { r.metodo = 'cuenta'; if (w === 'nequi') r.bolsillo = 'nequi'; quitar(new RegExp(`\\b(por |con |de |desde )?${w}\\b`)); break; }
   }
 
   // monto

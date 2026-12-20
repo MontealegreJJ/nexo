@@ -1,77 +1,6 @@
 // GENERADO con armar-app.sh desde js/ de la app (no editar a mano).
-var __defProp = Object.defineProperty;
-var __export = (target, all) => {
-  for (var name in all)
-    __defProp(target, name, { get: all[name], enumerable: true });
-};
-
-// ../../../js/finanzas.js
-var finanzas_exports = {};
-__export(finanzas_exports, {
-  GRUPOS_USO: () => GRUPOS_USO,
-  alertas: () => alertas,
-  aplicarPlanUso: () => aplicarPlanUso,
-  avisosProximos: () => avisosProximos,
-  beneficioPct: () => beneficioPct,
-  cajaHoy: () => cajaHoy,
-  cargosTarjeta: () => cargosTarjeta,
-  ciclo: () => ciclo,
-  cicloDePeriodo: () => cicloDePeriodo,
-  consejoDeseo: () => consejoDeseo,
-  cuotasDe: () => cuotasDe,
-  deudaPorPeriodo: () => deudaPorPeriodo,
-  estadoTarjeta: () => estadoTarjeta,
-  estudio: () => estudio,
-  extracto: () => extracto,
-  libreMes: () => libreMes,
-  picapMes: () => picapMes,
-  planAhorro: () => planAhorro,
-  planUso: () => planUso,
-  recomendar: () => recomendar,
-  resumenMes: () => resumenMes,
-  saldoDeuda: () => saldoDeuda,
-  tarjetaPara: () => tarjetaPara,
-  tasaMensual: () => tasaMensual
-});
 
 // ../../../js/util.js
-var util_exports = {};
-__export(util_exports, {
-  aFecha: () => aFecha,
-  diasEntre: () => diasEntre,
-  diasMes: () => diasMes,
-  esc: () => esc,
-  fechaBonita: () => fechaBonita,
-  fechaDia: () => fechaDia,
-  fechaRelativa: () => fechaRelativa,
-  hoy: () => hoy,
-  iso: () => iso,
-  mesCorto: () => mesCorto,
-  moverPeriodo: () => moverPeriodo,
-  nombreMes: () => nombreMes,
-  periodo: () => periodo,
-  periodoDe: () => periodoDe,
-  plata: () => plata,
-  plataCorta: () => plataCorta,
-  sinTildes: () => sinTildes,
-  sum: () => sum,
-  sumarDias: () => sumarDias,
-  sumarMeses: () => sumarMeses,
-  uid: () => uid
-});
-var uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-function plata(n, { signo = false } = {}) {
-  const v = Math.round(Number(n) || 0);
-  const s = Math.abs(v).toLocaleString("es-CO");
-  const pre = v < 0 ? "\u2212" : signo && v > 0 ? "+" : "";
-  return `${pre}$${s}`;
-}
-function plataCorta(n) {
-  const v = Math.round(Number(n) || 0), a = Math.abs(v), sg = v < 0 ? "\u2212" : "";
-  if (a >= 1e6) return `${sg}$${(a / 1e6).toFixed(a >= 1e7 ? 0 : 1).replace(".", ",")} M`;
-  if (a >= 1e3) return `${sg}$${Math.round(a / 1e3)} mil`;
-  return `${sg}$${a}`;
-}
 var pad = (n) => String(n).padStart(2, "0");
 var iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 var hoy = () => iso(/* @__PURE__ */ new Date());
@@ -96,33 +25,6 @@ function diasEntre(a, b) {
   const A = typeof a === "string" ? aFecha(a) : a, B = typeof b === "string" ? aFecha(b) : b;
   return Math.round((Date.UTC(B.getFullYear(), B.getMonth(), B.getDate()) - Date.UTC(A.getFullYear(), A.getMonth(), A.getDate())) / 864e5);
 }
-function sumarDias(s, n) {
-  const d = aFecha(s);
-  d.setDate(d.getDate() + n);
-  return iso(d);
-}
-var MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
-var DIAS = ["domingo", "lunes", "martes", "mi\xE9rcoles", "jueves", "viernes", "s\xE1bado"];
-var nombreMes = (p) => {
-  const [y, m] = p.split("-").map(Number);
-  return `${MESES[m - 1]} ${y}`;
-};
-var mesCorto = (m) => MESES[m - 1].slice(0, 3);
-function fechaBonita(s, { dia = false } = {}) {
-  const d = typeof s === "string" ? aFecha(s) : s;
-  const t = `${d.getDate()} ${MESES[d.getMonth()].slice(0, 3)}`;
-  return dia ? `${DIAS[d.getDay()]} ${t}` : t;
-}
-function fechaRelativa(s) {
-  const n = diasEntre(hoy(), s);
-  if (n === 0) return "hoy";
-  if (n === 1) return "ma\xF1ana";
-  if (n === -1) return "ayer";
-  if (n > 1 && n < 7) return `en ${n} d\xEDas`;
-  if (n < -1 && n > -7) return `hace ${-n} d\xEDas`;
-  return fechaBonita(s);
-}
-var esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 var sinTildes = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 var sum = (arr, f = (x) => x) => arr.reduce((a, x) => a + (Number(f(x)) || 0), 0);
 
@@ -153,6 +55,11 @@ var CATEGORIAS_INGRESO = [
   { id: "saldo_anterior", nombre: "Plata de antes", color: "#5eead4" }
 ];
 var TODAS = [...CATEGORIAS_GASTO, ...CATEGORIAS_INGRESO];
+var BOLSILLOS = [
+  { id: "efectivo", nombre: "Efectivo", corto: "Efectivo" },
+  { id: "nequi", nombre: "Nequi", corto: "Nequi" },
+  { id: "bbva", nombre: "Cuenta BBVA", corto: "BBVA" }
+];
 var categoria = (id) => TODAS.find((c) => c.id === id) || { id, nombre: id || "Sin categor\xEDa", color: "#c4c4c9" };
 function vacio() {
   return {
@@ -161,13 +68,15 @@ function vacio() {
     tarjetas: [],
     // {id,nombre,banco,ultimos,color,cupo,diaCorte,diaPago,tasaEA,cuotaManejo,beneficios:[{categoria,pct,tipo}],alias}
     movimientos: [],
-    // {id,tipo:'gasto'|'ingreso',monto,fecha,categoria,metodo:'efectivo'|'cuenta'|'tarjeta',tarjetaId,cuotas,nota,creado}
+    // {id,tipo:'gasto'|'ingreso',monto,fecha,categoria,metodo:'efectivo'|'cuenta'|'tarjeta',bolsillo:'efectivo'|'nequi'|'bbva',tarjetaId,cuotas,nota,creado}
+    traslados: [],
+    // {id,fecha,desde,hacia,monto,nota} plata que pasa de un bolsillo a otro (sacar del cajero, pasar a Nequi)
     fijos: [],
     // {id,tipo:'gasto'|'ingreso',nombre,monto,dia,categoria,metodo,tarjetaId,desde,activo}
     fijosHechos: {},
     // {'2026-12': [fijoId]}
     pagosTarjeta: [],
-    // {id,tarjetaId,periodo,monto,fecha}
+    // {id,tarjetaId,periodo,monto,fecha,bolsillo}
     presupuestos: {},
     // {categoriaId: monto mensual}
     deudas: [],
@@ -290,28 +199,7 @@ function estadisticas(D) {
   return { A, meses, completos, promedio3, promedio6, minimo3, minimo, maximo, estimado, conceptos, variacion, rodamiento3 };
 }
 var RODAMIENTO = /rodamiento|kilometr|\brodam/;
-var NO_SALARIAL = /auxilio|transporte|rodamiento|kilometr|viatico|no salarial/;
 var clave = (n) => sinTildes(n).replace(/[^a-z ]/g, "").replace(/\s+/g, " ").trim();
-function parecido(a, b) {
-  const bi = (s) => {
-    const t = clave(s).replace(/ /g, ""), o = [];
-    for (let i = 0; i < t.length - 1; i++) o.push(t.slice(i, i + 2));
-    return o;
-  };
-  const x = bi(a), y = bi(b);
-  if (!x.length || !y.length) return 0;
-  let n = 0;
-  const r = [...y];
-  for (const g of x) {
-    const i = r.indexOf(g);
-    if (i >= 0) {
-      n++;
-      r.splice(i, 1);
-    }
-  }
-  return 2 * n / (x.length + y.length);
-}
-var mismo = (a, b) => a.tipo === b.tipo && (a.codigo && a.codigo === b.codigo || clave(a.nombre) === clave(b.nombre) || parecido(a.nombre, b.nombre) >= 0.78);
 function sueldoMes(D, per) {
   if (!(D.desprendibles || []).length) return null;
   const e = estadisticas(D);
@@ -319,66 +207,6 @@ function sueldoMes(D, per) {
   const actual = hoy().slice(0, 7);
   const esperado = per < actual ? recibido : Math.max(recibido, e.estimado || 0);
   return { recibido, esperado, estimado: e.estimado };
-}
-function novedades(D, d) {
-  const out = [];
-  const A = ajustesNomina(D);
-  const antes = (D.desprendibles || []).filter((x) => x.id !== d.id && x.fechaPago < d.fechaPago).sort((a, b) => b.fechaPago.localeCompare(a.fechaPago)).slice(0, 6);
-  const f = (n) => "$" + Math.round(n).toLocaleString("es-CO");
-  if (antes.length) {
-    const mitad = (x) => Number(x.fechaPago.slice(8)) <= 15 ? 1 : 2;
-    let base = antes;
-    if (A.frecuencia === "quincenal") {
-      const mismas = antes.filter((x) => mitad(x) === mitad(d));
-      if (mismas.length >= 2) base = mismas;
-    }
-    const ord = base.map((x) => x.neto).sort((a, b) => a - b);
-    const med = ord.length % 2 ? ord[(ord.length - 1) / 2] : (ord[ord.length / 2 - 1] + ord[ord.length / 2]) / 2;
-    const dif = med ? (d.neto - med) / med : 0;
-    if (Math.abs(dif) >= 0.15) out.push({ nivel: dif < 0 ? "amarillo" : "info", texto: `Este pago fue ${Math.round(Math.abs(dif) * 100)} % ${dif < 0 ? "m\xE1s bajo" : "m\xE1s alto"} de lo normal (${f(d.neto)}; lo usual en ${base === antes ? "tus pagos" : "esta quincena"} es ${f(med)}).` });
-    const vistos = antes.flatMap((x) => x.conceptos || []);
-    for (const c of d.conceptos || []) {
-      if (c.tipo !== "ded") continue;
-      const prev = vistos.filter((v) => mismo(v, c));
-      const pm = prev.length ? sum(prev, (v) => v.valor) / prev.length : 0;
-      if (!prev.length) out.push({ nivel: "amarillo", texto: `Descuento nuevo: "${c.nombre}" por ${f(c.valor)}. Si no sabes qu\xE9 es, pregunta en n\xF3mina.` });
-      else if (c.valor > pm * 1.25 && c.valor - pm > 5e3 && !/salud|eps|pension|afp/.test(sinTildes(c.nombre))) out.push({ nivel: "amarillo", texto: `"${c.nombre}" subi\xF3 a ${f(c.valor)} (antes ${f(pm)} en promedio).` });
-    }
-    const ahora = (d.conceptos || []).filter((c) => c.tipo === "dev");
-    const fijos = [];
-    for (const v of vistos) if (v.tipo === "dev" && /auxilio|transporte|basico|salario|sueldo/.test(sinTildes(v.nombre)) && !fijos.some((x) => mismo(x, v))) fijos.push(v);
-    for (const v of fijos) if (antes.filter((x) => (x.conceptos || []).some((c) => mismo(c, v))).length >= Math.min(3, antes.length) && !ahora.some((c) => mismo(c, v))) out.push({ nivel: "amarillo", texto: `Esta vez no aparece "${v.nombre}", que antes siempre ven\xEDa.` });
-  }
-  const per = periodoDe(d.fechaPago);
-  const delMes = (D.desprendibles || []).filter((x) => periodoDe(x.fechaPago) === per && (x.conceptos || []).length);
-  const ultimoDelMes = delMes.every((x) => x.fechaPago <= d.fechaPago);
-  if (delMes.length >= (ESPERADOS[A.frecuencia] || 1) && ultimoDelMes) {
-    const cs = delMes.flatMap((x) => x.conceptos || []);
-    const baseSal = sum(cs.filter((c) => c.tipo === "dev" && !NO_SALARIAL.test(sinTildes(c.nombre))), (c) => c.valor) - sum(cs.filter((c) => c.tipo === "ded" && /incapac/.test(sinTildes(c.nombre))), (c) => c.valor);
-    if (baseSal > 0) for (const [re, nom] of [[/salud|\beps\b/, "Salud"], [/pension|\bafp\b/, "Pensi\xF3n"]]) {
-      const cobrado = sum(cs.filter((x) => x.tipo === "ded" && re.test(sinTildes(x.nombre))), (x) => x.valor);
-      if (!cobrado) continue;
-      const esperado = baseSal * 0.04;
-      if (Math.abs(cobrado - esperado) > Math.max(3e3, esperado * 0.06)) out.push({ nivel: "info", texto: `${nom} del mes: te descontaron ${f(cobrado)}; el 4 % de lo salarial (sin auxilio de transporte ni rodamiento) dar\xEDa \u2248 ${f(esperado)}. Puede haber una raz\xF3n, pero vale la pena preguntar.` });
-    }
-  }
-  return out;
-}
-function pagosPendientes(D) {
-  const A = ajustesNomina(D);
-  if (!A.activo && !(D.desprendibles || []).length) return [];
-  const h = hoy(), out = [];
-  for (const k of [-1, 0]) {
-    const [y, m] = moverPeriodo(h.slice(0, 7), k).split("-").map(Number);
-    for (const dia of A.dias || []) {
-      const f = iso(fechaDia(y, m, dia));
-      const atras = diasEntre(f, h);
-      if (atras < 0 || atras > 20) continue;
-      const tiene = (D.desprendibles || []).some((d) => Math.abs(diasEntre(d.fechaPago, f)) <= 7);
-      if (!tiene) out.push({ fecha: f, dias: atras });
-    }
-  }
-  return out;
 }
 
 // ../../../js/finanzas.js
@@ -496,12 +324,14 @@ function resumenMes(D, per) {
   const fijosGas = fijosAct.filter((f) => f.tipo === "gasto");
   const ingresosVar = sum(ingresosMov, (m) => m.monto);
   const ingresosFijos = sum(fijosIng, (f) => f.monto) + (sueldo ? sueldo.esperado : 0);
-  const consumo = sum(gastos, (m) => m.monto);
+  const ajusteGas = sum(gastos.filter((m) => m.ajuste), (m) => m.monto);
+  const ajusteIng = sum(ingresosMov.filter((m) => m.ajuste), (m) => m.monto);
+  const consumo = sum(gastos, (m) => m.monto) - ajusteGas;
   const directo = sum(gastos.filter((m) => m.metodo !== "tarjeta"), (m) => m.monto);
-  const conTarjeta = consumo - directo;
+  const conTarjeta = sum(gastos.filter((m) => m.metodo === "tarjeta"), (m) => m.monto);
   const fijosDirectos = sum(fijosGas.filter((f) => f.metodo !== "tarjeta"), (f) => f.monto);
   const porCategoria = {};
-  for (const m of gastos) porCategoria[m.categoria] = (porCategoria[m.categoria] || 0) + m.monto;
+  for (const m of gastos) if (!m.ajuste) porCategoria[m.categoria] = (porCategoria[m.categoria] || 0) + m.monto;
   const porIngreso = {};
   for (const m of ingresosMov) porIngreso[m.categoria] = (porIngreso[m.categoria] || 0) + m.monto;
   const tarjetas = D.tarjetas.map((t) => ({ t, e: extracto(D, t, per) }));
@@ -519,7 +349,7 @@ function resumenMes(D, per) {
   const h = hoy();
   if (per === h.slice(0, 7)) {
     const dia = Number(h.slice(8)), dm = diasMes(...per.split("-").map(Number));
-    ritmoDiario = directo / dia;
+    ritmoDiario = (directo - ajusteGas) / dia;
     proyeccion = queda - ritmoDiario * (dm - dia);
   }
   const presupuesto = Object.entries(D.presupuestos).map(([cat, tope]) => {
@@ -551,331 +381,132 @@ function resumenMes(D, per) {
     queda,
     proyeccion,
     ritmoDiario,
-    presupuesto
+    presupuesto,
+    ajusteGas,
+    ajusteIng
   };
 }
-function alertas(D) {
-  const h = hoy(), per = h.slice(0, 7);
-  const R = resumenMes(D, per);
-  const pct = (D.ajustes.alertaPct || 80) / 100;
-  const out = [];
-  const tieneDatos = R.ingresos > 0 || D.fijos.length;
-  for (const p of pagosPendientes(D)) {
-    out.push({ nivel: p.dias >= 3 ? "amarillo" : "info", ir: "#nomina", texto: p.dias === 0 ? "Hoy es d\xEDa de pago: cuando te llegue el desprendible, s\xFAbelo en N\xF3mina." : `Falta subir el desprendible del pago del ${Number(p.fecha.slice(8))}/${Number(p.fecha.slice(5, 7))} (hace ${p.dias} ${p.dias === 1 ? "d\xEDa" : "d\xEDas"}).` });
-  }
-  const ultimo = [...D.desprendibles || []].sort((a, b) => b.fechaPago.localeCompare(a.fechaPago))[0];
-  if (ultimo && diasEntre(ultimo.fechaPago, h) <= 20 && !ultimo.revisado) {
-    for (const n of novedades(D, ultimo).filter((n2) => n2.nivel === "amarillo")) out.push({ ...n, ir: "#nomina" });
-  }
-  if (tieneDatos && R.queda < 0) out.push({ nivel: "rojo", texto: `Este mes no alcanza: faltan $${Math.round(-R.queda).toLocaleString("es-CO")} con lo que ya est\xE1 comprometido.` });
-  else if (tieneDatos && R.proyeccion !== null && R.proyeccion < 0) out.push({ nivel: "amarillo", texto: `A este ritmo (${"$" + Math.round(R.ritmoDiario).toLocaleString("es-CO")}/d\xEDa en efectivo y cuenta) terminas el mes en rojo.` });
-  for (const p of R.presupuesto) {
-    const n = categoria(p.cat).nombre;
-    if (p.pct > 1) out.push({ nivel: "rojo", texto: `Te pasaste en ${n}: llevas ${Math.round(p.pct * 100)} % del presupuesto.`, ir: "#plan" });
-    else if (p.pct >= pct) out.push({ nivel: "amarillo", texto: `${n} va en ${Math.round(p.pct * 100)} % del presupuesto y faltan ${diasMes(...per.split("-").map(Number)) - Number(h.slice(8))} d\xEDas.`, ir: "#plan" });
-  }
-  for (const t of D.tarjetas) {
-    const s = estadoTarjeta(D, t);
-    if (s.vencido > 0) out.push({ nivel: "rojo", texto: `${t.nombre}: hay ${"$" + Math.round(s.vencido).toLocaleString("es-CO")} de extractos pasados sin marcar como pagados.`, ir: `#tarjeta/${t.id}` });
-    const e = s.proximo, dias = diasEntre(h, e.pago);
-    if (e.pendiente > 0 && dias <= 5) out.push({ nivel: dias <= 2 ? "rojo" : "amarillo", texto: `Pagar ${t.nombre}: ${"$" + Math.round(e.pendiente).toLocaleString("es-CO")} ${dias === 0 ? "hoy" : dias === 1 ? "ma\xF1ana" : `en ${dias} d\xEDas`}.`, ir: `#tarjeta/${t.id}` });
-    if (s.cupo && s.pctUsado >= 0.7) out.push({ nivel: s.pctUsado >= 0.9 ? "rojo" : "amarillo", texto: `${t.nombre} tiene ocupado el ${Math.round(s.pctUsado * 100)} % del cupo.`, ir: `#tarjeta/${t.id}` });
-  }
-  const dia = Number(h.slice(8));
-  for (const f of R.fijosGas) {
-    if (R.hechos.has(f.id) || f.metodo === "tarjeta") continue;
-    const falta = f.dia - dia;
-    if (falta < 0) out.push({ nivel: "rojo", texto: `${f.nombre} (${"$" + Math.round(f.monto).toLocaleString("es-CO")}) era para el ${f.dia} y no est\xE1 marcado como pagado.`, ir: "#plan" });
-    else if (falta <= 3) out.push({ nivel: "amarillo", texto: `${f.nombre}: pagar ${falta === 0 ? "hoy" : `en ${falta} d\xEDas`} (${"$" + Math.round(f.monto).toLocaleString("es-CO")}).`, ir: "#plan" });
-  }
-  for (const d of D.deudas) {
-    const saldo = saldoDeuda(d);
-    if (d.tipo !== "meDeben" || saldo <= 0) continue;
-    const ultima = [d.fecha, ...d.abonos.map((a) => a.fecha)].sort().pop();
-    const dias = diasEntre(ultima, h);
-    if (dias >= 30) out.push({ nivel: "info", texto: `${d.persona} te debe ${"$" + Math.round(saldo).toLocaleString("es-CO")} y lleva ${dias} d\xEDas sin abonar.`, ir: `#deuda/${d.id}` });
-  }
-  const orden = { rojo: 0, amarillo: 1, info: 2 };
-  return out.sort((a, b) => orden[a.nivel] - orden[b.nivel]);
-}
 var saldoDeuda = (d) => Math.max(0, (Number(d.monto) || 0) - sum(d.abonos || [], (a) => a.monto));
-function beneficioPct(t, cat) {
-  const bs = t.beneficios || [];
-  const exacto = bs.filter((b) => b.categoria === cat).map((b) => Number(b.pct) || 0);
-  const general = bs.filter((b) => !b.categoria || b.categoria === "todas").map((b) => Number(b.pct) || 0);
-  return Math.max(0, ...exacto, ...general);
+function bolsilloDe(x, defecto = "bbva") {
+  if (x?.bolsillo && BOLSILLOS.some((b) => b.id === x.bolsillo)) return x.bolsillo;
+  if (x?.metodo === "efectivo") return "efectivo";
+  return defecto;
 }
-function recomendar(D, { monto, categoria: cat, cuotas = 1, fecha = hoy(), sinInteres = false }) {
-  const n = Math.max(1, parseInt(cuotas, 10) || 1);
-  const res = D.tarjetas.map((t) => {
-    const s = estadoTarjeta(D, t);
-    const cs = cuotasDe(t, { monto, fecha, cuotas: n, sinInteres });
-    const interes = sum(cs, (c) => c.interes);
-    const dias = diasEntre(fecha, cs[0].pago);
-    const pct = beneficioPct(t, cat);
-    const beneficio = monto * pct / 100;
-    const sinCupo = s.cupo > 0 && s.disponible < monto;
-    const flotante = monto * 0.01 * (dias / 30);
-    let puntaje = sinCupo ? -Infinity : beneficio + flotante - interes;
-    const razones = [];
-    if (sinCupo) razones.push(`sin cupo (te quedan $${Math.max(0, Math.round(s.disponible)).toLocaleString("es-CO")})`);
-    razones.push(`pagas el ${cs[0].pago.slice(8)}/${cs[0].pago.slice(5, 7)}: ${dias} d\xEDas`);
-    if (pct) razones.push(`${pct} % de beneficio \u2248 $${Math.round(beneficio).toLocaleString("es-CO")}`);
-    if (n > 1) razones.push(`intereses \u2248 $${Math.round(interes).toLocaleString("es-CO")}`);
-    const asignada = (t.usos || []).includes(cat);
-    if (asignada) razones.unshift("asignada para esto");
-    if (asignada && !sinCupo) puntaje += monto * 5e-3;
-    return { t, s, cs, interes, dias, pct, beneficio, sinCupo, puntaje, razones, primeraCuota: cs[0].total };
-  });
-  return res.sort((a, b) => b.puntaje - a.puntaje);
-}
-function estudio(D) {
-  const h = hoy();
-  const filas = D.tarjetas.map((t) => {
-    const s = estadoTarjeta(D, t);
-    const cs = cuotasDe(t, { monto: 1e6, fecha: h, cuotas: 12 });
-    return {
-      t,
-      s,
-      tasaMV: tasaMensual(t.tasaEA) * 100,
-      costo12: sum(cs, (c) => c.interes),
-      manejoAnual: (Number(t.cuotaManejo) || 0) * 12,
-      dias: diasEntre(h, ciclo(t, h).pago)
-    };
-  });
-  const completas = filas.filter((f) => !f.t.incompleta);
-  const mejor = (f, cmp) => f.length ? [...f].sort(cmp)[0] : null;
-  const ganadores = completas.length ? {
-    diferir: mejor(completas, (a, b) => (a.t.tasaEA || 99) - (b.t.tasaEA || 99)),
-    hoy: mejor(completas, (a, b) => b.dias - a.dias),
-    barata: mejor(completas, (a, b) => a.manejoAnual - b.manejoAnual)
-  } : null;
-  const cats = new Set(D.tarjetas.flatMap((t) => (t.beneficios || []).map((b) => b.categoria || "todas")));
-  const porCategoria = [...cats].map((c) => {
-    const top = [...D.tarjetas].sort((a, b) => beneficioPct(b, c) - beneficioPct(a, c))[0];
-    return { cat: c, t: top, pct: beneficioPct(top, c) };
-  }).filter((x) => x.pct > 0);
-  return { filas, ganadores, porCategoria };
-}
-function cajaHoy(D, per = hoy().slice(0, 7)) {
+function cajaPorBolsillo(D, per = hoy().slice(0, 7)) {
   const h = hoy();
   const enMes = (f) => f && periodoDe(f) === per && f <= h;
-  const movs = D.movimientos.filter((m) => !m.previa && enMes(m.fecha));
   if (!D.movimientos.some((m) => m.categoria === "saldo_anterior" && periodoDe(m.fecha) === per)) return null;
+  const b = Object.fromEntries(BOLSILLOS.map((x) => [x.id, 0]));
+  const mover = (id, v) => {
+    b[id in b ? id : "bbva"] += Number(v) || 0;
+  };
+  const nomina = D.ajustes?.bolsilloNomina || "bbva";
+  const movs = D.movimientos.filter((m) => !m.previa && enMes(m.fecha));
   const desp = (D.desprendibles || []).filter((d) => enMes(d.fechaPago));
   const hayDesp = desp.length > 0;
-  let caja = sum(desp, (d) => d.neto || 0);
-  caja += sum(movs.filter((m) => m.tipo === "ingreso" && !(hayDesp && m.categoria === "sueldo")), (m) => m.monto);
-  caja -= sum(movs.filter((m) => m.tipo === "gasto" && m.metodo !== "tarjeta"), (m) => m.monto);
+  for (const d of desp) mover(nomina, d.neto || 0);
+  for (const m of movs) {
+    if (m.tipo === "ingreso" && !(hayDesp && m.categoria === "sueldo")) mover(bolsilloDe(m, m.categoria === "sueldo" ? nomina : "bbva"), m.monto);
+    else if (m.tipo === "gasto" && m.metodo !== "tarjeta") mover(bolsilloDe(m), -m.monto);
+  }
   const hechos = new Set(D.fijosHechos[per] || []);
   for (const f of D.fijos) {
     if (!hechos.has(f.id) || f.metodo === "tarjeta") continue;
-    if (f.tipo === "gasto") caja -= f.monto;
-    else if (!(f.categoria === "sueldo" && (D.desprendibles || []).length)) caja += f.monto;
+    if (f.tipo === "gasto") mover(bolsilloDe(f), -f.monto);
+    else if (!(f.categoria === "sueldo" && (D.desprendibles || []).length)) mover(bolsilloDe(f, f.categoria === "sueldo" ? nomina : "bbva"), f.monto);
   }
-  caja -= sum(D.pagosTarjeta.filter((p) => enMes(p.fecha) && !p.ajuste), (p) => p.monto);
+  for (const p of D.pagosTarjeta) if (enMes(p.fecha) && !p.ajuste) mover(bolsilloDe(p), -p.monto);
   for (const d of D.deudas) {
     const signo = d.tipo === "meDeben" ? 1 : -1;
-    if (d.afectaCaja && enMes(d.fecha)) caja -= signo * (Number(d.monto) || 0);
-    for (const a of d.abonos || []) if (enMes(a.fecha)) caja += signo * (Number(a.monto) || 0);
+    if (d.afectaCaja && enMes(d.fecha)) mover(bolsilloDe(d), -signo * (Number(d.monto) || 0));
+    for (const a of d.abonos || []) if (enMes(a.fecha)) mover(bolsilloDe(a, bolsilloDe(d)), signo * (Number(a.monto) || 0));
   }
-  return caja;
-}
-function libreMes(D, per) {
-  const sueldo = sueldoMes(D, per);
-  const fijos = D.fijos.filter((f) => f.activo && f.desde <= per);
-  const ingreso = sum(fijos.filter((f) => f.tipo === "ingreso" && !(sueldo && f.categoria === "sueldo")), (f) => f.monto) + (sueldo ? sueldo.esperado : 0);
-  const gastoFijo = sum(fijos.filter((f) => f.tipo === "gasto"), (f) => f.monto);
-  let tarjetas = 0;
-  for (const t of D.tarjetas) {
-    const items = cargosTarjeta(D, t).filter((c) => c.periodo === per && !c.fijo);
-    const conFijo = fijos.some((f) => f.tipo === "gasto" && f.metodo === "tarjeta" && f.tarjetaId === t.id);
-    tarjetas += sum(items, (c) => c.capital + c.interes) + (items.length || conFijo ? Number(t.cuotaManejo) || 0 : 0);
+  for (const t of D.traslados || []) {
+    if (!enMes(t.fecha)) continue;
+    mover(t.desde, -t.monto);
+    mover(t.hacia, t.monto);
   }
-  return { ingreso, gastoFijo, tarjetas, libre: ingreso - gastoFijo - tarjetas };
+  return { ...b, total: Object.values(b).reduce((x, y) => x + y, 0) };
 }
-function planAhorro(D, meta) {
-  const actual = hoy().slice(0, 7);
-  const aportes = meta.aportes || [];
-  const ahorrado = sum(aportes, (a) => a.monto);
-  const antes = sum(aportes.filter((a) => a.fecha.slice(0, 7) < actual), (a) => a.monto);
-  const esteMesLlevas = ahorrado - antes;
-  const fin = meta.fecha >= actual ? meta.fecha : actual;
-  const vida = Number(meta.vida) || 0;
-  const meses = [];
-  for (let p = actual; p <= fin; p = moverPeriodo(p, 1)) {
-    const l = libreMes(D, p);
-    meses.push({ per: p, ...l, puede: Math.max(0, l.libre - vida) });
-  }
-  const faltaInicio = Math.max(0, meta.objetivo - antes);
-  const total = sum(meses, (m) => m.puede);
-  const alcanza = total >= faltaInicio;
-  for (const m of meses) m.guardar = total > 0 ? (alcanza ? Math.ceil(faltaInicio * m.puede / total / 1e3) : Math.floor(m.puede / 1e3)) * 1e3 : 0;
-  const faltante = alcanza ? 0 : faltaInicio - total;
-  const esteMes = meses[0];
-  return {
-    ahorrado,
-    falta: Math.max(0, meta.objetivo - ahorrado),
-    pct: meta.objetivo ? ahorrado / meta.objetivo : 0,
-    meses,
-    alcanza,
-    faltante,
-    extraMes: meses.length ? faltante / meses.length : 0,
-    vida,
-    esteMes: { meta: esteMes?.guardar || 0, llevas: esteMesLlevas, falta: Math.max(0, (esteMes?.guardar || 0) - esteMesLlevas) },
-    // lo máximo que puedes gastar en lo demás cada mes y aun así llegar
-    vidaMax: meses.length ? Math.max(0, (sum(meses, (m) => m.libre) - faltaInicio) / meses.length) : 0
-  };
+function cajaHoy(D, per = hoy().slice(0, 7)) {
+  const r = cajaPorBolsillo(D, per);
+  return r ? r.total : null;
 }
-function consejoDeseo(D, d) {
-  const precio = Number(d.precio) || 0;
-  if (!precio) return { texto: "Ponle precio y te digo si te alcanza.", nivel: "muted" };
-  const per = hoy().slice(0, 7);
-  const caja = cajaHoy(D, per);
+function consejos(D) {
+  const h = hoy(), per = h.slice(0, 7);
+  const $ = (n) => "$" + Math.round(n).toLocaleString("es-CO");
+  const nomB = (id) => BOLSILLOS.find((x) => x.id === id)?.nombre || id;
   const R = resumenMes(D, per);
-  const cierre = R.proyeccion;
-  const partes = [];
-  let nivel = "muted";
-  if (caja !== null && caja >= precio) {
-    if (cierre !== null && cierre - precio < 0) {
-      partes.push(`Tienes la plata hoy, pero cerrar\xEDas el mes en ${pesos(cierre - precio)}`);
-      nivel = "rojo";
-    } else {
-      partes.push(`Te alcanza de contado${cierre !== null ? ` y cierras el mes con \u2248 ${pesos(cierre - precio)}` : ""}`);
-      nivel = "verde";
-    }
-  } else if (cierre !== null && cierre >= precio) {
-    partes.push(`Hoy no lo tienes, pero a fin de mes s\xED (cerrar\xEDas con \u2248 ${pesos(cierre - precio)})`);
-  } else partes.push("Este mes no alcanza de contado");
-  const n = Math.max(1, parseInt(d.cuotas, 10) || 1);
-  if (D.tarjetas.length) {
-    const r = recomendar(D, { monto: precio, categoria: d.categoria || "otros", cuotas: n, sinInteres: !!d.sinInteres })[0];
-    if (!r || r.sinCupo) partes.push("ninguna tarjeta tiene cupo para esto");
-    else partes.push(`con tarjeta, mejor ${r.t.nombre}${n > 1 ? ` a ${n} cuotas${d.sinInteres ? " sin inter\xE9s" : ""} (\u2248 ${pesos(r.primeraCuota)} la primera${r.interes > 0 ? `, ${pesos(r.interes)} de intereses` : ""})` : ` (la pagas el ${diaMes(r.cs[0].pago)})`}`);
-  }
-  return { texto: partes.join("; ") + ".", nivel };
-}
-var MES_AV = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
-var diaMes = (f) => `${Number(f.slice(8))} de ${MES_AV[Number(f.slice(5, 7)) - 1]}`;
-var pesos = (n) => "$" + Math.round(n).toLocaleString("es-CO");
-function avisosProximos(D, dias = 40) {
-  const h = hoy();
-  const fin = iso(new Date(aFecha(h).getTime() + dias * 864e5));
-  const antes = (f, n) => {
-    const d = aFecha(f);
-    d.setDate(d.getDate() - n);
-    return iso(d);
-  };
+  const B = cajaPorBolsillo(D, per);
+  const dia = Number(h.slice(8)), diasRest = diasMes(...per.split("-").map(Number)) - dia + 1;
   const out = [];
-  const add = (fecha, turno, id, titulo, texto, url = "") => {
-    if (fecha >= h && fecha <= fin) out.push({ id, fecha, turno, titulo, texto, url });
+  const cuando = (f) => {
+    const n = diasEntre(h, f);
+    return n <= 0 ? "hoy" : n === 1 ? "ma\xF1ana" : `el ${Number(f.slice(8))}`;
   };
-  const actual = h.slice(0, 7);
-  for (const t of D.tarjetas) {
-    const cargos = cargosTarjeta(D, t);
-    for (let i = 0; i < 3; i++) {
-      const per = moverPeriodo(actual, i);
-      const e = extracto(D, t, per, cargos);
-      if (!(e.pendiente > 0) || !e.pago) continue;
-      add(antes(e.pago, 3), "manana", `tc-${t.id}-${per}-3`, `Pago de ${t.nombre} en 3 d\xEDas`, `${pesos(e.pendiente)} el ${diaMes(e.pago)}.`, `#tarjeta/${t.id}`);
-      add(e.pago, "manana", `tc-${t.id}-${per}-0`, `Hoy pagas ${t.nombre}`, `${pesos(e.pendiente)}. Cuando pagues, an\xF3talo en Aria.`, `#tarjeta/${t.id}`);
+  const pagos = D.tarjetas.map((t) => ({ t, s: estadoTarjeta(D, t) })).map((x) => ({ ...x, e: x.s.proximo })).filter((x) => x.e && x.e.pendiente > 0 && diasEntre(h, x.e.pago) <= 10).sort((a, b) => a.e.pago.localeCompare(b.e.pago));
+  let libre = B ? B.total : null;
+  const saldos = B ? { ...B } : null;
+  for (const { t, e } of pagos) {
+    const n = diasEntre(h, e.pago);
+    const nivel = n <= 2 ? "rojo" : "amarillo";
+    if (libre === null) {
+      out.push({ nivel, clave: "pagar", texto: `Paga la ${t.nombre}: ${$(e.pendiente)} ${cuando(e.pago)}.`, ir: `#tarjeta/${t.id}` });
+      continue;
+    }
+    if (libre >= e.pendiente) {
+      const desde = ["bbva", "nequi", "efectivo"].filter((id) => saldos[id] >= e.pendiente).sort((a, b) => saldos[b] - saldos[a])[0];
+      out.push({ nivel, clave: "pagar", ir: `#tarjeta/${t.id}`, texto: `Te recomiendo pagar la ${t.nombre} (${$(e.pendiente)}) ${cuando(e.pago)}${desde ? ` desde ${nomB(desde)}` : " juntando de tus bolsillos"}: te quedar\xEDan ${$(libre - e.pendiente)}.` });
+      libre -= e.pendiente;
+      if (desde) saldos[desde] -= e.pendiente;
+    } else {
+      const diasN = (D.ajustes?.nomina?.activo === false ? [] : D.ajustes?.nomina?.dias || []).map(Number).filter(Boolean);
+      const quincena = diasN.map((d) => {
+        const f = `${per}-${String(Math.min(d, diasMes(...per.split("-").map(Number)))).padStart(2, "0")}`;
+        return f;
+      }).filter((f) => f > h && f <= e.pago).sort()[0];
+      out.push({ nivel: quincena ? "amarillo" : "rojo", clave: "pagar", ir: `#tarjeta/${t.id}`, texto: quincena ? `Para la ${t.nombre} (${$(e.pendiente)}, vence ${cuando(e.pago)}) hoy te faltan ${$(e.pendiente - Math.max(0, libre))}, pero el ${Number(quincena.slice(8))} te llega la quincena: gu\xE1rdala para eso y no gastes de m\xE1s antes.` : `No te alcanza para la ${t.nombre} (${$(e.pendiente)}, vence ${cuando(e.pago)}): te faltan ${$(e.pendiente - Math.max(0, libre))}. No gastes en nada que no sea necesario hasta pagarla y paga al menos el m\xEDnimo para no caer en mora.` });
+      libre = Math.max(0, libre - e.pendiente);
     }
   }
-  for (let i = 0; i < 2; i++) {
-    const per = moverPeriodo(actual, i);
-    const [y, m] = per.split("-").map(Number);
-    const hechos = new Set(D.fijosHechos[per] || []);
-    for (const f of D.fijos) {
-      if (!f.activo || f.tipo !== "gasto" || f.metodo === "tarjeta" || f.desde > per || hechos.has(f.id)) continue;
-      const fecha = iso(fechaDia(y, m, f.dia));
-      add(antes(fecha, 1), "noche", `fijo-${f.id}-${per}-1`, `Ma\xF1ana: ${f.nombre}`, `${pesos(f.monto)}.`, "#plan");
-      add(fecha, "manana", `fijo-${f.id}-${per}-0`, `Hoy: ${f.nombre}`, `${pesos(f.monto)}. M\xE1rcalo en Plan cuando lo pagues.`, "#plan");
-    }
+  const entra = R.ingresos - R.ajusteIng;
+  const gastado = R.consumo;
+  if (entra > 0 && gastado > 0) {
+    const pct = gastado / entra;
+    if (pct >= 1) out.push({ nivel: "rojo", clave: "gasto", ir: "#movimientos", texto: `Este mes llevas ${$(gastado)} en gastos y te entran ${$(entra)}: ya gastaste m\xE1s de lo que ganas. Frena las compras y las salidas hasta que llegue la pr\xF3xima plata.` });
+    else if (pct >= 0.8) out.push({ nivel: "amarillo", clave: "gasto", ir: "#movimientos", texto: `Llevas ${$(gastado)} en gastos de ${$(entra)} que te entran este mes (${Math.round(pct * 100)} %). Te est\xE1s acercando al l\xEDmite: quedan ${diasRest} d\xEDas.` });
   }
-  const diasPago = (D.ajustes?.nomina?.dias || []).map(Number).filter(Boolean);
-  const cobros = (D.deudas || []).filter((d) => d.tipo === "meDeben").map((d) => [d.persona, saldoDeuda(d)]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]);
-  const planes = (D.metas || []).map((mt) => [mt, planAhorro(D, mt)]);
-  for (let i = 0; i < 2; i++) {
-    const per = moverPeriodo(actual, i);
-    const [y, m] = per.split("-").map(Number);
-    for (const dp of diasPago) {
-      const fecha = iso(fechaDia(y, m, dp));
-      const partes = [];
-      for (const [mt, P] of planes) {
-        const g = P.meses.find((x) => x.per === per)?.guardar || 0;
-        if (g > 0) partes.push(`guarda ${pesos(Math.ceil(g / diasPago.length / 1e3) * 1e3)} para ${mt.nombre}`);
-      }
-      if (cobros.length) partes.push(`c\xF3brale a ${cobros.slice(0, 3).map(([p, v]) => `${p} ${pesos(v)}`).join(", ")}`);
-      if (partes.length) add(fecha, "manana", `quincena-${fecha}`, "Hoy es quincena", partes.join("; ").replace(/^./, (c) => c.toUpperCase()) + ".", "#plan");
-    }
+  if (R.proyeccion !== null && R.proyeccion < 0) {
+    const base = B ? Math.min(B.total, R.queda) : R.queda;
+    out.push({ nivel: "amarillo", clave: "ritmo", ir: "#movimientos", texto: base > 0 ? `A este ritmo terminas el mes en ${$(R.proyeccion)}. Para no quedar en rojo, gasta m\xE1ximo ${$(base / diasRest)} al d\xEDa (sin tarjeta) hasta fin de mes.` : `A este ritmo terminas el mes en ${$(R.proyeccion)} y ya no queda margen: evita gastar con efectivo o cuenta lo que no sea necesario.` });
   }
-  return out.sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.turno === "manana" ? -1 : 1));
+  const usables = D.tarjetas.map((t) => ({ t, s: estadoTarjeta(D, t) })).filter((x) => x.s.cupo);
+  for (const { t, s } of usables) {
+    if (s.pctUsado < 0.8) continue;
+    const otra = usables.filter((x) => x.t.id !== t.id && x.s.pctUsado < 0.5 && x.s.disponible > 0).sort((a, b) => (Number(a.t.tasaEA) || 99) - (Number(b.t.tasaEA) || 99))[0];
+    out.push({ nivel: s.pctUsado >= 0.95 ? "rojo" : "amarillo", clave: "cupo", ir: `#tarjeta/${t.id}`, texto: `La ${t.nombre} va en ${Math.round(s.pctUsado * 100)} % del cupo: no le cargues m\xE1s${otra ? `; si necesitas la tarjeta, usa la ${otra.t.nombre} (le quedan ${$(otra.s.disponible)})` : ""}.` });
+  }
+  for (const p of R.presupuesto) {
+    if (p.pct < 0.8) continue;
+    const n = categoria(p.cat).nombre;
+    out.push({ nivel: p.pct > 1 ? "rojo" : "amarillo", clave: "tope", ir: "#plan", texto: p.pct > 1 ? `Te pasaste en ${n}: llevas ${$(p.gastado)} de ${$(p.tope)}. Para el resto del mes, mejor nada m\xE1s en ${n}.` : `${n} va en ${$(p.gastado)} de ${$(p.tope)} (${Math.round(p.pct * 100)} %): te quedan ${$(p.tope - p.gastado)} para ${diasRest} d\xEDas.` });
+  }
+  if (B && libre !== null) {
+    const fijosPend = sum(R.fijosGas.filter((f) => !R.hechos.has(f.id) && f.metodo !== "tarjeta"), (f) => f.monto);
+    const colchon = libre - fijosPend - R.ritmoDiario * diasRest;
+    const cara = D.tarjetas.map((t) => ({ t, s: estadoTarjeta(D, t) })).filter((x) => x.s.usado > 0 && Number(x.t.tasaEA) > 0).sort((a, b) => Number(b.t.tasaEA) - Number(a.t.tasaEA))[0];
+    if (colchon >= 1e5 && cara) out.push({ nivel: "verde", clave: "sobra", ir: `#tarjeta/${cara.t.id}`, texto: `Despu\xE9s de tus pagos y lo que sueles gastar hasta fin de mes te sobrar\xEDan \u2248 ${$(colchon)}. Si abonas ${$(Math.min(colchon * 0.7, cara.s.usado))} a la ${cara.t.nombre} (la de m\xE1s inter\xE9s, ${cara.t.tasaEA} % EA), pagas menos intereses.` });
+  }
+  if (!B) out.push({ nivel: "info", clave: "cuadrar", texto: "Dile a Aria cu\xE1nto tienes en Efectivo, Nequi y la Cuenta BBVA para darte consejos con tu plata real." });
+  const orden = { rojo: 0, amarillo: 1, verde: 2, info: 3 };
+  return out.sort((a, b) => orden[a.nivel] - orden[b.nivel]).slice(0, 6);
 }
-function picapMes(D, per) {
-  const movs = D.movimientos.filter((m) => periodoDe(m.fecha) === per && !m.previa);
-  const ganado = sum(movs.filter((m) => m.tipo === "ingreso" && m.categoria === "picap"), (m) => m.monto);
-  const gasolina = sum(movs.filter((m) => m.tipo === "gasto" && m.categoria === "gasolina"), (m) => m.monto);
-  const moto = sum(movs.filter((m) => m.tipo === "gasto" && m.categoria === "moto"), (m) => m.monto);
-  const dias = new Set(movs.filter((m) => m.categoria === "picap").map((m) => m.fecha)).size;
-  return { ganado, gasolina, moto, neto: ganado - gasolina - moto, dias };
-}
-var GRUPOS_USO = [
-  { id: "diario", nombre: "Compras del d\xEDa a d\xEDa", cats: ["comida", "mercado", "transporte", "salidas"] },
-  { id: "moto", nombre: "Moto y gasolina", cats: ["gasolina", "moto"] },
-  { id: "linea", nombre: "Suscripciones, juegos y celular", cats: ["suscripciones", "juegos", "celular"] },
-  { id: "grandes", nombre: "Compras grandes a cuotas", cats: ["tecnologia", "ropa", "universidad", "salud", "hogar", "regalos", "otros"] }
-];
-var tarjetaPara = (D, cat) => D.tarjetas.find((t) => (t.usos || []).includes(cat)) || null;
-function planUso(D) {
-  const ts = D.tarjetas.filter((t) => !t.incompleta);
-  if (!ts.length) return null;
-  const est = new Map(ts.map((t) => [t.id, estadoTarjeta(D, t)]));
-  const usadas = /* @__PURE__ */ new Map();
-  const grupos = GRUPOS_USO.map((g) => {
-    let mejor = null;
-    for (const t of ts) {
-      const s = est.get(t.id);
-      let p, motivo;
-      if (g.id === "grandes") {
-        p = -(Number(t.tasaEA) || 60) * 10;
-        motivo = t.tasaEA ? `la tasa m\xE1s baja (${String(t.tasaEA).replace(".", ",")} % EA)` : "falta la tasa para comparar";
-      } else {
-        const b = sum(g.cats, (c) => beneficioPct(t, c)) / g.cats.length;
-        p = b * 100 - (Number(t.cuotaManejo) || 0) / 1e3 + (s.cupo ? (1 - s.pctUsado) * 5 : 0);
-        motivo = b ? `${String(+b.toFixed(1)).replace(".", ",")} % de beneficio en promedio` : (Number(t.cuotaManejo) || 0) === 0 ? "no cobra cuota de manejo" : "la que mejor queda con los datos que hay";
-      }
-      if (g.id !== "grandes") p -= (usadas.get(t.id) || 0) * 150;
-      if (!mejor || p > mejor.p) mejor = { t, p, motivo };
-    }
-    usadas.set(mejor.t.id, (usadas.get(mejor.t.id) || 0) + 1);
-    return { ...g, t: mejor.t, motivo: mejor.motivo };
-  });
-  const asignadas = new Set(grupos.map((g) => g.t.id));
-  const menos = D.tarjetas.filter((t) => !asignadas.has(t.id)).map((t) => {
-    if (t.incompleta) return { t, motivo: "faltan sus datos para poder compararla" };
-    const m = [];
-    if ((Number(t.cuotaManejo) || 0) > 0) m.push(`cobra $${Math.round(t.cuotaManejo).toLocaleString("es-CO")} al mes entre manejo y seguros${t.cuotaManejo >= 1e4 ? " (pide que te exoneren la cuota de manejo)" : ""}`);
-    if (!(t.beneficios || []).length) m.push("no tiene beneficios anotados");
-    if (t.tasaEA && ts.some((x) => x.tasaEA && x.tasaEA < t.tasaEA)) m.push("tiene una tasa m\xE1s alta que otras");
-    return { t, motivo: m.join(", ") || "otra tarjeta hace mejor ese trabajo" };
-  });
-  for (const t of D.tarjetas) if (!est.has(t.id)) est.set(t.id, estadoTarjeta(D, t));
-  const cupo = sum(D.tarjetas, (t) => est.get(t.id).cupo), usado = sum(D.tarjetas, (t) => est.get(t.id).usado);
-  const consejos = [];
-  if (cupo) consejos.push(`Usas el <b>${Math.round(usado / cupo * 100)} %</b> de tu cupo total. Para un buen puntaje en las centrales de riesgo, lo ideal es quedarse <b>por debajo del 30 %</b> en cada tarjeta.`);
-  const altas = D.tarjetas.filter((t) => est.get(t.id).cupo && est.get(t.id).pctUsado > 0.3);
-  if (altas.length) consejos.push(`Pasan del 30 %: <b>${altas.map((t) => t.nombre).join(", ")}</b>. Ab\xF3nales antes del <b>d\xEDa de corte</b>: el banco reporta el saldo que hay ese d\xEDa.`);
-  consejos.push("Como pasas el sueldo a las tarjetas, paga <b>el total</b> antes de la fecha l\xEDmite: as\xED las compras a 1 cuota <b>nunca te cobran intereses</b>.");
-  consejos.push("No canceles las tarjetas que uses poco: la antig\xFCedad suma en el historial. Hazles una compra peque\xF1a cada 2 o 3 meses y p\xE1gala completa.");
-  consejos.push("Difiere a varias cuotas solo lo grande y en la tarjeta de menor tasa. Lo del d\xEDa a d\xEDa, siempre a 1 cuota.");
-  return { grupos, menos, consejos };
-}
-function aplicarPlanUso(D, plan) {
-  for (const t of D.tarjetas) t.usos = [];
-  for (const g of plan.grupos) g.t.usos = [.../* @__PURE__ */ new Set([...g.t.usos || [], ...g.cats])];
-}
+
+// ../../../../../../tmp/entrada-app.js
+var F = { cajaHoy, cajaPorBolsillo, consejos, deudaPorPeriodo, estadoTarjeta, resumenMes, saldoDeuda };
+var U = { moverPeriodo };
 export {
-  finanzas_exports as F,
-  util_exports as U,
+  F,
+  U,
   categoria
 };
