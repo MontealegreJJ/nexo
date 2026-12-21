@@ -2094,7 +2094,7 @@ montar.ajustes = () => {
     const db = e.target.closest('[data-dictado]');
     if (db) { S.guardarAjustes({ aria: { ...(S.get().ajustes.aria || {}), dictado: db.dataset.dictado } }); render(); return; }
     const o = e.target.closest('[data-olvidar]'), q = e.target.closest('[data-quitar-rec]');
-    if (o) { const m = S.get().memoria.find((x) => x.id === o.dataset.olvidar); S.borrarMemoria(m.id); toast('Aria lo olvidó', () => S.guardarMemoria(m)); }
+    if (o) { const m = A.olvidar(o.dataset.olvidar); if (m) toast('Aria lo olvidó', () => A.desolvidar(m)); }
     if (q) { const r = S.get().recordatorios.find((x) => x.id === q.dataset.quitarRec); S.borrarRecordatorio(r.id); toast('Recordatorio quitado', () => S.guardarRecordatorio(r)); }
   });
   const nf = $('#nube-form');
@@ -2704,7 +2704,13 @@ function vAriaAjustes() {
       <p class="muted chico">Se aplica desde la próxima conversación.</p>
     </form>
     <p class="muted chico">Lo que sabe de ti (${mem.length}):</p>
-    ${mem.length ? `<div class="lista">${mem.map((m) => `<div class="item"><span class="txt"><small>${esc(m.texto)}</small></span><button class="icono" data-olvidar="${m.id}" aria-label="Olvidar">${ic('basura')}</button></div>`).join('')}</div>` : '<p class="vacio-mini">Nada todavía. Cuéntale cosas y ella las guarda.</p>'}
+    ${(() => {
+      const item = (m) => `<div class="item"><span class="txt"><small>${esc(m.texto)}</small></span><button class="icono" data-olvidar="${m.id}" aria-label="Olvidar">${ic('basura')}</button></div>`;
+      const dichos = mem.filter((m) => m.origen !== 'auto'), aprendidos = mem.filter((m) => m.origen === 'auto').sort((a, b) => (b.creado || 0) - (a.creado || 0));
+      if (!mem.length) return '<p class="vacio-mini">Nada todavía. Cuéntale cosas: ella aprende sola de lo que hablan (una vez al día) y tú borras lo que no te guste.</p>';
+      return `${dichos.length ? `<p class="chico">Me lo dijiste (${dichos.length})</p><div class="lista">${dichos.map(item).join('')}</div>` : ''}
+        ${aprendidos.length ? `<p class="chico">Lo aprendí (${aprendidos.length})</p><div class="lista">${aprendidos.map(item).join('')}</div>` : ''}`;
+    })()}
     ${recs.length ? `<p class="muted chico">Recordatorios pendientes:</p><div class="lista">${recs.map((r) => `<div class="item"><span class="txt"><b>${esc(r.texto)}</b><small>${fechaBonita(r.fecha, { dia: true })} · ${T.hora12(T.hm(r.hora))}</small></span><button class="icono" data-quitar-rec="${r.id}" aria-label="Quitar">${ic('basura')}</button></div>`).join('')}</div>` : ''}
     <p class="muted chico">Esta conversación: ${(u.entrada + u.cache).toLocaleString('es-CO')} tokens leídos (${u.cache.toLocaleString('es-CO')} de caché) y ${u.salida.toLocaleString('es-CO')} escritos.</p>
   </section>
@@ -3388,8 +3394,8 @@ if (S.get().ajustes.gps) U.activar();
 // si el GPS da una posición nueva con la pantalla de Aria abierta, cambia el sitio y el clima
 U.alCambiar(() => { if ($('#hud-lugar')) hudClima(); });
 // datos del reloj que llegan solos
-Nube.alEstado(() => { traerDelReloj(); traerCorreo(); traerReportes(); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { traerDelReloj(); traerCorreo(); traerReportes(); } });
+Nube.alEstado(() => { traerDelReloj(); traerCorreo(); traerReportes(); A.aprender().then((n) => { if (n && ruta().r === 'ajustes') render(); }); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { traerDelReloj(); traerCorreo(); traerReportes(); A.aprender(); } });
 // encender o apagar el GPS (desde Ajustes o la tarjeta de Inicio)
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-gps]');

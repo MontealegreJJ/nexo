@@ -12,6 +12,7 @@ import { responder, esRuta } from './aria-local.js';
 import { ultimaNoche, resumenSueno } from './salud.js';
 import * as U from './ubicacion.js';
 import * as Rp from './reportes.js';
+import * as Mem from './memoria.js';
 
 const LLAVE = 'nexo.aria.chat';
 const LLAVE_VOZ = 'nexo.aria.voz';
@@ -19,17 +20,24 @@ const VUELTAS = 8; // herramientas seguidas por mensaje, como máximo
 const KENNEDY = { nombre: 'Kennedy, Bogotá', lat: 4.63, lon: -74.15 };
 
 // ---------- conversación ----------
+// (antes de cargar(): la charla del día que terminó se archiva al cargar)
+const LLAVE_AYER = 'nexo.aria.ayer', LLAVE_APRENDIDO = 'nexo.aria.aprendido';
 let conv = cargar();
 function nueva() { return { dia: hoy(), system: '', mensajes: [], vista: [], uso: { entrada: 0, salida: 0, cache: 0 } }; }
 function cargar() {
-  try { const c = JSON.parse(localStorage.getItem(LLAVE)); if (c && c.dia === hoy()) return c; } catch {}
+  try { const c = JSON.parse(localStorage.getItem(LLAVE)); if (c && c.dia === hoy()) return c; archivar(c); } catch {}
   return nueva();
+}
+// la charla del día que terminó queda guardada para que Aria aprenda de ella (ver aprender)
+function archivar(c) {
+  if (!c?.dia || c.dia === hoy() || !c.vista?.length) return;
+  try { localStorage.setItem(LLAVE_AYER, JSON.stringify({ dia: c.dia, vista: c.vista.filter((x) => x.de === 'yo' || x.de === 'aria').slice(-80) })); } catch {}
 }
 function guardar() {
   try { localStorage.setItem(LLAVE, JSON.stringify(conv)); }
   catch { conv.vista = conv.vista.slice(-30); localStorage.setItem(LLAVE, JSON.stringify(conv)); }
 }
-export const vista = () => { if (conv.dia !== hoy()) { conv = nueva(); guardar(); } return conv.vista; };
+export const vista = () => { if (conv.dia !== hoy()) { archivar(conv); conv = nueva(); guardar(); } return conv.vista; };
 export function reiniciar() { conv = nueva(); guardar(); }
 export const uso = () => conv.uso;
 // 'basico' = entiende órdenes aquí mismo, gratis; 'gemini' / 'claude' = conversa de todo con la API (necesita la clave)
@@ -48,7 +56,10 @@ const paraIA = (t) => { const n = sinTildes(String(t).toLowerCase()); return n.s
 function sistema() {
   const D = S.get();
   const nombre = D.ajustes.nombre || 'Juan';
-  const mem = (D.memoria || []).map((m) => `- ${m.texto}`).join('\n');
+  const lineas = (xs) => xs.map((m) => `- ${m.texto}`).join('\n');
+  const mem = lineas((D.memoria || []).filter((m) => m.origen !== 'auto'));
+  const aprendido = lineas((D.memoria || []).filter((m) => m.origen === 'auto'));
+  const habitos = Mem.costumbres(D).map((t) => `- ${t}`).join('\n');
   const extra = (D.ajustes.aria?.personalidad || '').trim();
   return `Eres Aria, la asistente personal de ${nombre}. Aria también es su app para organizar la plata y el tiempo: tú eres la app, y todo lo que hay en ella lo puedes consultar.
 
@@ -90,7 +101,7 @@ Cómo trabajas:
 - Si te dice que algo de la app (o tú misma) está fallando, no funciona, se ve mal o hace algo raro, usas reportar_falla con sus palabras y lo que él te explicó; así le llega a Claude, que arregla el código y publica. Si no está claro qué falla, le preguntas una sola cosa antes. No prometes que quede en minutos: Claude lo revisa en unas horas y a él le llega un aviso. Si pregunta cómo van sus reportes, usas ver_reportes.
 - No das asesoría de inversiones.
 - Al final de cada mensaje de ${nombre} viene un bloque <contexto> con la fecha, la hora y un resumen del momento. Lo escribe la app, no ${nombre}.
-${mem ? `\nLo que sabes de ${nombre} (te lo contó antes):\n${mem}\n` : ''}${extra ? `\nCómo quiere ${nombre} que seas (esto manda sobre lo de arriba si choca):\n${extra}\n` : ''}`;
+${mem ? `\nLo que sabes de ${nombre} (te lo contó antes):\n${mem}\n` : ''}${aprendido ? `\nLo que has aprendido de ${nombre} en sus conversaciones (puede estar desactualizado: si choca con lo que dice ahora, gana lo que dice):\n${aprendido}\n` : ''}${habitos ? `\nCostumbres que has notado en sus datos (úsalas con tacto para adelantarte, sin recitarlas):\n${habitos}\n` : ''}${extra ? `\nCómo quiere ${nombre} que seas (esto manda sobre lo de arriba si choca):\n${extra}\n` : ''}`;
 }
 
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
@@ -956,3 +967,53 @@ export function callar() {
 }
 // voces de la cuenta de ElevenLabs (para Ajustes)
 export const vocesEleven = () => Nube.voz({ listar: true });
+
+// ---------- aprender de Juan (una vez al día, con la charla de ayer) ----------
+let aprendiendo = false;
+const SISTEMA_APRENDER = `Lees la conversación de ayer entre Juan (un joven de Bogotá) y su asistente Aria, y sacas lo NUEVO que vale la pena recordar de él a largo plazo: personas de su vida (nombre y quién es), gustos, metas, planes, rutinas, su estudio y su trabajo, cómo le gusta que Aria le hable y cosas que le pide seguido.
+Reglas:
+- Frases cortas en tercera persona ("Le gusta el anime", "Su hermana se llama Laura", "Suele pedir el clima antes del turno").
+- Nada pasajero (cómo se sentía ayer, lo que almorzó una vez) ni lo que ya está en "lo que ya sabes". Si algo de lo que ya sabes cambió, escribe la versión nueva.
+- Nada de plata, cifras, bancos, cuentas ni claves, ni temas de salud delicados.
+- Máximo 8 frases. Responde SOLO un arreglo JSON de strings. Si no hay nada nuevo, responde [].`;
+
+/** Le pide a Gemini lo nuevo de la charla de ayer (app + reloj/burbuja) y lo guarda solo. Devuelve cuántas cosas guardó. */
+export async function aprender() {
+  const h = hoy();
+  if (aprendiendo || localStorage.getItem(LLAVE_APRENDIDO) === h || !Nube.estado.usuario || navigator.onLine === false) return 0;
+  aprendiendo = true;
+  try {
+    vista(); // si cambió el día con la app abierta, archiva la charla
+    const ayer = sumarDias(h, -1);
+    let app = [];
+    try { const a = JSON.parse(localStorage.getItem(LLAVE_AYER)); if (a?.dia === ayer) app = a.vista || []; } catch {}
+    const reloj = await Nube.charlaReloj(ayer);
+    const { texto, deJuan } = Mem.charla(app, reloj || []);
+    if (deJuan < 2) { localStorage.setItem(LLAVE_APRENDIDO, h); return 0; }
+    const D = S.get();
+    const ya = (D.memoria || []).map((m) => `- ${m.texto}`).join('\n') || '(nada todavía)';
+    const r = await Nube.aria({ proveedor: 'gemini', system: SISTEMA_APRENDER, tools: [], messages: [{ role: 'user', content: [{ type: 'text', text: `Lo que ya sabes de Juan:\n${ya}\n\nLa conversación de ayer:\n${texto}` }] }] }, { tiempo: 60000 });
+    const nuevos = Mem.leerLista((r.content || []).filter((b) => b.type === 'text').map((b) => b.text).join(' '));
+    const f = Mem.fusionar(S.get().memoria || [], nuevos, D.ajustes.aria?.olvidados || []);
+    for (const id of f.quitar) S.borrarMemoria(id);
+    for (const m of f.agregar) S.guardarMemoria(m);
+    localStorage.setItem(LLAVE_APRENDIDO, h);
+    return f.agregar.length;
+  } catch (e) { console.warn('Aria no pudo aprender hoy:', e?.message || e); return 0; } // se reintenta la próxima vez que abra la app
+  finally { aprendiendo = false; }
+}
+
+/** Borra algo de la memoria y lo recuerda como olvidado, para no volver a aprenderlo. */
+export function olvidar(id) {
+  const m = (S.get().memoria || []).find((x) => x.id === id);
+  if (!m) return null;
+  S.borrarMemoria(id);
+  const aj = S.get().ajustes.aria || {};
+  S.guardarAjustes({ aria: { ...aj, olvidados: [...(aj.olvidados || []), Mem.normal(m.texto)].slice(-300) } });
+  return m;
+}
+export function desolvidar(m) {
+  S.guardarMemoria(m);
+  const aj = S.get().ajustes.aria || {};
+  S.guardarAjustes({ aria: { ...aj, olvidados: (aj.olvidados || []).filter((x) => x !== Mem.normal(m.texto)) } });
+}

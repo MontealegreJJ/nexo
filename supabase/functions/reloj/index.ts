@@ -449,9 +449,12 @@ const EJECUTAR: Record<string, (c: Ctx, i: any) => Promise<Salida>> = {
 };
 
 // ---------- quién es Aria en el reloj ----------
-function sistema(D: Datos) {
+function sistema(D: Datos, resumen?: Record<string, unknown> | null) {
   const nombre = D.ajustes?.nombre || 'Juan';
-  const mem = lista(D, 'memoria').map((m) => `- ${m.texto}`).join('\n');
+  const lineas = (xs: Record<string, unknown>[]) => xs.map((m) => `- ${m.texto}`).join('\n');
+  const mem = lineas(lista(D, 'memoria').filter((m) => m.origen !== 'auto'));
+  const aprendido = lineas(lista(D, 'memoria').filter((m) => m.origen === 'auto'));
+  const habitos = (Array.isArray(resumen?.costumbres) ? resumen.costumbres as string[] : []).map((t) => `- ${t}`).join('\n');
   const extra = String(D.ajustes?.aria?.personalidad || '').trim();
   return `Eres Aria, la asistente personal de ${nombre}. Ahora te habla desde su reloj (Galaxy Watch): tu respuesta se lee en una pantalla pequeña y redonda y se dice en voz alta, muchas veces mientras va en la moto.
 
@@ -478,7 +481,7 @@ Cómo trabajas:
 - Si algo de la app, del reloj o tuyo está fallando, usas reportar_falla.
 - Plata en pesos ($25.000) y horas en formato de 12 horas (7:30 p. m.). Nunca pides ni guardas contraseñas ni claves. No das asesoría de inversiones.
 - Al final de cada mensaje viene un bloque <contexto> que escribe la app, no ${nombre}.
-${mem ? `\nLo que sabes de ${nombre}:\n${mem}\n` : ''}${extra ? `\nCómo quiere ${nombre} que seas (esto manda si choca):\n${extra}\n` : ''}`;
+${mem ? `\nLo que sabes de ${nombre}:\n${mem}\n` : ''}${aprendido ? `\nLo que has aprendido de ${nombre} en sus conversaciones (si choca con lo que dice ahora, gana lo que dice):\n${aprendido}\n` : ''}${habitos ? `\nCostumbres que has notado (úsalas con tacto, sin recitarlas):\n${habitos}\n` : ''}${extra ? `\nCómo quiere ${nombre} que seas (esto manda si choca):\n${extra}\n` : ''}`;
 }
 
 function contexto(c: Ctx) {
@@ -589,7 +592,7 @@ Deno.serve(async (req) => {
   mensajes.push({ role: 'user', content: [{ type: 'text', text: texto }, { type: 'text', text: `<contexto>\n${contexto(c)}\n</contexto>` }] });
   const vista = [...c.vista, { de: 'yo', texto }];
   const dichos: string[] = [], acciones: { titulo: string; detalle: string }[] = [];
-  const system = sistema(c.D);
+  const system = sistema(c.D, c.resumen as Record<string, unknown> | null);
   let proveedor = '';
   let fallo = '';
   for (let vuelta = 0; vuelta < VUELTAS; vuelta++) {
