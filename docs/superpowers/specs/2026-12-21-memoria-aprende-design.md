@@ -16,7 +16,7 @@ Juan quiere que Aria lo conozca sin que él tenga que decir "recuerda que…": q
 ## Reglas
 - Nada de cifras de plata ni datos de bancos en lo aprendido: se descarta cualquier frase con montos, números de cuenta o claves.
 - Sin duplicados: se compara sin tildes ni mayúsculas, y también si casi todas las palabras coinciden.
-- Tope de 40 cosas aprendidas: al pasar el tope sale la más vieja. Lo que Juan dijo con "recuerda que…" nunca se borra solo.
+- Tope de 200 cosas aprendidas (Juan pidió más de 40): al pasar el tope sale la más vieja. Con 200 frases cortas el system crece unos 5 mil tokens, que Gemini aguanta bien. Lo que Juan dijo con "recuerda que…" nunca se borra solo.
 - Una sola llamada a Gemini al día, solo si hubo al menos 2 mensajes de Juan, y solo con sesión e internet. Si falla, se reintenta otro día con la siguiente conversación (no se acumula).
 - Lo que Juan borró no vuelve a aparecer: se respeta `borrados`, y el texto borrado se recuerda para no volver a aprenderlo.
 
