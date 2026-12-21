@@ -58,7 +58,7 @@ function sistema() {
   const nombre = D.ajustes.nombre || 'Juan';
   const lineas = (xs) => xs.map((m) => `- ${m.texto}`).join('\n');
   const mem = lineas((D.memoria || []).filter((m) => m.origen !== 'auto'));
-  const aprendido = lineas((D.memoria || []).filter((m) => m.origen === 'auto'));
+  const aprendido = lineas(Mem.recientes(D.memoria, 60)); // lo más nuevo; lo viejo que venga al caso va en el <contexto> de cada mensaje
   const habitos = Mem.costumbres(D).map((t) => `- ${t}`).join('\n');
   const extra = (D.ajustes.aria?.personalidad || '').trim();
   return `Eres Aria, la asistente personal de ${nombre}. Aria también es su app para organizar la plata y el tiempo: tú eres la app, y todo lo que hay en ella lo puedes consultar.
@@ -109,8 +109,9 @@ const horaTxt = (d = new Date()) => T.hora12(d.getHours() * 60 + d.getMinutes())
 const nomBloque = (x) => (['tarea', 'evento', 'turno', 'comida', 'traslado'].includes(x.tipo) ? x.titulo : T.TIPOS[x.tipo]?.nombre || x.titulo);
 
 // Lo que cambia en cada mensaje (va dentro del mensaje, no en el system, para no romper la caché)
-function contexto() {
+function contexto(texto = '') {
   const D = S.get(), d = new Date();
+  const viejos = Mem.alCaso(D.memoria, texto, new Set(Mem.recientes(D.memoria, 60).map((m) => m.id)), 20);
   const partes = [`Ahora: ${DIAS[d.getDay()]} ${fechaBonita(hoy())} de ${d.getFullYear()}, ${horaTxt(d)} (hora de Bogotá).`];
   const B = F.cajaPorBolsillo(D);
   if (B) partes.push(`Plata disponible hoy: ${plata(B.total)} (Efectivo ${plata(B.efectivo)}, Nequi ${plata(B.nequi)}, Cuenta BBVA ${plata(B.bbva)}).`);
@@ -140,6 +141,7 @@ function contexto() {
   if (rev.length) partes.push(`Reportes de fallas que Claude ya revisó y Juan no ha visto (cuéntaselo con tacto si viene al caso): ${rev.slice(0, 3).map((r) => `"${r.texto.slice(0, 80)}" → ${Rp.ESTADOS[r.estado]?.nombre}: ${(r.respuesta || '').slice(0, 160)}`).join('; ')}.`);
   const recs = (D.recordatorios || []).filter((r) => !r.hecho && r.fecha === hoy());
   if (recs.length) partes.push(`Recordatorios de hoy: ${recs.map((r) => `${T.hora12(T.hm(r.hora))} ${r.texto}`).join('; ')}.`);
+  if (viejos.length) partes.push(`Recuerdos tuyos de ${D.ajustes.nombre || 'Juan'} que vienen al caso:\n${viejos.map((m) => `- ${m.texto}`).join('\n')}`);
   return partes.join('\n');
 }
 
@@ -810,7 +812,7 @@ export async function enviar(texto, { alPaso = () => {}, alEstado = () => {} } =
   if (!conv.system) conv.system = sistema();
   const antes = conv.mensajes.length;
   conv.vista.push({ de: 'yo', texto });
-  conv.mensajes.push({ role: 'user', content: [{ type: 'text', text: texto }, { type: 'text', text: `<contexto>\n${contexto()}\n</contexto>` }] });
+  conv.mensajes.push({ role: 'user', content: [{ type: 'text', text: texto }, { type: 'text', text: `<contexto>\n${contexto(texto)}\n</contexto>` }] });
   guardar();
   try {
     for (let vuelta = 0; vuelta < VUELTAS; vuelta++) {
@@ -991,7 +993,8 @@ export async function aprender() {
     const { texto, deJuan } = Mem.charla(app, reloj || []);
     if (deJuan < 2) { localStorage.setItem(LLAVE_APRENDIDO, h); return 0; }
     const D = S.get();
-    const ya = (D.memoria || []).map((m) => `- ${m.texto}`).join('\n') || '(nada todavía)';
+    const sabe = [...(D.memoria || []).filter((m) => m.origen !== 'auto'), ...Mem.recientes(D.memoria, 100), ...Mem.alCaso(D.memoria, texto, new Set(Mem.recientes(D.memoria, 100).map((m) => m.id)), 80)];
+    const ya = sabe.map((m) => `- ${m.texto}`).join('\n') || '(nada todavía)';
     const r = await Nube.aria({ proveedor: 'gemini', system: SISTEMA_APRENDER, tools: [], messages: [{ role: 'user', content: [{ type: 'text', text: `Lo que ya sabes de Juan:\n${ya}\n\nLa conversación de ayer:\n${texto}` }] }] }, { tiempo: 60000 });
     const nuevos = Mem.leerLista((r.content || []).filter((b) => b.type === 'text').map((b) => b.text).join(' '));
     const f = Mem.fusionar(S.get().memoria || [], nuevos, D.ajustes.aria?.olvidados || []);

@@ -4,7 +4,7 @@ import { hoy as hoyF, sumarDias, sinTildes, sum } from './util.js';
 import { resumenSueno } from './salud.js';
 import { categoria } from './store.js';
 
-export const TOPE_AUTO = 200;
+export const TOPE_AUTO = 10000; // Juan pidió 10.000; a la IA no va todo: ver recientes y alCaso
 
 export const normal = (t) => sinTildes(t).replace(/[^a-z0-9ñ ]+/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -21,6 +21,26 @@ export function parecido(a, b) {
   if (!x.length) return false;
   const en = new Set(y);
   return x.filter((w) => en.has(w)).length / x.length >= 0.8 && x.length / y.length >= 0.6;
+}
+
+// ---------- qué recuerdos ve la IA (con miles no caben todos en cada mensaje) ----------
+const VACIAS = new Set('que como cual cuando donde para pero porque esta este esto estas estos tengo tiene tienes hace hago hacer hola aria bien mucho poco todo toda todos todas algo nada vida ahora hoy ayer manana dime puedes quiero sobre entre desde hasta tambien solo cosa cosas favor gracias'.split(' '));
+const claves = (t) => new Set(normal(t).split(' ').filter((w) => w.length >= 4 && !VACIAS.has(w)));
+
+/** Lo aprendido más nuevo (va siempre en el system). */
+export const recientes = (memoria, n = 60) => (memoria || []).filter((m) => m.origen === 'auto').sort((a, b) => (b.creado || 0) - (a.creado || 0)).slice(0, n);
+
+/** Lo aprendido que tiene que ver con lo que Juan acaba de decir (va en el contexto de ese mensaje). */
+export function alCaso(memoria, texto, excluir = new Set(), max = 20) {
+  const q = claves(texto);
+  if (!q.size) return [];
+  return (memoria || [])
+    .filter((m) => m.origen === 'auto' && !excluir.has(m.id))
+    .map((m) => { let n = 0; for (const w of claves(m.texto)) if (q.has(w)) n++; return { m, n }; })
+    .filter((x) => x.n > 0)
+    .sort((a, b) => b.n - a.n || (b.m.creado || 0) - (a.m.creado || 0))
+    .slice(0, max)
+    .map((x) => x.m);
 }
 
 /** El arreglo de frases que devolvió Gemini (aunque venga con ```json o texto alrededor). */
