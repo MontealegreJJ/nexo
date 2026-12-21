@@ -85,5 +85,14 @@ export function texto(u = ultima()) {
   const m = minutos(u);
   return `${lugar || `${u.lat.toFixed(4)}, ${u.lon.toFixed(4)}`}${u.prec > 80 ? ` (precisión ${u.prec} m)` : ''}, ${m < 2 ? 'ahora mismo' : m < 60 ? `hace ${m} min` : `hace ${Math.round(m / 60)} h`}`;
 }
+// La casa de Juan: se usa cuando el GPS no tiene una posición reciente
+export const KENNEDY = { nombre: 'Kennedy', lat: 4.63, lon: -74.15, gps: false };
+// Dónde está para el clima y la pantalla de Aria: el GPS si es de las últimas 3 horas, si no Kennedy
+export function lugarActual(maxMin = 180) {
+  const u = ultima();
+  if (!u || minutos(u) > maxMin) return { ...KENNEDY };
+  const nombre = [u.localidad, u.barrio, u.ciudad].map((x) => String(x || '').replace(/^localidad\s+(de\s+)?/i, '').trim()).find(Boolean) || 'Aquí';
+  return { nombre, lat: u.lat, lon: u.lon, gps: true };
+}
 // Punto en la cuadrícula (para ordenar rutas) si es reciente
 export const posReciente = (maxMin = 20) => { const u = ultima(); return u && u.pos && minutos(u) <= maxMin ? u.pos : null; };

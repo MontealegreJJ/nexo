@@ -134,7 +134,7 @@ function plataTexto() {
 }
 
 async function climaTexto(n) {
-  const lat = 4.63, lon = -74.15;
+  const L = U.lugarActual(), lat = L.lat, lon = L.lon; // GPS de las últimas 3 h, o Kennedy
   const w = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=temperature_2m,precipitation_probability&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=America%2FBogota&forecast_days=3`).then((r) => r.json()).catch(() => null);
   if (!w?.hourly) return 'No pude consultar el clima ahora. ¿Tienes internet?';
   const manana = /\bmanana\b/.test(n.replace(/\b(de|en) la manana\b/g, ''));
@@ -146,7 +146,7 @@ async function climaTexto(n) {
   const max = Math.max(...hs.map((h) => h.p));
   const tmin = Math.round(Math.min(...hs.map((h) => h.c))), tmax = Math.round(Math.max(...hs.map((h) => h.c)));
   const hora = (h) => T.hora12(Number(h.t.slice(11, 13)) * 60);
-  const cuando = manana ? 'Mañana en Kennedy' : 'En Kennedy';
+  const cuando = `${manana ? 'Mañana en' : 'En'} ${L.nombre === 'Aquí' ? 'donde estás' : L.nombre}`;
   if (lluvia.length) return `Sí, lleva impermeable. ${cuando} hay ${Math.max(...lluvia.map((h) => h.p))} % de probabilidad de lluvia, desde las ${hora(lluvia[0])} más o menos. Temperatura entre ${tmin}° y ${tmax}°.`;
   if (max >= 25) return `${cuando} puede caer algo (hasta ${max} %). Si sales en la moto, mejor llévalo por si acaso. Entre ${tmin}° y ${tmax}°.`;
   return `${cuando} no se ve lluvia (máximo ${max} %). Entre ${tmin}° y ${tmax}°${tmin <= 11 ? ', eso sí, abrígate para la madrugada' : ''}.`;

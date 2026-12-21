@@ -2290,7 +2290,7 @@ function vAria() {
     <div class="hud">
       <i class="esq a"></i><i class="esq b"></i><i class="esq c"></i><i class="esq d"></i>
       <div class="hud-dato i1"><small>Hora</small><b id="hud-hora">${hora}</b></div>
-      <div class="hud-dato d1"><small>Kennedy</small><b id="hud-clima">…</b></div>
+      <div class="hud-dato d1"><small id="hud-lugar">${esc(U.lugarActual().nombre)}</small><b id="hud-clima">…</b></div>
       <div class="hud-dato i2"><small>Disponible</small><b>${caja !== null ? plata(caja) : '—'}</b></div>
       <div class="hud-dato d2"><small>Sigue</small><b>${esc(sigue)}</b></div>
     </div>
@@ -2421,17 +2421,21 @@ function escribirAria(el, texto) {
     el.textContent = texto.slice(0, k);
   }, 16);
 }
-// Datos del panel: hora, clima de Kennedy (se guarda 20 min), plata y lo que sigue
+// Datos del panel: hora, clima de donde estás (o Kennedy; se guarda 20 min), plata y lo que sigue
 async function hudClima() {
   const el = $('#hud-clima');
   if (!el) return;
   try {
+    // el clima de donde está (GPS de las últimas 3 h) o de Kennedy; se guarda 20 min por sitio
+    const L = U.lugarActual(), sitio = `${L.lat.toFixed(2)},${L.lon.toFixed(2)}`;
+    const lugarEl = $('#hud-lugar');
+    if (lugarEl) lugarEl.textContent = L.nombre;
     let c = JSON.parse(sessionStorage.getItem('aria.clima') || 'null');
-    if (!c || Date.now() - c.t > 20 * 60000) {
-      const w = await fetch('https://api.open-meteo.com/v1/forecast?latitude=4.63&longitude=-74.15&current=temperature_2m,precipitation_probability&hourly=precipitation_probability&timezone=America%2FBogota&forecast_days=1').then((r) => r.json());
+    if (!c || c.sitio !== sitio || Date.now() - c.t > 20 * 60000) {
+      const w = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${L.lat}&longitude=${L.lon}&current=temperature_2m,precipitation_probability&hourly=precipitation_probability&timezone=America%2FBogota&forecast_days=1`).then((r) => r.json());
       const h = new Date().getHours();
       const lluvia = Math.max(...(w.hourly?.precipitation_probability || []).slice(h, h + 6));
-      c = { t: Date.now(), temp: Math.round(w.current.temperature_2m), lluvia };
+      c = { t: Date.now(), sitio, temp: Math.round(w.current.temperature_2m), lluvia };
       sessionStorage.setItem('aria.clima', JSON.stringify(c));
     }
     el.textContent = `${c.temp}° · lluvia ${c.lluvia} %`;
@@ -3381,6 +3385,8 @@ function cardsInicioExtra(D) {
 // ---------- arranque ----------
 render();
 if (S.get().ajustes.gps) U.activar();
+// si el GPS da una posición nueva con la pantalla de Aria abierta, cambia el sitio y el clima
+U.alCambiar(() => { if ($('#hud-lugar')) hudClima(); });
 // datos del reloj que llegan solos
 Nube.alEstado(() => { traerDelReloj(); traerCorreo(); traerReportes(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { traerDelReloj(); traerCorreo(); traerReportes(); } });
