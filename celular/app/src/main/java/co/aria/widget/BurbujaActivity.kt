@@ -14,8 +14,10 @@ import android.speech.RecognitionService
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -77,7 +79,7 @@ class BurbujaActivity : Activity() {
             isClickable = true
             setOnClickListener { if (!ocupado && !escuchando) escuchar() }
         }
-        estado = texto(13f, R.color.tenue).apply { text = "Te escucho…" }
+        estado = texto(13f, R.color.tenue).apply { text = "Un segundo…" } // "Te escucho" solo cuando el micrófono ya graba
         tu = texto(14f, R.color.texto).apply { visibility = View.GONE }
         respuesta = texto(17f, R.color.claro).apply { visibility = View.GONE }
         hechos = texto(13f, R.color.dorado).apply { visibility = View.GONE; gravity = Gravity.START }
@@ -130,8 +132,13 @@ class BurbujaActivity : Activity() {
         val r = reconocedor ?: crearReconocedor().also { reconocedor = it }
         r.cancel()
         escuchando = true
+        estado.text = "Un segundo…"; orbe.modo = OrbeView.Modo.REPOSO
         r.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(p: Bundle?) { estado.text = "Te escucho…"; orbe.modo = OrbeView.Modo.ESCUCHANDO }
+            override fun onReadyForSpeech(p: Bundle?) {
+                Log.d("Aria", "micrófono listo")
+                estado.text = "Te escucho…"; orbe.modo = OrbeView.Modo.ESCUCHANDO
+                orbe.performHapticFeedback(HapticFeedbackConstants.CONFIRM) // aviso en la mano: ya puedes hablar
+            }
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(v: Float) { orbe.nivelObjetivo = ((v + 2f) / 12f).coerceIn(0f, 1f) }
             override fun onBufferReceived(b: ByteArray?) {}
