@@ -16,7 +16,7 @@ const DIAS_TXT = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes
 const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 const minAhora = () => new Date().getHours() * 60 + new Date().getMinutes();
 const punto = (s) => (/[.!?]$/.test(s) ? s : s + '.');
-const RE_RECORDAR = /\b(recuerdame|recordarme|recuerdeme|acuerdame|acuerdate|acordarme|avisame|aviseme|ponme un recordatorio|pon un recordatorio|no me dejes olvidar|que no se me olvide)\b/;
+const RE_RECORDAR = /\b(recuerdame|recordarme|recuerdeme|acuerdame|acuerdate|acordarme|avisame|aviseme|ponme un recordatorio|pon un recordatorio|no me dejes olvidar|que no se me olvide|agendame|agendalo|anotame en la agenda|anotalo en la agenda|apuntame en la agenda|ponme en la agenda|pon en la agenda|ponlo en la agenda)\b/;
 // "está fallando…", "no funciona…", "reporta que…", "hay un error en…" (sin tildes y en minúsculas)
 const RE_FALLA = /\b(reportale|reporta(?= (?:que|esto|eso|una falla|un error|un problema|el|la|lo)\b)|esta(?:s)? fallando|funciona(?:s)? mal|esta(?:s)? mal hech[oa]|no (?:me )?(?:funciona|funcionan|sirve|sirven|carga|cargan|abre|guarda|guardo|deja|muestra|aparece|aparecen|suena|actualiza)|se (?:dano|trabo|traba|bloquea|bloqueo|cierra|cerro|pega|pego|congela|congelo)|(?:hay|tiene|sale|salio|me sale|me salio) (?:un|una) (?:error|bug|problema|falla)|esta bugueado|se bugueo)\b/;
 const RE_VER_REPORTES = /\b(mis reportes|los reportes|como van? (?:mis |los )?reportes|ya (?:lo )?arreglaste|ya arreglaron|ya quedo arreglado|claude (?:ya )?(?:lo )?arreglo)\b/;
@@ -93,7 +93,17 @@ function leerCuando(n) {
     hora = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
     quitar.push(/\b(?:a las|a la|tipo|como a las|sobre las)\s+\d{1,2}(?:(?::|\s?y\s?|\s)(\d{2}|media|cuarto))?\s*(am|pm|a ?m|p ?m)?\b/);
   }
-  return hora ? { fecha, hora, quitar } : null;
+  if (!hora) {
+    // solo la franja, sin hora exacta: noche 8 p. m., tarde 3 p. m., mañana (la franja) 8 a. m.
+    const franja = /\b(de la noche|en la noche|esta noche|por la noche)\b/.test(n) ? 20 * 60
+      : /\b(de la tarde|en la tarde|esta tarde|por la tarde)\b/.test(n) ? 15 * 60
+      : manana ? 8 * 60 : null;
+    if (franja == null) return fechaDicha ? { fecha, hora: null, quitar } : null;
+    if (!fechaDicha && franja <= minAhora()) fecha = sumarDias(hoy(), 1);
+    if (/\bpor la (noche|tarde)\b/.test(n)) quitar.push(/\bpor la (noche|tarde)\b/);
+    hora = `${String(franja / 60).padStart(2, '0')}:00`;
+  }
+  return { fecha, hora, quitar };
 }
 
 // ---- respuestas que leen datos ----
@@ -211,12 +221,15 @@ export async function responder(textoOriginal, EJECUTAR) {
     }
     bolPendiente = null;
   }
-  if (recPendiente && Date.now() - recPendiente.t < 10 * 60000) {
+  let recPerdido = null; // la respuesta no traía hora: si nada más la entiende, se vuelve a preguntar
+  if (recPendiente && Date.now() - recPendiente.t < 10 * 60000 && !RE_RECORDAR.test(n)) {
     const p = recPendiente;
     recPendiente = null;
     const c = leerCuando(/^\d/.test(n) ? 'a las ' + n : n);
-    if (c) { await crearRec(p.texto, c); return out; }
-  }
+    if (c?.hora) { await crearRec(p.texto, p.fecha && !/\b(hoy|manana|pasado|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/.test(n) ? { ...c, fecha: p.fecha } : c); return out; }
+    if (c) { recPendiente = { ...p, fecha: c.fecha, t: Date.now() }; di(`¿A qué hora ${c.fecha === sumarDias(hoy(), 1) ? 'mañana' : 'el ' + fechaBonita(c.fecha, { dia: true })}? Dime solo la hora, por ejemplo "9" o "9 de la noche".`); return out; }
+    recPerdido = p;
+  } else if (recPendiente && RE_RECORDAR.test(n)) recPendiente = null;
 
   // fallas de la app: van a Claude para que las arregle ("Aria, está fallando el botón de anotar")
   if (RE_VER_REPORTES.test(n)) { await usar('ver_reportes', {}, (r) => r.texto.split('\n').slice(0, 3).join(' ')); return out; }
@@ -229,11 +242,11 @@ export async function responder(textoOriginal, EJECUTAR) {
 
   // recordatorios
   if (RE_RECORDAR.test(n)) {
-    const c = leerCuando(n);
-    let texto = cortar(orig, n, [RE_RECORDAR, /\b(aria|nexo|por favor|porfa)\b/, /\b(a lo que llegue|cuando llegue|apenas llegue|al llegar)\b/, ...(c ? c.quitar : [])]);
+    const c = leerCuando(n); // con hora, o solo con el día ("mañana"): entonces se pregunta la hora
+    let texto = cortar(orig, n, [RE_RECORDAR, /\ben la agenda\b/, /\b(aria|nexo|por favor|porfa)\b/, /\b(a lo que llegue|cuando llegue|apenas llegue|al llegar)\b/, ...(c ? c.quitar : [])]);
     texto = cap(texto.replace(/^(que|de|para|a)\s+/i, '').replace(/[\s,.]+$/, '')) || 'Lo que me pediste';
-    if (!c) {
-      recPendiente = { texto, t: Date.now() };
+    if (!c?.hora) {
+      recPendiente = { texto, fecha: c?.fecha, t: Date.now() };
       di(/\b(a lo que llegue|cuando llegue|apenas llegue|al llegar)\b/.test(n)
         ? `¿A qué hora más o menos llegas? Dime la hora (por ejemplo "11" o "11 y media") y te recuerdo: ${texto.charAt(0).toLowerCase() + texto.slice(1)}.`
         : `¿A qué hora te lo recuerdo? Dime solo la hora, por ejemplo "5" o "mañana a las 8".`);
@@ -461,6 +474,11 @@ export async function responder(textoOriginal, EJECUTAR) {
   if (/\b(gracias|grax|listo|perfecto|vale)\b/.test(n) && n.split(' ').length <= 4) { di('¡Con gusto, jefe!'); return out; }
   if (/\b(hola|buenas|buenos dias|buenas tardes|buenas noches|hey|que mas|quiubo|aria)\b/.test(n) && n.split(' ').length <= 5) { di(saludoCorto()); return out; }
 
+  if (recPerdido) {
+    recPendiente = { ...recPerdido, t: Date.now() };
+    di(`No te entendí la hora. Dime una hora, por ejemplo "8" o "9 y media de la noche", y te recuerdo: ${recPerdido.texto.charAt(0).toLowerCase() + recPerdido.texto.slice(1)}.`);
+    return out;
+  }
   out.push({ de: 'aria', noEntendi: true, texto: 'En modo básico entiendo órdenes cortas: "me gasté 20 mil en una camisa", "¿qué tenemos para hoy?", "¿llevo impermeable?", "recuérdame llamar a Mabel a las 5", "envíale a Mabel que voy en camino" o "¿cómo voy de plata?". Para conversar de todo, en Ajustes cambia el cerebro a Automático, Gemini o Claude.' });
   return out;
 }
