@@ -46,7 +46,15 @@ export async function conClaude(system: string, tools: Herr[], messages: Msg[]) 
 // ---------- Gemini: traduce del formato de Claude y de vuelta ----------
 const sinId = (id?: string) => !id || id.startsWith('gx_');
 const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const saturado = (e: unknown) => { const m = String((e as Error)?.message || e); const st = (e as { status?: number }).status; return st === 503 || st === 500 || /UNAVAILABLE|overloaded|high demand|INTERNAL/i.test(m); };
+const saturado = (e: unknown) => { const m = String((e as Error)?.message || e); const st = (e as { status?: number }).status; return !!(e as { tardo?: boolean })?.tardo || st === 503 || st === 500 || /UNAVAILABLE|overloaded|high demand|INTERNAL/i.test(m); };
+// corta una llamada que se demora: Gemini gratis lleno a veces no responde en un minuto; mejor pasar al respaldo
+const conLimite = <T>(p: Promise<T>, ms: number) => new Promise<T>((ok, mal) => {
+  const t = setTimeout(() => mal(Object.assign(new Error(`Gemini se demoró más de ${ms / 1000} s`), { tardo: true })), ms);
+  p.then((v) => { clearTimeout(t); ok(v); }, (e) => { clearTimeout(t); mal(e); });
+});
+// "te lo recuerdo", "ya lo anoté", "quedó guardado"… (sin tildes, en minúsculas)
+const DICE_QUE_HIZO = /\b(te (lo )?(recuerdo|recordare|aviso|avisare)|(ya )?(lo |la |te )?(anote|guarde|agende|registre|agregue|programe|cree)|qued[oa] (anotad|guardad|agendad|registrad|programad|lista)|listo,? (ya )?te (lo )?(recuerdo|aviso))\b/;
+const sinTildesIA = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 let respaldos: string[] | null = null;
 // modelos "flash" que tenga la cuenta, para cuando el principal esté lleno (los más livianos primero)
 async function modelosRespaldo(ai: GoogleGenAI) {
@@ -116,27 +124,60 @@ export async function conGemini(system: string, tools: Herr[], messages: Msg[]) 
   try {
     // si el modelo está lleno: reintenta una vez y luego prueba modelos de respaldo
     let r: Awaited<ReturnType<typeof pedir>> | undefined, usado = MODELO_GEMINI, ultimo: unknown;
-    const intentos: [string, number][] = [[MODELO_GEMINI, 0], [MODELO_GEMINI, 1500]];
-    for (const m of await modelosRespaldo(ai)) intentos.push([m, 0]);
-    for (const [m, pausa] of intentos) {
+    // [modelo, pausa antes, tiempo máximo]: el principal tiene 12 s; si se demora (casi siempre es que está lleno)
+    // no se le insiste y pasa al respaldo. El último intento sí espera.
+    // fotos y notas de voz tardan más en leerse: a esas se les da más tiempo
+    const pesado = messages.some((x) => Array.isArray(x.content) && (x.content as Bloque[]).some((b) => b.type === 'image' || b.type === 'audio'));
+    const corto = pesado ? 45_000 : 12_000;
+    const intentos: [string, number, number][] = [[MODELO_GEMINI, 0, corto], [MODELO_GEMINI, 1500, corto]];
+    for (const m of await modelosRespaldo(ai)) intentos.push([m, 0, 25_000]);
+    intentos[intentos.length - 1][2] = 60_000;
+    let tardo = false;
+    for (const [m, pausa, max] of intentos) {
+      if (tardo && m === MODELO_GEMINI) continue;
       if (pausa) await esperar(pausa);
       // firmas de otro modelo en el historial → se reemplazan
       const ajenas = messages.some((x) => x._gemini && (x._gemini.modelo || MODELO_GEMINI) !== m);
-      try { r = await pedir(m, ajenas ? sinFirmas(contents as never) : contents); usado = m; break; }
+      try { r = await conLimite(pedir(m, ajenas ? sinFirmas(contents as never) : contents), max); usado = m; break; }
       catch (e) {
         ultimo = e;
+        if ((e as { tardo?: boolean }).tardo) { tardo = true; continue; }
         const limite = (e as { status?: number }).status === 429 || /RESOURCE_EXHAUSTED/.test(String((e as Error)?.message));
         if (!saturado(e) && !limite) throw e; // cada modelo tiene su propio cupo gratis
       }
     }
     if (!r) throw ultimo;
-    const cand = r.candidates?.[0];
-    const parts = (cand?.content?.parts || []) as { text?: string; thought?: boolean; functionCall?: { id?: string; name: string; args?: unknown } }[];
-    const content: Bloque[] = [];
-    for (const p of parts) {
-      if (p.functionCall) content.push({ type: 'tool_use', id: p.functionCall.id || 'gx_' + crypto.randomUUID().slice(0, 8), name: p.functionCall.name, input: p.functionCall.args || {} });
-      else if (p.text && !p.thought) content.push({ type: 'text', text: p.text });
+    type Parte = { text?: string; thought?: boolean; functionCall?: { id?: string; name: string; args?: unknown } };
+    const leer = (x: typeof r) => {
+      const ps = (x?.candidates?.[0]?.content?.parts || []) as Parte[];
+      const cs: Bloque[] = [];
+      for (const p of ps) {
+        if (p.functionCall) cs.push({ type: 'tool_use', id: p.functionCall.id || 'gx_' + crypto.randomUUID().slice(0, 8), name: p.functionCall.name, input: p.functionCall.args || {} });
+        else if (p.text && !p.thought) cs.push({ type: 'text', text: p.text });
+      }
+      return cs;
+    };
+    let content = leer(r);
+    let guardar: unknown[] | null = null; // partes para el historial cuando la respuesta salió del segundo intento
+    // primera respuesta del turno (lo último es lo que dijo Juan, no un resultado de herramienta), sin herramientas,
+    // y dice que guardó algo: casi siempre es el modelo liviano "haciendo como si". Se le pide una vez que lo haga.
+    const ultimoMsg = messages[messages.length - 1];
+    const deJuan = ultimoMsg?.role === 'user' && (typeof ultimoMsg.content === 'string' || (ultimoMsg.content as Bloque[]).some((x) => x.type === 'text'));
+    const dichoIA = content.filter((x) => x.type === 'text').map((x) => x.text).join(' ');
+    if (declaraciones.length && deJuan && !content.some((x) => x.type === 'tool_use') && DICE_QUE_HIZO.test(sinTildesIA(dichoIA.replace(/¿[^?]*\?/g, ' ')))) {
+      try {
+        const otra = [...(contents as unknown[]), { role: 'model', parts: [{ text: dichoIA }] },
+          { role: 'user', parts: [{ text: '(Aviso del sistema, no de Juan) Dijiste que lo hiciste, pero no usaste ninguna herramienta, así que no quedó guardado. Si Juan pidió anotar, recordar, agendar o guardar algo, llama ahora la herramienta que corresponde. Si no hacía falta, repite tu respuesta tal cual.' }] }];
+        const r2 = await conLimite(pedir(usado, sinFirmas(otra as never)), 25_000);
+        const c2 = leer(r2);
+        if (c2.some((x) => x.type === 'tool_use')) {
+          r = r2; content = c2;
+          // sus firmas se hicieron con el aviso de por medio, que no queda en el historial: se quitan
+          guardar = sinFirmas([{ role: 'model', parts: (r2.candidates?.[0]?.content?.parts || []) as Record<string, unknown>[] }])[0].parts;
+        }
+      } catch { /* se queda la primera respuesta */ }
     }
+    const cand = r.candidates?.[0];
     const fin = String(cand?.finishReason || '');
     const stop_reason = content.some((b) => b.type === 'tool_use') ? 'tool_use'
       : fin === 'MAX_TOKENS' ? 'max_tokens'
@@ -145,7 +186,7 @@ export async function conGemini(system: string, tools: Herr[], messages: Msg[]) 
     return json({
       content, stop_reason, model: usado,
       usage: { input_tokens: u.promptTokenCount || 0, cache_read_input_tokens: u.cachedContentTokenCount || 0, output_tokens: (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0) },
-      _gemini: cand?.content ? { role: 'model', parts: cand.content.parts || [], modelo: usado } : null,
+      _gemini: cand?.content ? { role: 'model', parts: guardar || cand.content.parts || [], modelo: usado } : null,
     });
   } catch (e) {
     const msg = String((e as Error)?.message || e);
