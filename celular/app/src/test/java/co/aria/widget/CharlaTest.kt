@@ -55,4 +55,16 @@ class CharlaTest {
         assertEquals(90, cuerpo.length)
         assertTrue(cuerpo.endsWith("…"))
     }
+
+    private val basico = "com.google.android.tts/com.google.android.apps.speech.tts.googletts.service.GoogleTTSRecognitionService"
+    private val bueno = "com.google.android.googlequicksearchbox/com.google.android.voicesearch.serviceapi.GoogleRecognitionService"
+
+    @Test fun reconocedorPrefiereElDeLaAppDeGoogle() {
+        assertEquals(bueno, elegirReconocedor(listOf(basico, bueno)))
+    }
+
+    @Test fun reconocedorSinAppDeGoogleUsaElDelSistema() {
+        assertNull(elegirReconocedor(listOf(basico)))
+        assertNull(elegirReconocedor(emptyList()))
+    }
 }

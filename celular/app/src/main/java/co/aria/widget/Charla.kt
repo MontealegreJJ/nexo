@@ -33,3 +33,9 @@ fun textoUltima(texto: String?, t: Long, ahora: Long): String? {
     if (s.isEmpty() || ahora - t > 12 * 3_600_000L) return null
     return "Aria: " + if (s.length > 90) s.take(89) + "…" else s
 }
+
+/** Reconocedor de voz de la app de Google: entiende mucho mejor que el básico sin internet que algunos celulares traen por defecto. */
+const val RECONOCEDOR_GOOGLE = "com.google.android.googlequicksearchbox/com.google.android.voicesearch.serviceapi.GoogleRecognitionService"
+
+/** De los reconocedores instalados ("paquete/clase"), el que conviene; null = el que tenga el sistema por defecto. */
+fun elegirReconocedor(disponibles: List<String>): String? = RECONOCEDOR_GOOGLE.takeIf { it in disponibles }

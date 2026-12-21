@@ -2,6 +2,7 @@ package co.aria.widget
 
 import android.Manifest
 import android.app.Activity
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Typeface
@@ -9,6 +10,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.speech.RecognitionListener
+import android.speech.RecognitionService
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
@@ -125,7 +127,7 @@ class BurbujaActivity : Activity() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), PEDIR_MICROFONO); return
         }
-        val r = reconocedor ?: SpeechRecognizer.createSpeechRecognizer(this).also { reconocedor = it }
+        val r = reconocedor ?: crearReconocedor().also { reconocedor = it }
         r.cancel()
         escuchando = true
         r.setRecognitionListener(object : RecognitionListener {
@@ -151,6 +153,14 @@ class BurbujaActivity : Activity() {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-CO")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         })
+    }
+
+    /** El de la app de Google si está; el del sistema puede ser el básico sin internet, que entiende otra cosa. */
+    private fun crearReconocedor(): SpeechRecognizer {
+        val hay = packageManager.queryIntentServices(Intent(RecognitionService.SERVICE_INTERFACE), 0)
+            .map { "${it.serviceInfo.packageName}/${it.serviceInfo.name}" }
+        val cual = elegirReconocedor(hay)?.let { ComponentName.unflattenFromString(it) }
+        return if (cual != null) SpeechRecognizer.createSpeechRecognizer(this, cual) else SpeechRecognizer.createSpeechRecognizer(this)
     }
 
     private fun noTeEscuche() {
