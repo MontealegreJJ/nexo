@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- La paleta HUD de Aria: dorado/naranja sobre negro; rojo solo para lo vencido, amarillo para alertas -->
+<resources>
+    <color name="fondo">#050302</color>
+    <color name="dorado">#F5B041</color>
+    <color name="naranja">#FF8A1F</color>
+    <color name="claro">#FFF3C4</color>
+    <color name="texto">#E8D5B0</color>
+    <color name="tenue">#9C8566</color>
+    <color name="alerta">#FFD166</color>
+    <color name="rojo">#FF5A4F</color>
+</resources>

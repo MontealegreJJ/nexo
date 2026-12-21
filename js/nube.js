@@ -424,10 +424,13 @@ async function subirAvisos(forzar = false) {
   const lista = avisosTodos(D);
   const resumen = resumenParaFuera(D);
   const huella = S.canon(lista) + S.canon(resumen) + new Date().toISOString().slice(0, 10);
-  if (!forzar && localStorage.getItem('nexo.avisos.h') === huella) return;
+  // Aunque nada cambie, se vuelve a subir cada 30 min: "actualizado" le dice al widget del celular
+  // qué tan frescas son las cifras (si no, mostraría "Datos de hace X h" con datos al día).
+  const reciente = Date.now() - (Number(localStorage.getItem('nexo.avisos.t')) || 0) < 30 * 60e3;
+  if (!forzar && reciente && localStorage.getItem('nexo.avisos.h') === huella) return;
   const c = await sb();
   const { error } = await c.from('nexo_avisos').upsert({ user_id: estado.usuario, avisos: lista, resumen, actualizado: new Date().toISOString() });
-  if (!error) localStorage.setItem('nexo.avisos.h', huella);
+  if (!error) { localStorage.setItem('nexo.avisos.h', huella); localStorage.setItem('nexo.avisos.t', String(Date.now())); }
 }
 
 function descargarRespaldo() {

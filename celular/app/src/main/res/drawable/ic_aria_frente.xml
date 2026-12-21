@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generado por herramientas/iconos.py: el mismo logo de la app web -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="512" android:viewportHeight="512">
+    <group android:pivotX="256" android:pivotY="256" android:scaleX="0.62" android:scaleY="0.62">
+        <path android:pathData="M269.2,88.5A168,168 0,0 1,328.3,104.4 M351.2,117.5A168,168 0,0 1,394.5,160.8 M407.6,183.7A168,168 0,0 1,423.5,242.8 M423.5,269.2A168,168 0,0 1,407.6,328.3 M394.5,351.2A168,168 0,0 1,351.2,394.5 M328.3,407.6A168,168 0,0 1,269.2,423.5 M242.8,423.5A168,168 0,0 1,183.7,407.6 M160.8,394.5A168,168 0,0 1,117.5,351.2 M104.4,328.3A168,168 0,0 1,88.5,269.2 M88.5,242.8A168,168 0,0 1,104.4,183.7 M117.5,160.8A168,168 0,0 1,160.8,117.5 M183.7,104.4A168,168 0,0 1,242.8,88.5" android:strokeColor="#F5B041" android:strokeWidth="24" android:strokeLineCap="round" />
+        <path android:pathData="M132,256a124,124 0,1 0,248,0a124,124 0,1 0,-248,0" android:strokeColor="#CCFF8A1F" android:strokeWidth="6" />
+        <path android:pathData="M180,256a76,76 0,1 0,152,0a76,76 0,1 0,-152,0" android:fillColor="#FF8A1F" />
+        <path android:pathData="M190,256a66,66 0,1 0,132,0a66,66 0,1 0,-132,0" android:fillColor="#F5B041" />
+        <path android:pathData="M226,256a30,30 0,1 0,60,0a30,30 0,1 0,-60,0" android:fillColor="#FFF3C4" />
+    </group>
+</vector>

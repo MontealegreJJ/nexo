@@ -1979,10 +1979,10 @@ function vRelojAria() {
   if (!Nube.configurada() || !Nube.estado.usuario) return '';
   const rs = relojesVinculados;
   const cuando = (f) => (f ? new Date(f).toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'nunca');
-  return `<section class="card" id="reloj-aria"><h3>${ic('reloj')} Aria en el reloj</h3>
-    <p class="muted chico">Con la app de Aria en tu Galaxy Watch le hablas desde la muñeca y te responde ahí mismo, aunque el celular esté guardado. Para vincularlo, abre Aria en el reloj y escribe aquí el código de 6 números que te muestra.</p>
+  return `<section class="card" id="reloj-aria"><h3>${ic('reloj')} Aria en el reloj y el widget</h3>
+    <p class="muted chico">Con la app de Aria en tu Galaxy Watch le hablas desde la muñeca, y con el widget ves tu plata y tu turno en la pantalla de inicio del celular. Para vincular uno, ábrelo y escribe aquí el código de 6 números que te muestra.</p>
     <form class="form fila" id="reloj-form"><input name="codigo" inputmode="numeric" pattern="[0-9 ]{6,7}" maxlength="7" placeholder="000000" autocomplete="one-time-code" required style="flex:1;letter-spacing:.2em;text-align:center"><button class="btn primario">Vincular</button></form>
-    ${rs === null ? '<p class="muted chico">Buscando relojes…</p>' : rs.length ? `<div class="lista">${rs.map((r) => `<div class="item"><span class="txt"><b>${esc(r.nombre)}</b><small>Vinculado ${cuando(r.vinculado)} · último uso ${cuando(r.ultimo)}</small></span><button class="btn chico" data-quitar-reloj="${r.id}">Quitar</button></div>`).join('')}</div>` : '<p class="muted chico">Ningún reloj vinculado todavía.</p>'}
+    ${rs === null ? '<p class="muted chico">Buscando relojes…</p>' : rs.length ? `<div class="lista">${rs.map((r) => `<div class="item"><span class="txt"><b>${esc(r.nombre)}</b><small>Vinculado ${cuando(r.vinculado)} · último uso ${cuando(r.ultimo)}</small></span><button class="btn chico" data-quitar-reloj="${r.id}">Quitar</button></div>`).join('')}</div>` : '<p class="muted chico">Nada vinculado todavía.</p>'}
   </section>`;
 }
 function montarRelojAria() {
