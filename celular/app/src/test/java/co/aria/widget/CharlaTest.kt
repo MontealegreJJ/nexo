@@ -56,6 +56,12 @@ class CharlaTest {
         assertTrue(cuerpo.endsWith("…"))
     }
 
+    @Test fun dichoDeLaRespuesta() {
+        assertEquals("hola Aria", leerDicho(j("""{"texto":"Hola","dicho":" hola Aria "}""")))
+        assertNull(leerDicho(j("""{"texto":"Hola"}""")))
+        assertNull(leerDicho(null))
+    }
+
     private val basico = "com.google.android.tts/com.google.android.apps.speech.tts.googletts.service.GoogleTTSRecognitionService"
     private val bueno = "com.google.android.googlequicksearchbox/com.google.android.voicesearch.serviceapi.GoogleRecognitionService"
 

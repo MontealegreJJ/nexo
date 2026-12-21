@@ -39,3 +39,6 @@ const val RECONOCEDOR_GOOGLE = "com.google.android.googlequicksearchbox/com.goog
 
 /** De los reconocedores instalados ("paquete/clase"), el que conviene; null = el que tenga el sistema por defecto. */
 fun elegirReconocedor(disponibles: List<String>): String? = RECONOCEDOR_GOOGLE.takeIf { it in disponibles }
+
+/** Lo que Gemini entendió del audio (la función lo devuelve en "dicho"), para mostrarlo en la burbuja. */
+fun leerDicho(j: JSONObject?): String? = j?.optString("dicho")?.trim()?.takeIf { it.isNotEmpty() }

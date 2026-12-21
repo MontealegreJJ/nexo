@@ -507,11 +507,28 @@ function recortar(ms: Msg[], max = 40) {
   return ms.slice(k);
 }
 
+// ---------- voz: Gemini pasa el audio a texto ----------
+// el reconocedor del celular entiende mal ("horarias actualizas"); Gemini sabe las palabras de Juan
+async function transcribir(D: Datos, wav: string): Promise<{ texto?: string; error?: string }> {
+  const palabras = new Set(['Aria', 'Daviplata', 'Nequi', 'Nu', 'Picap', "Domino's", 'Rappi', 'DiDi', 'Mercado Libre', 'Kennedy', 'Bogotá', 'mil', 'lucas', 'palos']);
+  for (const t of (D.tarjetas || []) as Record<string, unknown>[]) [t.nombre, t.banco, ...String(t.alias || '').split(',')].forEach((x) => x && String(x).trim() && palabras.add(String(x).trim()));
+  for (const d of (D.deudas || []) as Record<string, unknown>[]) if (d.persona) palabras.add(String(d.persona));
+  const system = `Transcribes lo que Juan, un joven de Bogotá (Colombia), le dice en voz a su asistente Aria. Escribe exactamente lo que dice, en español de Colombia, con puntuación normal.
+Palabras que usa seguido (escríbelas así cuando las diga): ${[...palabras].slice(0, 80).join(', ')}.
+Las cifras de plata escríbelas en número ("25 mil", "1.200.000"). Las horas como "a las 5", "11 y media".
+Responde SOLO con el texto dicho, sin comillas ni comentarios. Si no se entiende nada o es silencio, responde vacío.`;
+  const x = await conGemini(system, [], [{ role: 'user', content: [{ type: 'audio', source: { type: 'base64', media_type: 'audio/wav', data: wav } }, { type: 'text', text: 'Transcribe esta nota de voz.' }] }]);
+  const r = x as { ok: boolean; error?: string; datos?: { content?: Bloque[] } };
+  if (!r.ok) return { error: r.error || 'No pude entender el audio' };
+  const t = (r.datos?.content || []).filter((b) => b.type === 'text').map((b) => b.text).join(' ').replace(/^["“]|["”]$/g, '').trim();
+  return { texto: t };
+}
+
 // ---------- servidor ----------
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json({ ok: true, servicio: 'Aria reloj' });
-  let body: { accion?: string; texto?: string; nombre?: string };
+  let body: { accion?: string; texto?: string; nombre?: string; audio?: string };
   try { body = await req.json(); } catch { return json({ error: 'Petición mal formada' }, 400); }
   const llave = req.headers.get('x-aria-reloj') || '';
   if (llave.length < 32 || llave.length > 200) return json({ error: 'Falta la llave del reloj' }, 401);
@@ -543,13 +560,23 @@ Deno.serve(async (req) => {
   if (body.accion === 'hoy') return json({ vista: (chat?.vista || []).slice(-10) });
   if (body.accion !== 'hablar') return json({ error: 'Acción desconocida' }, 400);
 
-  const texto = String(body.texto || '').trim().slice(0, 1000);
-  if (!texto) return json({ error: 'No te escuché' }, 400);
+  // { audio: wav en base64 } en vez de texto: lo pasa a texto Gemini (máx. ~20 s de voz)
+  const audio = typeof body.audio === 'string' ? body.audio : '';
+  if (audio.length > 1_500_000) return json({ error: 'El audio es muy largo: habla un poco menos' }, 413);
+  let texto = String(body.texto || '').trim().slice(0, 1000);
+  if (!texto && !audio) return json({ error: 'No te escuché' }, 400);
   const [{ data: fila }, { data: av }] = await Promise.all([
     sb.from('nexo_datos').select('datos').eq('user_id', user).maybeSingle(),
     sb.from('nexo_avisos').select('resumen, actualizado').eq('user_id', user).maybeSingle(),
   ]);
   if (!fila?.datos) return json({ error: 'No encontré tus datos: abre la app del celular una vez con internet' }, 404);
+  if (!texto) {
+    if (!Deno.env.get('GEMINI_API_KEY')) return json({ error: 'Falta la clave de Gemini para entender el audio' }, 500);
+    const t = await transcribir(fila.datos as Datos, audio);
+    if (t.error) return json({ error: t.error }, 502);
+    texto = (t.texto || '').slice(0, 1000);
+    if (!texto) return json({ error: 'No te escuché' }, 400);
+  }
   const c: Ctx = { user, D: fila.datos as Datos, resumen: av?.resumen || null, resumenFecha: av?.actualizado || null, vista: chat?.vista || [] };
 
   // a quién se le pregunta: Gemini primero (gratis) y Claude de respaldo; con cerebro "claude", al revés
@@ -595,11 +622,11 @@ Deno.serve(async (req) => {
   // si la IA falló sin decir nada, la conversación queda como estaba (lo anotado ya quedó guardado)
   if (fallo && !dichos.length) {
     if (acciones.length) await sb.from('nexo_reloj_chat').upsert({ user_id: user, dia, mensajes: chat?.mensajes || [], vista, actualizado: new Date().toISOString() });
-    return json({ error: fallo, acciones }, 502);
+    return json({ error: fallo, acciones, dicho: texto }, 502);
   }
   // la conversación tiene que terminar en una respuesta de Aria (no en un resultado de herramienta)
   const pendiente = (m: Msg) => m.role === 'user' || (Array.isArray(m.content) && (m.content as Bloque[]).some((b) => b.type === 'tool_use'));
   while (mensajes.length && pendiente(mensajes[mensajes.length - 1])) mensajes.pop();
   await sb.from('nexo_reloj_chat').upsert({ user_id: user, dia, mensajes, vista: vista.slice(-60), actualizado: new Date().toISOString() });
-  return json({ texto: dichos.join(' ') || (acciones.length ? 'Listo.' : 'Listo, jefe.'), acciones, proveedor });
+  return json({ texto: dichos.join(' ') || (acciones.length ? 'Listo.' : 'Listo, jefe.'), acciones, proveedor, dicho: texto });
 });

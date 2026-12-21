@@ -6,7 +6,11 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Typeface
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.os.Bundle
+import android.util.Base64
 import android.os.Handler
 import android.os.Looper
 import android.speech.RecognitionListener
@@ -111,6 +115,7 @@ class BurbujaActivity : Activity() {
     override fun onPause() { super.onPause(); orbe.pausar() }
 
     override fun onDestroy() {
+        grabando = false
         principal.removeCallbacks(cerrar)
         locutor?.parar()
         reconocedor?.destroy()
@@ -125,10 +130,11 @@ class BurbujaActivity : Activity() {
     private fun escuchar() {
         principal.removeCallbacks(cerrar)
         locutor?.parar() ?: tts?.stop()
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) { escucharConGoogle(); return }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), PEDIR_MICROFONO); return
         }
+        if (grabar()) return // la voz la entiende Gemini (el reconocedor del celular entendía otra cosa)
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) { escucharConGoogle(); return }
         val r = reconocedor ?: crearReconocedor().also { reconocedor = it }
         r.cancel()
         escuchando = true
@@ -160,6 +166,54 @@ class BurbujaActivity : Activity() {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-CO")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         })
+    }
+
+    // ---------- grabar la voz nosotros mismos ----------
+    @Volatile private var grabando = false
+
+    /** Graba hasta que Juan calla (ver [Detector]) y manda el audio. false si el micrófono no arrancó. */
+    private fun grabar(): Boolean {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
+        val hz = 16000
+        val min = AudioRecord.getMinBufferSize(hz, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        if (min <= 0) return false
+        val rec = try {
+            AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, hz, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, hz))
+        } catch (e: Exception) { return false }
+        if (rec.state != AudioRecord.STATE_INITIALIZED) { rec.release(); return false }
+        try { rec.startRecording() } catch (e: Exception) { rec.release(); return false }
+        escuchando = true; grabando = true
+        estado.text = "Te escucho…"; orbe.modo = OrbeView.Modo.ESCUCHANDO
+        orbe.performHapticFeedback(HapticFeedbackConstants.CONFIRM) // ya puedes hablar
+        Thread {
+            val cuadro = hz * Detector.CUADRO_MS / 1000
+            val buf = ShortArray(cuadro)
+            val todo = ShortArray(hz * Detector.MAXIMO_MS / 1000 + cuadro)
+            var n = 0
+            val det = Detector()
+            var fin = Decision.SEGUIR
+            while (grabando && fin == Decision.SEGUIR) {
+                val leidos = rec.read(buf, 0, cuadro)
+                if (leidos <= 0) { fin = Decision.NADA; break }
+                val k = minOf(leidos, todo.size - n)
+                System.arraycopy(buf, 0, todo, n, k); n += k
+                val v = nivel(buf, leidos)
+                principal.post { orbe.nivelObjetivo = (v / 4000.0).toFloat().coerceIn(0f, 1f) }
+                fin = det.paso(v)
+            }
+            try { rec.stop() } catch (_: Exception) {}
+            rec.release()
+            val seguir = grabando
+            grabando = false
+            if (!seguir) return@Thread // se cerró la burbuja
+            val wav = if (fin == Decision.LISTO) Base64.encodeToString(aWav(todo.copyOf(n), hz), Base64.NO_WRAP) else null
+            principal.post {
+                escuchando = false
+                if (isFinishing || isDestroyed) return@post
+                if (wav != null) enviar(null) { Api.hablarAudio(it, wav) } else noTeEscuche()
+            }
+        }.start()
+        return true
     }
 
     /** El de la app de Google si está; el del sistema puede ser el básico sin internet, que entiende otra cosa. */
@@ -203,24 +257,29 @@ class BurbujaActivity : Activity() {
     }
 
     // ---------- preguntarle a Aria ----------
-    private fun enviar(dicho: String) {
+    private fun enviar(dicho: String) = enviar(dicho) { Api.hablar(it, dicho) }
+
+    /** [dicho] null = va audio: lo que se entendió llega en la respuesta. */
+    private fun enviar(dicho: String?, pedir: (android.content.Context) -> Api.Respuesta) {
         principal.removeCallbacks(cerrar)
         ocupado = true
         setFinishOnTouchOutside(false) // mientras piensa, un toque afuera no bota la respuesta
-        tu.visibility = View.VISIBLE; tu.text = "“$dicho”"
+        tu.visibility = if (dicho != null) View.VISIBLE else View.GONE; tu.text = "“${dicho.orEmpty()}”"
         respuesta.visibility = View.GONE; hechos.visibility = View.GONE
         estado.text = "Pensando…"
         orbe.modo = OrbeView.Modo.PENSANDO
         hilo.execute {
             val app = applicationContext
-            val r = try { Api.hablar(app, dicho) } catch (e: Exception) { null }
+            val r = try { pedir(app) } catch (e: Exception) { null }
             val res = leerRespuesta(r?.codigo ?: 0, r?.json)
+            val entendido = leerDicho(r?.json)
             // la última respuesta queda en el widget aunque el panel ya se haya cerrado
             if (res is Resultado.Bien) { Api.guardarUltima(app, res.texto); AriaWidget.pintar(app) }
             principal.post {
                 if (isFinishing || isDestroyed) return@post
                 ocupado = false
                 setFinishOnTouchOutside(true)
+                if (entendido != null) { tu.visibility = View.VISIBLE; tu.text = "“$entendido”" }
                 orbe.modo = OrbeView.Modo.REPOSO
                 when (res) {
                     is Resultado.Bien -> { mostrar(res.texto, res.hechos); decir(res.texto) }

@@ -40,6 +40,10 @@ object Api {
     fun hablar(ctx: Context, texto: String): Respuesta =
         post(ctx, URL_RELOJ, JSONObject().put("accion", "hablar").put("texto", texto), 90_000)
 
+    /** Lo mismo pero con la voz grabada (WAV en base64): la función se la pasa a Gemini para entenderla. */
+    fun hablarAudio(ctx: Context, wavBase64: String): Respuesta =
+        post(ctx, URL_RELOJ, JSONObject().put("accion", "hablar").put("audio", wavBase64), 90_000)
+
     /** La última respuesta de Aria, para mostrarla en el widget. */
     fun guardarUltima(ctx: Context, texto: String) =
         prefs(ctx).edit().putString("ultima_texto", texto).putLong("ultima_t", System.currentTimeMillis()).apply()
