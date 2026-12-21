@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Aria Widget</string>
-    <string name="widget_descripcion">Tu plata, tu turno y el próximo pago, con botones para hablarle a Aria y anotar.</string>
+    <string name="widget_descripcion">Tu plata, tu turno y el próximo pago, con el orbe para hablarle a Aria y un botón para anotar.</string>
 </resources>

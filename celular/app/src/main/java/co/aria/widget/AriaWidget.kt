@@ -52,6 +52,8 @@ class AriaWidget : AppWidgetProvider() {
                 v.setTextViewText(R.id.pago, "")
                 v.setViewVisibility(R.id.aviso, View.GONE)
                 v.setOnClickPendingIntent(R.id.raiz, abrirVincular(ctx))
+                v.setOnClickPendingIntent(R.id.orbe, abrirVincular(ctx))
+                v.setViewVisibility(R.id.ultima, View.GONE)
             } else {
                 val ahora = ZonedDateTime.now(BOGOTA)
                 val guardado = p.getString("ultimo", null)?.let { try { JSONObject(it) } catch (e: Exception) { null } }
@@ -67,13 +69,18 @@ class AriaWidget : AppWidgetProvider() {
                 v.setTextViewText(R.id.aviso, aviso)
                 v.setViewVisibility(R.id.aviso, if (aviso.isEmpty()) View.GONE else View.VISIBLE)
                 v.setOnClickPendingIntent(R.id.raiz, abrirUrl(ctx, "#inicio", 1))
+                v.setOnClickPendingIntent(R.id.orbe, PendingIntent.getActivity(ctx, 4,
+                    Intent(ctx, BurbujaActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+                val ultima = Api.ultima(ctx)?.let { (t, cuando) -> textoUltima(t, cuando, System.currentTimeMillis()) }
+                v.setTextViewText(R.id.ultima, ultima ?: "")
+                v.setViewVisibility(R.id.ultima, if (ultima == null) View.GONE else View.VISIBLE)
             }
 
             val traido = p.getLong("traido", 0)
             v.setTextViewText(R.id.hora, if (traido > 0) "↻ " + hora12(Instant.ofEpochMilli(traido).atZone(BOGOTA).toLocalTime()) else "↻")
             v.setOnClickPendingIntent(R.id.hora, PendingIntent.getBroadcast(ctx, 0,
                 Intent(ctx, AriaWidget::class.java).setAction(REFRESCAR), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
-            v.setOnClickPendingIntent(R.id.hablar, abrirUrl(ctx, "#aria?hablar=1", 2))
             v.setOnClickPendingIntent(R.id.anotar, abrirUrl(ctx, "#nuevo", 3))
             manager.updateAppWidget(ids, v)
         }

@@ -7,12 +7,13 @@ import java.net.URL
 import java.security.SecureRandom
 
 /**
- * Habla con la función "widget" de Supabase (solo lectura).
+ * Habla con la función "widget" de Supabase (solo lectura) y, para hablarle a Aria, con la función "reloj".
  * Igual que el reloj: el celular crea su propia llave la primera vez y la guarda solo aquí; el servidor
  * guarda su huella. Queda ligada a la cuenta cuando Juan escribe en la app el código de 6 números.
  */
 object Api {
     private const val URL_WIDGET = "https://dbrdygqbuwprosvalicd.supabase.co/functions/v1/widget"
+    private const val URL_RELOJ = "https://dbrdygqbuwprosvalicd.supabase.co/functions/v1/reloj"
     const val URL_APP = "https://montealegrejj.github.io/nexo/"
 
     class Respuesta(val codigo: Int, val json: JSONObject)
@@ -33,11 +34,27 @@ object Api {
     fun ponerVinculado(ctx: Context, si: Boolean) = prefs(ctx).edit().putBoolean("vinculado", si).apply()
 
     /** POST a la función. Bloquea: llamarla fuera del hilo principal. */
-    fun pedir(ctx: Context, cuerpo: JSONObject): Respuesta {
-        val con = (URL(URL_WIDGET).openConnection() as HttpURLConnection).apply {
+    fun pedir(ctx: Context, cuerpo: JSONObject): Respuesta = post(ctx, URL_WIDGET, cuerpo, 30_000)
+
+    /** Le habla a Aria (la misma de la función del reloj, con la llave de este celular). Bloquea. */
+    fun hablar(ctx: Context, texto: String): Respuesta =
+        post(ctx, URL_RELOJ, JSONObject().put("accion", "hablar").put("texto", texto), 90_000)
+
+    /** La última respuesta de Aria, para mostrarla en el widget. */
+    fun guardarUltima(ctx: Context, texto: String) =
+        prefs(ctx).edit().putString("ultima_texto", texto).putLong("ultima_t", System.currentTimeMillis()).apply()
+
+    fun ultima(ctx: Context): Pair<String, Long>? {
+        val p = prefs(ctx)
+        val t = p.getString("ultima_texto", null) ?: return null
+        return t to p.getLong("ultima_t", 0)
+    }
+
+    private fun post(ctx: Context, url: String, cuerpo: JSONObject, leer: Int): Respuesta {
+        val con = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 15_000
-            readTimeout = 30_000
+            readTimeout = leer
             doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
             setRequestProperty("x-aria-reloj", llave(ctx))
