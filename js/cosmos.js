@@ -3,7 +3,8 @@
 // Corre a ~30 cuadros por segundo (60 en pleno barrido) y se detiene cuando la app no está a la vista.
 // v37: menos resolución y menos partículas en el celular, para que deslizar y bajar la página no se trabe.
 
-// Todas las secciones comparten el mismo dorado (estilo HUD); el nombre sale en el dial.
+// Todas las secciones comparten el mismo dorado (estilo HUD), o el color que Juan escoja (temas.js).
+import { tono, alCambiarTema } from './temas.js';
 const ORO = [255, 150, 40];
 export const PLANETAS = {
   inicio: { nombre: 'Inicio', rgb: ORO },
@@ -25,7 +26,8 @@ export function iniciarCosmos(canvas) {
   const nctx = neb.getContext('2d');
   let w = 0, h = 0, dpr = 1, motas = [];
   let warp = 0, wdir = 0; // wdir: -1 izquierda, 1 derecha, 0 hacia el centro (zoom)
-  let tinte = [...ORO], tinteObj = [...ORO];
+  let tinte = [...ORO], tinteBase = ORO, tinteObj = [...ORO];
+  let FONDO = 'rgb(5,3,2)', BRUMA = [[180, 60, 10], [255, 120, 20], [255, 150, 40]];
   let ultimo = 0, cuadroN = 0, t0 = performance.now();
 
   function medir() {
@@ -36,13 +38,13 @@ export function iniciarCosmos(canvas) {
     const n = Math.min(200, Math.round((w * h) / 4200));
     motas = Array.from({ length: n }, () => {
       const z = Math.random();
-      const tono = Math.random();
+      const azar = Math.random();
       return {
         x: Math.random() * w, y: Math.random() * h, z,
         r: 0.3 + z * z * 1.4,
         fase: Math.random() * 6.3, vel: 0.6 + Math.random() * 1.8,
         // casi todas doradas o ámbar; unas pocas blancas calientes
-        c: tono < 0.45 ? [255, 190, 90] : tono < 0.78 ? [255, 140, 40] : tono < 0.92 ? [255, 230, 190] : [255, 95, 20],
+        c: tono(azar < 0.45 ? [255, 190, 90] : azar < 0.78 ? [255, 140, 40] : azar < 0.92 ? [255, 230, 190] : [255, 95, 20]),
       };
     });
     pintarNebulosas(performance.now());
@@ -54,9 +56,9 @@ export function iniciarCosmos(canvas) {
     nctx.clearRect(0, 0, W, H);
     nctx.globalCompositeOperation = 'lighter';
     const manchas = [
-      { x: 0.15 + 0.05 * Math.sin(t / 23), y: 0.18 + 0.04 * Math.cos(t / 29), r: 0.70, c: [180, 60, 10], a: 0.20 },
-      { x: 0.88 + 0.04 * Math.cos(t / 31), y: 0.50 + 0.05 * Math.sin(t / 27), r: 0.60, c: [255, 120, 20], a: 0.12 },
-      { x: 0.50 + 0.05 * Math.sin(t / 37), y: 1.00 + 0.03 * Math.cos(t / 21), r: 0.75, c: [255, 150, 40], a: 0.22 }, // el resplandor del orbe
+      { x: 0.15 + 0.05 * Math.sin(t / 23), y: 0.18 + 0.04 * Math.cos(t / 29), r: 0.70, c: BRUMA[0], a: 0.20 },
+      { x: 0.88 + 0.04 * Math.cos(t / 31), y: 0.50 + 0.05 * Math.sin(t / 27), r: 0.60, c: BRUMA[1], a: 0.12 },
+      { x: 0.50 + 0.05 * Math.sin(t / 37), y: 1.00 + 0.03 * Math.cos(t / 21), r: 0.75, c: BRUMA[2], a: 0.22 }, // el resplandor del orbe
       { x: 0.60, y: 0.05, r: 0.55, c: tinte, a: 0.10 },
     ];
     for (const m of manchas) {
@@ -79,7 +81,7 @@ export function iniciarCosmos(canvas) {
     if (cuadroN++ % 5 === 0) pintarNebulosas(ahora);
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#050302'; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = FONDO; ctx.fillRect(0, 0, w, h);
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(neb, 0, 0, w, h);
 
@@ -117,16 +119,24 @@ export function iniciarCosmos(canvas) {
     }
   }
 
+  const retenir = () => {
+    FONDO = `rgb(${tono([5, 3, 2]).join(',')})`;
+    BRUMA = [[180, 60, 10], [255, 120, 20], [255, 150, 40]].map(tono);
+    tinteObj = tono(tinteBase); tinte = [...tinteObj];
+    medir();
+    if (quieto) { ultimo = -1e9; cuadro(performance.now()); }
+  };
   medir();
   window.addEventListener('resize', medir);
+  alCambiarTema(retenir);
   if (quieto) { // sin animaciones: un solo cuadro quieto
     ultimo = -1e9; cuadro(performance.now());
-    return { saltar() {}, tinte(rgb) { tinteObj = rgb; tinte = [...rgb]; pintarNebulosas(performance.now()); ultimo = -1e9; cuadro(performance.now()); } };
+    return { saltar() {}, tinte(rgb) { tinteBase = rgb; tinteObj = tono(rgb); tinte = [...tinteObj]; pintarNebulosas(performance.now()); ultimo = -1e9; cuadro(performance.now()); } };
   }
   requestAnimationFrame(cuadro);
   return {
     // dir: -1 vas a la sección de la izquierda, 1 a la de la derecha, 0 hacia el orbe (zoom)
     saltar(dir = 0) { wdir = Math.sign(dir); warp = 1; },
-    tinte(rgb) { tinteObj = [...rgb]; },
+    tinte(rgb) { tinteBase = rgb; tinteObj = tono(rgb); },
   };
 }

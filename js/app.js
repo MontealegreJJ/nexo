@@ -13,6 +13,8 @@ import { vozDisponible, escuchar, detener, cancelar, escuchando, mensajeError, p
 import * as A from './aria.js';
 import { revisarGasto } from './gastos.js';
 import { iniciarCosmos, PLANETAS } from './cosmos.js';
+import { TEMAS, ponerTema, esColor, tono, alCambiarTema } from './temas.js';
+import * as Menu from './menu.js';
 import * as Dm from './domicilios.js';
 import * as Sa from './salud.js';
 import * as Rs from './resumen.js';
@@ -38,28 +40,50 @@ function ruta() {
   return { r, id, q: new URLSearchParams(q || '') };
 }
 
-// Las secciones van en un dial que gira alrededor del orbe. Al cambiar, la vista sale hacia un
-// lado y la nueva entra por el otro (como deslizar); hacia Aria se acerca desde el orbe.
+// Abajo van tres accesos, el orbe y el menú con todas las páginas (menu.js). Al cambiar, la vista sale
+// hacia un lado y la nueva entra por el otro (como deslizar); hacia Aria se acerca desde el orbe.
+ponerTema(S.get().ajustes.tema); // antes de dibujar nada, para que no se vea el dorado un momento
 const cosmos = iniciarCosmos($('#cosmos'));
 const GRUPO = { tarjeta: 'tarjetas', deuda: 'deudas', ajustes: 'plan', nomina: 'plan', resumen: 'semana', correo: 'inicio', reportes: 'plan' };
 const ORDEN = ['inicio', 'semana', 'domicilios', 'salud', 'movimientos', 'tarjetas', 'deudas', 'plan', 'chat'];
 const ANIMS = ['sale', 'sale-izq', 'sale-der', 'aterriza', 'entra', 'entra-der', 'entra-izq'];
-const dial = $('#dial');
-const modulos = $$('.modulo');
 let salto = null; // dónde tocaste (para que Aria se abra desde el orbe)
 document.addEventListener('click', (e) => {
-  const p = e.target.closest('.modulo, .nucleo');
+  const p = e.target.closest('.acc, .nucleo');
   if (!p) return;
   const r = p.getBoundingClientRect();
   salto = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 }, true);
 
-// pos puede tener decimales mientras arrastras (el dial sigue al dedo)
-function ponerDial(pos, animar = true) {
-  dial.classList.toggle('arrastra', !animar);
-  dial.style.setProperty('--giro', `${pos * 40}deg`);
-  modulos.forEach((m, i) => m.classList.toggle('lejos', Math.abs(i - pos) > 1.9));
+// Barra de abajo y columna del PC
+let barraPintada = '';
+function pintarMenu(r) {
+  const html = Menu.htmlBarra(S.get().ajustes, r) + '|' + r;
+  if (html === barraPintada) return;
+  barraPintada = html;
+  $('#barra').innerHTML = html.slice(0, html.lastIndexOf('|'));
+  $('#riel').innerHTML = Menu.htmlRiel(r);
 }
+function abrirMenu(elige = null) {
+  abrirHoja(Menu.htmlMenu(ruta().r, elige), (hj) => {
+    hj.addEventListener('click', (e) => {
+      const a = e.target.closest('a.acc');
+      if (a || e.target.closest('[data-cerrar]')) { cerrarHoja(); return; }
+      if (e.target.closest('[data-menu-elegir]')) { elige = [...Menu.accesos(S.get().ajustes)]; repinta(); return; }
+      const x = e.target.closest('[data-elige]');
+      if (x) {
+        const id = x.dataset.elige;
+        if (elige.includes(id)) elige = elige.filter((y) => y !== id);
+        else if (elige.length < 3) elige = [...elige, id];
+        else { toast('Ya tienes 3: quita una primero'); return; }
+        repinta(); return;
+      }
+      if (e.target.closest('[data-menu-guardar]') && elige?.length === 3) { S.guardarAjustes({ accesos: elige }); cerrarHoja(); pintarMenu(ruta().r); toast('Listo, así quedan abajo'); }
+    });
+    const repinta = () => { hj.innerHTML = `<div class="agarre"></div>${Menu.htmlMenu(ruta().r, elige)}`; };
+  });
+}
+$('#barra').addEventListener('click', (e) => { if (e.target.closest('[data-menu]')) abrirMenu(); });
 
 function render() {
   const { r } = ruta();
@@ -76,7 +100,6 @@ function render() {
   if (cambia && !sinMovimiento) {
     render.grupo = grupo;
     cosmos.saltar(dir);
-    if (ib >= 0) ponerDial(ib);
     view.classList.remove(...ANIMS);
     view.classList.add(dir > 0 ? 'sale-izq' : dir < 0 ? 'sale-der' : 'sale');
     clearTimeout(render.t);
@@ -96,12 +119,10 @@ function pintar(viaje) {
   const nueva = r !== pintar.ultima || id !== pintar.ultimoId;
   const y = nueva ? 0 : window.scrollY;
   const grupo = GRUPO[r] || r;
-  const ib = ORDEN.indexOf(grupo);
+  ponerTema(S.get().ajustes.tema);
   if (document.body.dataset.planeta !== grupo) {
     document.body.dataset.planeta = grupo;
     cosmos.tinte((PLANETAS[grupo] || PLANETAS.aria).rgb);
-    if (ib >= 0) ponerDial(ib, pintar.ultima !== undefined);
-    $('#dial-nombre').innerHTML = ib >= 0 ? `<b>${PLANETAS[grupo].nombre.toUpperCase()}</b> · ${String(ib + 1).padStart(2, '0')}/${String(ORDEN.length).padStart(2, '0')}` : '<b>ARIA</b> · NÚCLEO';
   }
   document.body.classList.toggle('en-aria', r === 'aria');
   document.body.classList.toggle('en-chat', r === 'chat');
@@ -123,13 +144,13 @@ function pintar(viaje) {
   marcarCorreoArriba();
   window.scrollTo(0, y);
   contar();
-  modulos.forEach((a) => a.classList.toggle('on', a.dataset.r === grupo));
+  pintarMenu(r);
   if (r !== 'aria' && r !== 'chat') ariaSalir();
   if (r !== 'aria') ariaMicApagar();
   montar[r]?.(id);
 }
 
-// Deslizar con el dedo: la vista sigue al dedo y el dial gira con ella; al soltar pasa a la
+// Deslizar con el dedo: la vista sigue al dedo; al soltar pasa a la
 // sección vecina. No se activa sobre cosas que ya se arrastran de lado (tablas, chips).
 // Antes, deslizar un movimiento lo borraba: el 5 dic se borraron así dos compras de la Daviplata al
 // cambiar de sección. Ahora un movimiento solo se borra desde su hoja (tocarlo → Borrar).
@@ -174,7 +195,6 @@ function pintar(viaje) {
       view.style.transition = 'none';
       view.style.transform = `translate3d(${ini.dx * 0.7}px,0,0)`;
       view.style.opacity = String(1 - Math.min(0.55, Math.abs(ini.dx) / 420));
-      ponerDial(ini.i - ini.dx / 170, false);
     });
   });
   const soltar = (e) => {
@@ -190,13 +210,11 @@ function pintar(viaje) {
     if (!dir || j < 0 || j >= ORDEN.length) { // vuelve a su puesto
       view.style.transition = 'transform .3s cubic-bezier(.2,.85,.25,1), opacity .3s';
       view.style.transform = ''; view.style.opacity = '';
-      ponerDial(i, true);
       setTimeout(() => { view.style.transition = ''; }, 320);
       return;
     }
     view.style.transition = 'transform .15s ease-in, opacity .15s ease-in';
     view.style.transform = `translateX(${-dir * 45}%)`; view.style.opacity = '0';
-    ponerDial(j, true);
     setTimeout(() => { render.deslizo = dir; location.hash = '#' + ORDEN[j]; }, 140);
   };
   view.addEventListener('pointerup', soltar);
@@ -1948,6 +1966,22 @@ function formAjustesSemana() {
   if (sel) sel.onchange = () => { for (const [k, n] of Object.entries(METAS_MODO[sel.value] || {})) { const i = $(`.hoja [name=${k}]`); if (i) i.value = n; } };
 }
 
+// El color de la app: los de la lista o cualquiera con el selector
+function vColores() {
+  const t = S.get().ajustes.tema || '';
+  const propio = esColor(t) && !TEMAS.some(([v]) => v === t);
+  return `<section class="card" id="colores"><h3>${ic('color')} Color de Aria</h3>
+    <div class="temas">${TEMAS.map(([v, n, c]) => `<button type="button" class="tema${v === t ? ' on' : ''}" data-tema="${v}" aria-pressed="${v === t}" style="--c:${c}"><i></i><span>${n}</span></button>`).join('')}
+      <label class="tema${propio ? ' on' : ''}" style="--c:${propio ? t : 'conic-gradient(#ff7a7a,#ffd166,#7ae582,#5aa9ff,#b98cff,#ff7a7a)'}"><i></i><span>Otro</span><input type="color" id="tema-otro" value="${esColor(t) ? t : '#ffb547'}"></label></div>
+    <p class="muted chico">Cambia en todos tus dispositivos. El rojo de vencido y el amarillo de ojo se quedan igual para que no se confundan.</p></section>`;
+}
+function montarColores() {
+  const poner = (t) => { S.guardarAjustes({ tema: t }); ponerTema(t); };
+  $$('[data-tema]').forEach((b) => { b.onclick = () => { poner(b.dataset.tema); vibrar(); render(); }; });
+  const o = $('#tema-otro');
+  if (o) { o.oninput = () => ponerTema(o.value); o.onchange = () => { poner(o.value); render(); }; }
+}
+
 function vAjustes() {
   const D = S.get();
   const n = D.movimientos.length;
@@ -1959,6 +1993,7 @@ function vAjustes() {
     <div class="campo"><label>Avisarme cuando una categoría llegue al</label><select name="alertaPct">${[60, 70, 75, 80, 85, 90].map((p) => `<option value="${p}" ${Number(D.ajustes.alertaPct || 80) === p ? 'selected' : ''}>${p} %</option>`).join('')}</select></div>
     <button class="btn primario">Guardar</button>
   </form>
+  ${vColores()}
   ${vNube()}
   ${vAriaAjustes()}
   ${vAvisos()}
@@ -2057,6 +2092,7 @@ Nube.alEstado(() => {
 
 const FRASE_PRUEBA = 'Buenas noches, jefe. Mañana trabajas de siete a diez de la noche, y se ve lluvia desde las tres de la tarde. Yo que tú, llevaría el impermeable.';
 montar.ajustes = () => {
+  montarColores();
   montarRelojAria();
   const ap = $('#aria-pers');
   if (ap) ap.onsubmit = (e) => { e.preventDefault(); S.guardarAjustes({ aria: { ...(S.get().ajustes.aria || {}), personalidad: new FormData(ap).get('personalidad').trim() } }); toast('Listo: Aria lo tendrá en cuenta desde la próxima conversación'); };
@@ -2460,14 +2496,16 @@ function orbeAria(canvas) {
   const VEL = { reposo: 0.25, escuchando: 0.6, pensando: 1.8, haciendo: 2.2, hablando: 0.7 };
   const ENE = { reposo: 0.05, escuchando: 0.22, pensando: 0.12, haciendo: 0.16, hablando: 0.2 };
   // dos colores por estado: de arriba a abajo de la esfera
-  const COL = {
+  const COL0 = {
     reposo: [[255, 200, 90], [255, 110, 20]],
     escuchando: [[255, 240, 180], [255, 170, 40]],
     pensando: [[255, 140, 0], [255, 60, 0]],
     haciendo: [[255, 210, 120], [255, 90, 30]],
     hablando: [[255, 230, 160], [255, 140, 40]],
   };
-  const c1 = [255, 200, 90], c2 = [255, 110, 20];
+  let COL = COL0, chispa = [255, 240, 205];
+  alCambiarTema(() => { COL = Object.fromEntries(Object.entries(COL0).map(([k, v]) => [k, v.map(tono)])); chispa = tono([255, 240, 205]); });
+  const c1 = [...COL.reposo[0]], c2 = [...COL.reposo[1]];
   // filamentos: arcos de elipse inclinados que dan vueltas, con una chispa en la punta
   const FIL = Array.from({ length: 10 }, (_, k) => ({
     inc: (k / 10) * Math.PI + Math.random() * 0.3, rx: 1.0 + Math.random() * 0.55, ry: 0.22 + Math.random() * 0.5,
@@ -2540,7 +2578,7 @@ function orbeAria(canvas) {
         ctx.beginPath(); ctx.ellipse(0, 0, ex, ey, 0, a0 + (f.largo * q) / 4, a0 + (f.largo * (q + 1)) / 4); ctx.stroke();
       }
       const fin = a0 + f.largo;
-      ctx.fillStyle = `rgba(255,240,205,${0.55 + energia * 0.45})`;
+      ctx.fillStyle = rgba(chispa, 0.55 + energia * 0.45);
       ctx.beginPath(); ctx.arc(Math.cos(fin) * ex, Math.sin(fin) * ey, chico ? 1 : 1.7, 0, 7); ctx.fill();
       ctx.restore();
     }
