@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -26,6 +27,7 @@ import kotlin.concurrent.thread
  */
 class MainActivity : Activity() {
     private val hilo = Handler(Looper.getMainLooper())
+    private lateinit var fondo: LinearLayout
     private lateinit var titulo: TextView
     private lateinit var codigo: TextView
     private lateinit var texto: TextView
@@ -38,16 +40,15 @@ class MainActivity : Activity() {
     override fun onCreate(estado: Bundle?) {
         super.onCreate(estado)
         val dp = resources.displayMetrics.density
-        titulo = TextView(this).apply { textSize = 14f; letterSpacing = 0.3f; typeface = Typeface.MONOSPACE; setTextColor(Tema.p1(this@MainActivity)); text = "ARIA" }
-        codigo = TextView(this).apply { textSize = 44f; letterSpacing = 0.2f; typeface = Typeface.MONOSPACE; setTextColor(getColor(R.color.claro)); gravity = Gravity.CENTER }
-        texto = TextView(this).apply { textSize = 16f; setTextColor(getColor(R.color.texto)); gravity = Gravity.CENTER }
-        boton = Button(this).apply { setTextColor(getColor(R.color.claro)); setBackgroundResource(R.drawable.boton); isAllCaps = false; textSize = 16f }
-        burbuja = Button(this).apply { setTextColor(getColor(R.color.claro)); setBackgroundResource(R.drawable.boton); isAllCaps = false; textSize = 16f; visibility = View.GONE; setOnClickListener { tocarBurbuja() } }
-        aplausos = Button(this).apply { setTextColor(getColor(R.color.claro)); setBackgroundResource(R.drawable.boton); isAllCaps = false; textSize = 16f; visibility = View.GONE; setOnClickListener { tocarAplausos() } }
-        setContentView(LinearLayout(this).apply {
+        titulo = TextView(this).apply { textSize = 14f; letterSpacing = 0.3f; typeface = Typeface.MONOSPACE; text = "ARIA" }
+        codigo = TextView(this).apply { textSize = 44f; letterSpacing = 0.2f; typeface = Typeface.MONOSPACE; gravity = Gravity.CENTER }
+        texto = TextView(this).apply { textSize = 16f; gravity = Gravity.CENTER }
+        boton = Button(this).apply { isAllCaps = false; textSize = 16f }
+        burbuja = Button(this).apply { isAllCaps = false; textSize = 16f; visibility = View.GONE; setOnClickListener { tocarBurbuja() } }
+        aplausos = Button(this).apply { isAllCaps = false; textSize = 16f; visibility = View.GONE; setOnClickListener { tocarAplausos() } }
+        fondo = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setBackgroundColor(getColor(R.color.fondo))
             setPadding((28 * dp).toInt(), (28 * dp).toInt(), (28 * dp).toInt(), (28 * dp).toInt())
             addView(titulo)
             addView(codigo, LinearLayout.LayoutParams(-1, -2).apply { topMargin = (24 * dp).toInt() })
@@ -55,11 +56,30 @@ class MainActivity : Activity() {
             addView(boton, LinearLayout.LayoutParams(-1, (52 * dp).toInt()).apply { topMargin = (28 * dp).toInt() })
             addView(burbuja, LinearLayout.LayoutParams(-1, (52 * dp).toInt()).apply { topMargin = (12 * dp).toInt() })
             addView(aplausos, LinearLayout.LayoutParams(-1, (52 * dp).toInt()).apply { topMargin = (12 * dp).toInt() })
-        })
+        }
+        setContentView(fondo)
+    }
+
+    /** El color que Juan tenga puesto en la app, en toda la pantalla. */
+    private fun colorear() {
+        val dp = resources.displayMetrics.density
+        fondo.setBackgroundColor(Tema.fondo(this))
+        titulo.setTextColor(Tema.p1(this))
+        codigo.setTextColor(Tema.claro(this))
+        texto.setTextColor(Tema.texto(this))
+        for (b in listOf(boton, burbuja, aplausos)) {
+            b.setTextColor(Tema.claro(this))
+            b.background = GradientDrawable().apply {
+                cornerRadius = 14 * dp
+                setColor((Tema.p1(this@MainActivity) and 0xFFFFFF) or 0x26000000)
+                setStroke(dp.toInt().coerceAtLeast(1), Tema.p1(this@MainActivity))
+            }
+        }
     }
 
     override fun onResume() {
         super.onResume()
+        colorear()
         if (Api.vinculado(this)) listo() else pedirCodigo()
         // volvió de los ajustes de Android con el permiso dado: se pone de una
         if (pidiendoPermiso) { pidiendoPermiso = false; if (Settings.canDrawOverlays(this)) { if (Api.esCasa(this)) tocarAplausos() else BurbujaServicio.prender(this) } }
