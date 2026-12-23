@@ -1,6 +1,6 @@
 // Cache para que la app abra sin internet. Subir la versión en cada publicación.
-const VERSION = 'nx-v49';
-const ARCHIVOS = ['./', './index.html', './css/app.css?v=3', './js/app.js?v=3', './js/store.js', './js/util.js', './js/finanzas.js', './js/parser.js', './js/icons.js', './js/voz.js', './js/nomina.js', './js/archivos.js', './js/nube.js', './js/tiempo.js', './js/aria.js', './js/aria-local.js', './js/cosmos.js', './js/domicilios.js', './js/salud.js', './js/resumen.js', './js/ubicacion.js', './js/reportes.js', './js/memoria.js', './js/gastos.js', './js/menu.js', './js/agenda.js', './js/temas.js', './icon.svg', './icon-192.png', './badge-96.png', './manifest.webmanifest'];
+const VERSION = 'nx-v50';
+const ARCHIVOS = ['./', './index.html', './css/app.css?v=3', './js/app.js?v=3', './js/store.js', './js/util.js', './js/finanzas.js', './js/parser.js', './js/icons.js', './js/voz.js', './js/nomina.js', './js/archivos.js', './js/nube.js', './js/tiempo.js', './js/aria.js', './js/aria-local.js', './js/cosmos.js', './js/domicilios.js', './js/salud.js', './js/resumen.js', './js/ubicacion.js', './js/reportes.js', './js/memoria.js', './js/gastos.js', './js/menu.js', './js/agenda.js', './js/tablero.js', './js/temas.js', './icon.svg', './icon-192.png', './badge-96.png', './manifest.webmanifest'];
 
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(VERSION).then((c) => c.addAll(ARCHIVOS.map((u) => new Request(u, { cache: 'reload' }))))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
@@ -17,7 +17,7 @@ self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   const url = new URL('./' + (e.notification.data?.url || '#inicio'), self.registration.scope).href;
   e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then((ws) => {
-    for (const w of ws) if (w.url.startsWith(self.registration.scope) && 'focus' in w) { w.navigate?.(url); return w.focus(); }
+    for (const w of ws) if (!w.url.includes('#tablero') && w.url.startsWith(self.registration.scope) && 'focus' in w) { w.navigate?.(url); return w.focus(); }
     return clients.openWindow(url);
   }));
 });

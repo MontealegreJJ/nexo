@@ -53,6 +53,12 @@ function cuentas(D, hasta) {
   return { caja: B.total, libre: queda, corto };
 }
 
+/** Lo que hay y lo que queda libre, ya descontados los pagos hasta la quincena. null si no se sabe cuánto hay. */
+export function plataLibre(D) {
+  const H = hastaCuando(D), c = cuentas(D, H.fecha);
+  return c && { caja: c.caja, libre: c.libre, bolsillos: cajaPorBolsillo(D), ...H };
+}
+
 const textoFalta = (c) => (c.corto
   ? `te ${Math.round(c.corto.falta) === 1 ? 'falta' : 'faltan'} ${$(c.corto.falta)} para ${c.corto.nombre}, que ${c.corto.vencido ? 'ya está vencida' : `se paga ${el(c.corto.fecha)}`}${-c.libre - c.corto.falta >= 1 ? ` (y ${$(-c.libre)} en total con los otros pagos)` : ''}`
   : `gastas ${$(-c.libre)} más de lo que tienes en tus bolsillos`);

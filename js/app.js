@@ -13,6 +13,7 @@ import { vozDisponible, escuchar, detener, cancelar, escuchando, mensajeError, p
 import * as A from './aria.js';
 import { revisarGasto } from './gastos.js';
 import { iniciarCosmos, PLANETAS } from './cosmos.js';
+import * as Tab from './tablero.js';
 import { TEMAS, ponerTema, esColor, tono, alCambiarTema } from './temas.js';
 import * as Menu from './menu.js';
 import * as Dm from './domicilios.js';
@@ -114,7 +115,7 @@ function pintar(viaje) {
   const { r, id, q } = ruta();
   if (r === 'aria' && q.get('t')) { const t = q.get('t'); history.replaceState(null, '', '#aria'); render(); ariaEnviar(t); return; }
   if (r === 'nuevo' || r === 'voz') { history.replaceState(null, '', '#inicio'); render(); hojaMovimiento({ linea: q.get('t') || '', voz: r === 'voz' }); return; }
-  const vistas = { inicio: vInicio, movimientos: vMovimientos, tarjetas: vTarjetas, tarjeta: vTarjeta, deudas: vDeudas, deuda: vDeuda, plan: vPlan, ajustes: vAjustes, nomina: vNomina, semana: vSemana, aria: vAria, chat: vChat, domicilios: vDomicilios, salud: vSalud, resumen: vResumen, correo: vCorreo, reportes: vReportes };
+  const vistas = { inicio: vInicio, movimientos: vMovimientos, tarjetas: vTarjetas, tarjeta: vTarjeta, deudas: vDeudas, deuda: vDeuda, plan: vPlan, ajustes: vAjustes, nomina: vNomina, semana: vSemana, aria: vAria, chat: vChat, domicilios: vDomicilios, salud: vSalud, resumen: vResumen, correo: vCorreo, reportes: vReportes, tablero: vTablero };
   const f = vistas[r] || vInicio;
   const nueva = r !== pintar.ultima || id !== pintar.ultimoId;
   const y = nueva ? 0 : window.scrollY;
@@ -126,6 +127,7 @@ function pintar(viaje) {
   }
   document.body.classList.toggle('en-aria', r === 'aria');
   document.body.classList.toggle('en-chat', r === 'chat');
+  document.body.classList.toggle('en-tablero', r === 'tablero');
   view.classList.remove('arrastrando');
   view.style.transition = ''; view.style.transform = ''; view.style.opacity = '';
   view.innerHTML = f(id);
@@ -145,7 +147,7 @@ function pintar(viaje) {
   window.scrollTo(0, y);
   contar();
   pintarMenu(r);
-  if (r !== 'aria' && r !== 'chat') ariaSalir();
+  if (!['aria', 'chat', 'tablero'].includes(r)) ariaSalir();
   if (r !== 'aria') ariaMicApagar();
   montar[r]?.(id);
 }
@@ -243,7 +245,7 @@ if (!S.get().ajustes.deseosIniciales) {
   ].filter((d) => !ya.has(d.id) && !(S.get().borrados || {})[d.id]).forEach((d) => S.guardarDeseo(d));
   S.guardarAjustes({ deseosIniciales: true });
 }
-S.alCambiar(() => { if (['aria', 'chat'].includes(ruta().r)) return; if (!document.querySelector('.hoja-fondo:not(.saliendo)')) render(); else render.pendiente = true; });
+S.alCambiar(() => { if (['aria', 'chat'].includes(ruta().r)) return; if (ruta().r === 'tablero') { pintarTablero(); return; } if (!document.querySelector('.hoja-fondo:not(.saliendo)')) render(); else render.pendiente = true; });
 
 const sinMovimiento = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const vibrar = (ms = 12) => { try { if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(ms); } catch {} };
@@ -1999,6 +2001,7 @@ function vAjustes() {
   ${vNube()}
   ${vAriaAjustes()}
   ${vAvisos()}
+  ${vWidgetPC()}
   ${vRelojAria()}
   ${vUbicacion()}
   <a class="card enlace fila" href="#reportes"><span>${ic('alerta')} <b>Reportes a Claude</b></span><span class="chico muted">${Rp.pendientes().length ? `${Rp.pendientes().length} en cola` : 'ver'} ›</span></a>
@@ -2031,6 +2034,11 @@ view.addEventListener('click', (e) => {
 
 // Aria en el reloj (app de Wear OS en /reloj): el reloj muestra un código de 6 números y aquí se escribe
 let relojesVinculados = null;
+function vWidgetPC() {
+  if (!matchMedia('(min-width: 1000px) and (pointer: fine)').matches) return '';
+  return `<section class="card"><h3>${ic('grafico')} Widget del PC</h3><p class="muted chico">Una ventana con tu plata, tus pagos, tu día y Aria, para dejarla en el escritorio. Queda del tamaño y en el sitio donde la pongas.</p><button class="btn" data-abrir-tablero>Abrir el widget</button></section>`;
+}
+document.addEventListener('click', (e) => { if (e.target.closest('[data-abrir-tablero]')) window.open('./#tablero', 'aria-tablero', 'popup,width=1000,height=720'); });
 function vRelojAria() {
   if (!Nube.configurada() || !Nube.estado.usuario) return '';
   const rs = relojesVinculados;
@@ -2411,7 +2419,7 @@ async function ariaEnviar(texto, { porVoz = false } = {}) {
   ariaOcupada = true;
   A.callar();
   const r = ruta().r;
-  if (r !== 'aria' && r !== 'chat') { location.hash = '#aria'; await new Promise((ok) => setTimeout(ok, 450)); }
+  if (!['aria', 'chat', 'tablero'].includes(r)) { location.hash = '#aria'; await new Promise((ok) => setTimeout(ok, 450)); }
   const sub = $('#aria-sub');
   if (sub) sub.innerHTML = ''; // en la pantalla del orbe solo se ve lo último
   ariaAgregar(burbujaAria({ de: 'yo', texto }));
@@ -2639,7 +2647,7 @@ function orbeAria(canvas) {
 ariaOrbe = orbeAria($('#orbe'));
 $('#nucleo').addEventListener('click', (e) => {
   ariaPulso = 0.5;
-  if (ruta().r !== 'aria') return; // te lleva a Aria
+  if (!['aria', 'tablero'].includes(ruta().r)) return; // te lleva a Aria
   e.preventDefault();
   if (ariaEstado === 'hablando') { A.callar(); ariaPoner('reposo'); return; }
   ariaEscucharOrbe(); // en la pantalla de Aria: tocar el orbe es hablarle
@@ -2703,6 +2711,62 @@ montar.chat = () => {
     alTerminar: () => { txt.placeholder = 'Escríbele a Aria…'; },
   });
 };
+
+// ---------- el widget del PC (#tablero): una ventana aparte con todo a la vista ----------
+function vTablero() {
+  const items = A.vista();
+  let desde = -1;
+  items.forEach((it, k) => { if (it.de === 'yo') desde = k; });
+  return `<section class="tablero">
+    <div class="tab-cab">
+      <div class="tab-hora"><b id="hud-hora">${T.hora12(new Date().getHours() * 60 + new Date().getMinutes())}</b><small><span id="tab-fecha"></span> · <span id="hud-lugar">${esc(U.lugarActual().nombre)}</span> · <span id="hud-clima">…</span></small></div>
+      <button class="icono" id="aria-voz" aria-label="Voz de Aria" title="Que Aria hable">${ic(A.vozActiva() ? 'volumen' : 'silencio')}</button>
+      <a class="btn chico" href="#inicio">Abrir Aria</a>
+    </div>
+    <div class="tab-aria">
+      <small id="aria-estado">${ARIA_ESTADOS[ariaEstado]}</small>
+      <div class="subtitulos" id="aria-sub" aria-live="polite">${desde >= 0 ? items.slice(desde).map((it, j) => burbujaAria(it, desde + j)).join('') : `<div class="msg ella">${esc(A.saludo())}</div>`}</div>
+      <form class="tab-form" id="aria-form" autocomplete="off"><input id="aria-txt" placeholder="Toca el orbe y háblale, o escríbele" enterkeyhint="send"><button class="btn primario" aria-label="Enviar">${ic('enviar')}</button></form>
+    </div>
+    <div class="tab-datos" id="tab-datos"></div>
+  </section>`;
+}
+function pintarTablero() {
+  const el = $('#tab-datos');
+  if (!el) return;
+  ponerTema(S.get().ajustes.tema);
+  el.innerHTML = Tab.htmlDatos(S.get(), cardSugerencia() + vCorreoInicio() + vReportesInicio());
+  $('#tab-fecha').textContent = new Date().toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' });
+}
+montar.tablero = () => {
+  montarAriaComun(); pintarTablero(); ariaAbajo(); hudClima();
+  const txt = $('#aria-txt');
+  $('#aria-form').onsubmit = (e) => { e.preventDefault(); const t = txt.value; txt.value = ''; ariaEnviar(t); };
+  clearInterval(ariaReloj);
+  let n = 0;
+  ariaReloj = setInterval(() => { // siempre está abierto: se pone al día solo
+    hudHora();
+    if (++n % 4 === 0) pintarTablero();                                  // cada minuto: lo que sigue
+    if (n % 8 === 0) { Nube.sincronizar(); traerCorreo(); traerReportes(); } // cada 2 minutos: lo del celular
+    if (n % 80 === 0) hudClima();
+    if (n % 240 === 0) navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => {}); // cada hora: versión nueva
+  }, 15000);
+};
+// Las páginas se abren en otra ventana: el widget no se va de donde está
+document.addEventListener('click', (e) => {
+  if (ruta().r !== 'tablero') return;
+  const a = e.target.closest('a[href^="#"]');
+  if (!a || a.id === 'nucleo') return;
+  e.preventDefault(); e.stopPropagation();
+  window.open('./' + a.getAttribute('href'), 'aria-app');
+}, true);
+if ('serviceWorker' in navigator) {
+  const habia = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (habia && ruta().r === 'tablero' && !ariaOcupada && ariaEstado === 'reposo' && !$('#aria-txt')?.value) location.reload(); });
+}
+window.addEventListener('storage', (e) => { // hablaste con Aria en la otra ventana
+  if (e.key === A.LLAVE_CHARLA && ruta().r === 'tablero' && !ariaOcupada && !$('#aria-txt')?.value) pintar(false);
+});
 
 // Saldo de cada servicio. Google y Anthropic no dicen por API cuánto queda: se muestra lo usado hoy;
 // ElevenLabs sí dice cuántos caracteres quedan este mes (unos 1.000 caracteres = 1 minuto de voz).

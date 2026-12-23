@@ -24,6 +24,7 @@ const KENNEDY = { nombre: 'Kennedy, Bogotá', lat: 4.63, lon: -74.15 };
 // ---------- conversación ----------
 // (antes de cargar(): la charla del día que terminó se archiva al cargar)
 const LLAVE_AYER = 'nexo.aria.ayer', LLAVE_APRENDIDO = 'nexo.aria.aprendido';
+export const LLAVE_CHARLA = LLAVE;
 let conv = cargar();
 function nueva() { return { dia: hoy(), system: '', mensajes: [], vista: [], uso: { entrada: 0, salida: 0, cache: 0 } }; }
 function cargar() {
@@ -40,6 +41,8 @@ function guardar() {
   catch { conv.vista = conv.vista.slice(-30); localStorage.setItem(LLAVE, JSON.stringify(conv)); }
 }
 export const vista = () => { if (conv.dia !== hoy()) { archivar(conv); conv = nueva(); guardar(); } return conv.vista; };
+// Con dos ventanas de Aria abiertas (la app y el widget del PC), la charla es la misma en las dos
+window.addEventListener('storage', (e) => { if (e.key === LLAVE && e.newValue) { try { const c = JSON.parse(e.newValue); if (c?.dia === hoy()) conv = c; } catch {} } });
 export function reiniciar() { conv = nueva(); guardar(); }
 export const uso = () => conv.uso;
 // 'basico' = entiende órdenes aquí mismo, gratis; 'gemini' / 'claude' = conversa de todo con la API (necesita la clave)
