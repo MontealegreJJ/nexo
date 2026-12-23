@@ -48,6 +48,28 @@ function escucharCelular({ alParcial, alFinal, alError, alTerminar } = {}) {
 const CALLADO_MS = 1300;   // tanto silencio después de hablar = terminaste
 const SIN_VOZ_MS = 8000;   // si no dices nada en este tiempo, se apaga
 const MAXIMO_MS = 45000;
+const ARRANQUE_MS = 600;
+
+/** Decide cuándo terminó de hablar, con el volumen (rms) cada 50 ms. Devuelve 'espera', 'habla' o 'corta'.
+ *  El ruido de fondo se aprende solo; "hablar" es pasar 3 veces seguidas de 3× ese ruido. Ya hablando, lo que esté muy por debajo
+ *  de su voz es ruido, y un golpe suelto no cuenta: si no, en un cuarto con ruido se quedaba escuchando varios segundos de más.
+ *  Al abrirse, el micrófono suena duro mientras se ajusta: ese arranque no es voz (cortaba antes de que Juan empezara a hablar).
+ *  Con muy poquita voz espera más, por si fue un ruido y apenas va a hablar. */
+export function cortador({ callado: max = CALLADO_MS, sinVoz = SIN_VOZ_MS, maximo = MAXIMO_MS } = {}) {
+  let piso = 0.02, seguidos = 0, callado = 0, hablo = false, t = 0, dicho = 0;
+  const voces = [];
+  return (rms) => {
+    t += 50;
+    piso = rms < piso ? rms : piso + (rms - piso) * 0.004;
+    const suya = hablo ? [...voces].sort((a, b) => a - b)[voces.length >> 1] * 0.3 : 0;
+    if (t > ARRANQUE_MS && rms > Math.max(0.012, piso * 3, suya)) {
+      seguidos++; dicho++; voces.push(rms); if (voces.length > 60) voces.shift();
+      if (seguidos >= 3) hablo = true;
+      if (seguidos >= 2) callado = 0; else callado += 50;
+    } else { seguidos = 0; callado += 50; }
+    return (hablo && callado >= (dicho < 6 ? max + 1200 : max)) || (!hablo && t > sinVoz) || t > maximo ? 'corta' : hablo ? 'habla' : 'espera';
+  };
+}
 
 // Al llamar a Aria con aplausos o desde el PhoneBox, Juan habla cerca del celular, aunque el micrófono principal del PC
 // sea el de los audífonos: se busca por nombre. Si no está, el principal.
@@ -88,22 +110,17 @@ function escucharIA({ mic, alAviso, alFinal, alError, alTerminar } = {}) {
     const trozos = [];
     rec.ondataavailable = (e) => { if (e.data.size) trozos.push(e.data); };
     const parado = new Promise((ok) => { rec.onstop = ok; });
-    let listo = false, hablo = false, seguidos = 0, callado = 0, piso = 0.02, mira = 0;
-    const t0 = Date.now();
+    let listo = false, hablo = false, mira = 0;
+    const corte = cortador();
     ctl.parar = () => { if (listo) return; listo = true; clearInterval(mira); try { rec.stop(); } catch { /* ya paró */ } };
     rec.start(250);
     alAviso?.('Te escucho…');
-    // el volumen cada 50 ms: el ruido de fondo se aprende solo; "hablar" es pasar 3 veces seguidas de 3× ese ruido
     mira = setInterval(() => {
       an.getFloatTimeDomainData(buf);
       let s = 0; for (const v of buf) s += v * v;
-      const rms = Math.sqrt(s / buf.length);
-      piso = rms < piso ? rms : piso + (rms - piso) * 0.004;
-      const voz = rms > Math.max(0.012, piso * 3);
-      const t = Date.now() - t0;
-      if (voz) { seguidos++; callado = 0; if (seguidos >= 3 && !hablo) { hablo = true; alAviso?.('Te escucho… (corto cuando te calles)'); } }
-      else { seguidos = 0; callado += 50; }
-      if ((hablo && callado >= CALLADO_MS) || (!hablo && t > SIN_VOZ_MS) || t > MAXIMO_MS) ctl.parar();
+      const va = corte(Math.sqrt(s / buf.length));
+      if (va === 'habla' && !hablo) { hablo = true; alAviso?.('Te escucho… (corto cuando te calles)'); }
+      if (va === 'corta') ctl.parar();
     }, 50);
     await parado;
     stream.getTracks().forEach((t) => t.stop());
