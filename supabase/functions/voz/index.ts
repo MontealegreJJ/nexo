@@ -47,7 +47,17 @@ async function errorDe(r: Response) {
   const det = typeof d.detail === 'object' ? d.detail : { message: String(d.detail || '') };
   const st = det?.status || '';
   const msg = det?.message || '';
-  if (st === 'quota_exceeded' || /quota|credits/i.test(msg)) return { status: 402, cuerpo: { error: 'Se acabaron los créditos de ElevenLabs de este mes', sinCreditos: true } };
+  if (st === 'quota_exceeded' || /quota|credits/i.test(msg)) {
+    console.log('sin créditos:', st, msg.slice(0, 300)); // el motivo exacto, para poder revisarlo en los registros
+    // "You have 120 credits remaining, while 350 credits are required": no es que esté en cero, es que no cabe
+    const num = (re: RegExp) => { const m = msg.match(re); return m ? Number(m[1].replace(/[.,]/g, '')) : null; };
+    const quedan = num(/([\d.,]*\d)\s+credits?\s+(?:remaining|left)/i), necesita = num(/([\d.,]*\d)\s+credits?\s+(?:are|is)\s+required/i);
+    const deLaClave = /api[ _-]?key/i.test(msg);
+    const cifras = quedan !== null ? ` Quedan ${quedan} créditos${necesita !== null ? ` y este audio necesita ${necesita}` : ''}.` : '';
+    const error = deLaClave ? `Tu clave de ElevenLabs llegó a su propio tope de créditos (el de la clave, no el de la cuenta).${cifras} Se sube en elevenlabs.io → API Keys.`
+      : quedan ? `Este audio no cabe en lo que queda de ElevenLabs.${cifras}` : 'ElevenLabs dice que no hay créditos suficientes para este audio.';
+    return { status: 402, cuerpo: { error, sinCreditos: true, quedan, necesita, deLaClave } };
+  }
   if (r.status === 401) return { status: 502, cuerpo: { error: 'La clave de ElevenLabs no sirve o no tiene permiso: revísala en los secretos' } };
   if (r.status === 429) return { status: 429, cuerpo: { error: 'ElevenLabs está ocupado, intenta en un momento' } };
   return { status: 502, cuerpo: { error: `Error de ElevenLabs (${r.status}): ${msg.slice(0, 300)}` } };

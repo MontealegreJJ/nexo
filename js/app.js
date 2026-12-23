@@ -2843,7 +2843,7 @@ function vAriaAjustes() {
     })[cer]}</p></div>
     <div class="campo"><label>Voz</label><div class="seg">${[['celular', 'Del celular'], ['eleven', 'ElevenLabs']].map(([k, l]) => `<button type="button" data-motor="${k}" class="${motor === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <p class="muted chico">${motor === 'eleven'
-      ? `Voz de estudio, mucho más natural. Necesita tu clave de ElevenLabs en Supabase (el plan gratis trae unos 10 minutos de voz al mes). ${A.elevenAgotado() ? '<b>Este mes ya se acabaron los créditos:</b> mientras tanto habla la voz del celular.' : 'Si se acaban los créditos o no hay internet, habla la voz del celular.'}`
+      ? `Voz de estudio, mucho más natural. Necesita tu clave de ElevenLabs en Supabase (el plan gratis trae unos 10 minutos de voz al mes). ${A.sinEleven() ? `<b>Hoy un audio no cupo:</b> ${esc(A.sinEleven().motivo || '')} Lo que no quepa lo dice la voz del celular; mañana se intenta otra vez.` : 'Si se acaban los créditos o no hay internet, habla la voz del celular.'}`
       : 'Gratis y sin internet. Las que dicen "Natural", "Online" o "Google" suenan menos robóticas. En el PC, Edge trae las mejores.'}</p>
     ${motor === 'eleven' ? `<div class="fila-voz"><select id="aria-eleven-sel"><option value="">Cargando voces…</option></select><button type="button" class="btn chico" id="aria-eleven-probar">${ic('volumen')} Probar</button></div>
     <p class="muted chico" id="aria-eleven-nota" hidden></p>

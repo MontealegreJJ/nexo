@@ -1011,18 +1011,20 @@ function paraDecir(texto) {
     .replace(/\s+/g, ' ').trim();
 }
 // ElevenLabs: voz de estudio desde la nube. Si falla o se acaban los créditos del mes, habla el celular.
-const LLAVE_SIN_ELEVEN = 'nexo.aria.elevenSin'; // mes en que se acabaron los créditos
+const LLAVE_SIN_ELEVEN = 'nexo.aria.elevenSin'; // { dia, largo, motivo }: hoy no cupo un texto de ese largo
 export const motorVoz = () => S.get().ajustes.aria?.motorVoz || 'celular';
-export const elevenAgotado = () => localStorage.getItem(LLAVE_SIN_ELEVEN) === hoy().slice(0, 7);
+// Que un texto no quepa no quiere decir que se acabaron: solo se saltan los igual de largos, y al otro día se intenta otra vez
+export function sinEleven() { try { const x = JSON.parse(localStorage.getItem(LLAVE_SIN_ELEVEN)); return x?.dia === hoy() ? x : null; } catch { return null; } }
+const cabeEleven = (texto) => { const x = sinEleven(); return !x || paraDecir(texto).length < x.largo; };
 let audio = null, turnoVoz = 0;
 
 export function hablar(texto, { alEmpezar, alTerminar, voz, soloCelular, vozEleven, alFallar } = {}) {
   callar();
   const mio = turnoVoz;
-  if (!soloCelular && (vozEleven || (motorVoz() === 'eleven' && !elevenAgotado()))) {
-    hablarEleven(texto, mio, { alEmpezar, alTerminar, vozEleven }).catch((e) => {
+  if (!soloCelular && (vozEleven || (motorVoz() === 'eleven' && cabeEleven(texto)))) {
+    hablarEleven(texto, mio, { alEmpezar, alTerminar, vozEleven }).then(() => { if (!cabeEleven(texto)) localStorage.removeItem(LLAVE_SIN_ELEVEN); }).catch((e) => { // volvió a servir (se renovó)
       if (mio !== turnoVoz) return;
-      if (e?.sinCreditos) localStorage.setItem(LLAVE_SIN_ELEVEN, hoy().slice(0, 7));
+      if (e?.sinCreditos) localStorage.setItem(LLAVE_SIN_ELEVEN, JSON.stringify({ dia: hoy(), largo: Math.min(paraDecir(texto).length, sinEleven()?.largo ?? Infinity), motivo: e.message }));
       alFallar?.(e);
       hablarCelular(texto, { alEmpezar, alTerminar, voz });
     });
