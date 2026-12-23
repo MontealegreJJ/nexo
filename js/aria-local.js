@@ -23,6 +23,9 @@ const RE_VER_REPORTES = /\b(mis reportes|los reportes|como van? (?:mis |los )?re
 // "¿puedo gastar 80 mil en…?", "¿me alcanza para…?" ("¿puedo pagar la Nu?" no: eso es de cómo va la plata)
 const RE_PUEDO = /\b(?:(?:puedo|podria|deberia) (?:gastar(?:me)?|comprar(?:me|lo|la)?|permitirme|darme)|(?:me )?alcanza (?:para|si)|me da para)\b/;
 // un recordatorio al que le falta la hora: el siguiente mensaje puede ser solo la hora ("11")
+// cambios de la agenda, sin tildes: "hoy salgo a la 1", "mañana no trabajo", "cancela la cita del jueves"
+const DIA_RE = '(?:hoy|manana|pasado manana|(?:el |este )?(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo))';
+const FLEX = 'picap|ejercicio|gym|gimnasio|entreno|entrenar|estudio|estudiar|proyecto|jugar|juegos?|series?';
 let recPendiente = null;
 // una pregunta de bolsillo sin responder ("¿De Nequi o de la Cuenta BBVA?"): se completa con la respuesta
 let bolPendiente = null;
@@ -196,6 +199,52 @@ function pedidosRuta(texto) {
 export const esRuta = (t) => !!pedidosRuta(numerosEnPalabras(String(t || '')));
 
 // ---- la entrada: devuelve una lista de cosas para mostrar ----
+// Horas de un rango dicho: "de 7 a 11", "de 7 y media a 10"
+const RANGO = /\bde (\d{1,2})(?::(\d{2})| y (media|cuarto))?\s*(am|pm|a ?m|p ?m)? a (\d{1,2}|cierre)(?::(\d{2})| y (media|cuarto))?\s*(am|pm|a ?m|p ?m)?\b/;
+const minDe = (dd, w) => (dd ? Number(dd) : w === 'media' ? 30 : w === 'cuarto' ? 15 : 0);
+/** Convierte una frase en una orden para cambiar_agenda, o null si no habla de eso. n viene sin tildes y en minúsculas. */
+export function ordenAgenda(n) {
+  const c = leerCuando(n), dicho = new RegExp(`\\b${DIA_RE}\\b`).test(n.replace(/\b(?:de|en) la manana\b/g, ' '));
+  const fecha = dicho ? c?.fecha : undefined;
+  const rg = n.match(RANGO);
+  let m;
+  // "mañana no trabajo", "el viernes tengo libre", "me dieron descanso el jueves"
+  if (/\b(?:no (?:me toca )?(?:trabajo|trabajar|tengo turno|voy a trabajar)|(?:tengo|me dieron|estoy de) (?:libre|descanso|el dia libre))\b/.test(n) && dicho) return { accion: 'sin_turno', fecha };
+  // turno con horas
+  if (rg && /\b(?:turno|trabajo|trabajar|domino'?s?|horario)\b/.test(n) && !/\b(?:trabaje|hice|gast|gane|pague)/.test(n)) {
+    const t = T.turnoDeTexto(`${rg[1]}:${String(minDe(rg[2], rg[3])).padStart(2, '0')}-${rg[5] === 'cierre' ? 'C' : `${rg[5]}:${String(minDe(rg[6], rg[7])).padStart(2, '0')}`}`);
+    if (t?.ini) { if (/^a/.test(rg[4] || '')) t.ini = `${String(Number(rg[1]) % 12).padStart(2, '0')}${t.ini.slice(2)}`; return { accion: 'turno', fecha, ini: t.ini, fin: t.fin }; }
+  }
+  // "hoy salgo a la 1", "salí a las 12 y media"
+  if ((m = n.match(/\b(?:salgo|sali|voy a salir|me toca salir|saldre)\b(?: del? (?:trabajo|turno|domino'?s?))?(?: \w+){0,2}? a las? (\d{1,2})(?::(\d{2})| y (media|cuarto)| (\d{2})\b)?/)) && !/\b(?:para|hacia|con|de la casa|de mi casa|de viaje)\b/.test(n)) {
+    let h = Number(m[1]); const mm = minDe(m[2] || m[4], m[3]);
+    if (h === 12) h = /\bdel dia\b|\bpm\b/.test(n) ? 12 : 0; else if (h >= 6 && h < 12 && !/\bam\b|de la manana/.test(n)) h += 12; else if (h < 6 && /\bpm\b|de la tarde/.test(n)) h += 12;
+    if (h < 24 && mm < 60) return { accion: 'salida', fecha: fecha === hoy() ? undefined : fecha, fin: `${String(h).padStart(2, '0')}:${String(mm).padStart(2, '0')}` };
+  }
+  // "hoy no hago ejercicio", "mañana no voy a hacer picap"
+  if ((m = n.match(new RegExp(`\\bno (?:voy a |puedo |quiero |alcanzo a )?(?:hago |hacer |ir al? |voy al? )?(?:nada de )?(${FLEX})\\b`)))) return { accion: 'saltar', que: m[1], fecha };
+  // "ya hice picap de 6 a 9", "ya estudié"
+  if ((m = n.match(new RegExp(`\\b(?:ya )?(?:hice|termine de hacer) (?:el |la |mi )?(${FLEX})\\b`))) || (m = n.match(/\bya (estudie|entrene|jugue)\b/))) {
+    const que = { estudie: 'estudio', entrene: 'ejercicio', jugue: 'juego' }[m[1]] || m[1], o = { accion: 'hecho', que, fecha };
+    if (rg && rg[5] !== 'cierre') { // la opción más reciente que ya pasó; Picap siempre es de mañana
+      const a = Number(rg[1]) % 12 * 60 + minDe(rg[2], rg[3]), b0 = Number(rg[5]) % 12 * 60 + minDe(rg[6], rg[7]), dura = (b0 - a + 720) % 720 || 720;
+      const tarde = /p/.test(rg[8] || rg[4] || '') || /de la (?:tarde|noche)/.test(n), am = /a/.test(rg[8] || rg[4] || '') || /de la manana/.test(n) || que === 'picap';
+      const pasa = (x) => (fecha && fecha < hoy()) || x + dura <= minAhora();
+      const ini = tarde ? a + 720 : am ? a : pasa(a + 720) ? a + 720 : a;
+      o.ini = T.aHM(ini); o.fin = T.aHM(ini + dura);
+    }
+    return o;
+  }
+  // "ya entregué el ensayo"
+  if ((m = n.match(/\bya (?:entregue|termine|acabe) (?:con )?(?:el |la |los |las |mi )?(.+)$/)) && !/\b(?:turno|trabajar|domicilio|pedido)\b/.test(m[1])) return { accion: 'entregada', que: m[1] };
+  // "cancela la cita del jueves", "pasa el odontólogo para el viernes a las 3"
+  const COSA = /\b(?:cita|evento|clase|reunion|compromiso|tarea|entrega|recordatorio)\b/;
+  const limpio = (s) => { let x = s; for (const re of c?.quitar || []) x = x.replace(re, ' '); return x.replace(/\b(?:para siempre|de todas las semanas|de la agenda|por favor|porfa)\b/g, ' ').replace(/\b(?:para|al|a|el|del|de)\s*$/g, '').replace(/\s+(?:para|al|del|de|a)\s*$/, '').replace(/\s+/g, ' ').trim(); };
+  if ((m = n.match(/\b(?:cancela|cancelame|cancelaron|cancele|quita|quitame|borra|borrame|elimina)\s+(.+)$/)) && COSA.test(m[1])) return { accion: 'cancelar', que: limpio(m[1]), fecha, todas: /\b(?:para siempre|todas)\b/.test(n) || undefined };
+  if ((m = n.match(/\b(?:pasa|pasame|mueve|mueveme|corre|correme|cambia|cambiame|aplaza|aplazaron|movieron|pasaron|me pasaron|cambiaron)\s+(.+)$/)) && COSA.test(m[1]) && c) return { accion: 'mover', que: limpio(m[1]), fecha, ini: c.hora && /\ba las? \d|\d\s*(?:am|pm)/.test(n) ? c.hora : undefined };
+  return null;
+}
+
 export async function responder(textoOriginal, EJECUTAR) {
   const orig = numerosEnPalabras(String(textoOriginal).normalize('NFC').trim());
   const n = sinTildes(orig);
@@ -257,6 +306,10 @@ export async function responder(textoOriginal, EJECUTAR) {
     await crearRec(texto, c);
     return out;
   }
+
+  // la agenda: cambia el dato, reacomoda la semana y cuenta qué se movió
+  const ord = /\?\s*$/.test(orig) || /^\s*(?:que|cuando|cual|como|por que)\b/.test(n) ? null : ordenAgenda(n);
+  if (ord) { await usar('cambiar_agenda', ord, (x) => x.texto); return out; }
 
   // WhatsApp: "envíale a Mabel que voy en camino", "dile a mi mamá que ya llegué"
   const wa = n.match(/\b(?:enviale|enviarle|envia|mandale|mandarle|manda|escribele|escribirle|dile|decirle)\b(?:\s+(?:un|el)\s+(?:mensaje|wasap|whatsapp|texto))?(?:\s+por\s+(?:whatsapp|wasap))?\s+a\s+((?:mi\s+)?[a-zñ]+)\s*(?:,|:)?\s*(?:que\s+|diciendole que\s+)?(.+)$/d)

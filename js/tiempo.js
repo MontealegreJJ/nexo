@@ -2,6 +2,7 @@
 // Todo se calcula en minutos contados desde el lunes 00:00 de la semana (así lo que pasa de medianoche no estorba).
 import { aFecha, hoy, sumarDias, diasEntre, fechaBonita, sum } from './util.js';
 import { avisosProximos } from './finanzas.js';
+import { sugerencia } from './agenda.js';
 
 const DIA = 1440;
 const dos = (n) => String(n).padStart(2, '0');
@@ -43,9 +44,9 @@ export const AJUSTES_TIEMPO = {
   ejercicioMin: 60,
   metas: { picap: 10, ejercicio: 4, estudio: 6, proyecto: 3, juego: 14 },
 };
-export function ajustesTiempo(D) {
+export function ajustesTiempo(D, lunes = null) { // con lunes: también lo que se cambió solo para esa semana
   const a = D.ajustes?.tiempo || {};
-  return { ...AJUSTES_TIEMPO, ...a, metas: { ...AJUSTES_TIEMPO.metas, ...(a.metas || {}) } };
+  return { ...AJUSTES_TIEMPO, ...a, metas: { ...AJUSTES_TIEMPO.metas, ...(a.metas || {}), ...(D.ajustes?.metasSemana?.[lunes] || {}) } };
 }
 
 // ---- horas ----
@@ -75,7 +76,7 @@ function ventanas(txt) {
 // ---- el planeador ----
 // desde: primer día en el que se reparte (antes solo se muestra lo fijo y lo que hiciste)
 export function planear(D, lunes, { desde = hoy() } = {}) {
-  const A = ajustesTiempo(D);
+  const A = ajustesTiempo(D, lunes);
   const fechas = [...Array(7)].map((_, i) => sumarDias(lunes, i));
   const idx = (f) => diasEntre(lunes, f);
   const iDesde = Math.max(0, idx(desde));
@@ -105,7 +106,7 @@ export function planear(D, lunes, { desde = hoy() } = {}) {
     for (let i = -1; i <= 7; i++) {
       const f = sumarDias(lunes, i);
       const toca = e.semanal ? f >= e.fecha && (!e.hasta || f <= e.hasta) && aFecha(f).getDay() === aFecha(e.fecha).getDay() : f === e.fecha;
-      if (!toca) continue;
+      if (!toca || e.saltos?.includes(f)) continue;
       const a = i * DIA + hm(e.ini);
       let b = i * DIA + hm(e.fin);
       if (b <= a) b += DIA;
@@ -343,7 +344,9 @@ export function avisosTiempo(D, dias = 10) {
     const conHorario = (D.turnos || []).some((t) => lunesDe(t.fecha) === lunesDe(f));
     const titulo = turnos.length ? `Mañana: Domino's ${turnos.map((x) => rango(x.ia, x.ib)).join(' y ')}` : conHorario ? 'Mañana no trabajas' : 'Mañana';
     const punto = (t) => (/\.$/.test(t) ? t : t + '.');
-    const texto = (conHorario ? '' : "Aún no pones el horario de Domino's de esa semana. ") + (cosas.length ? punto(cosas.join(' · ')) : 'Nada más planeado.') + dormir;
+    let idea = '';
+    if (k === 1) { try { const s = sugerencia(D, D.ajustes?.sugerenciasNo || []); if (s) idea = ` ${s.texto}`; } catch { /* el aviso sale igual */ } }
+    const texto = (conHorario ? '' : "Aún no pones el horario de Domino's de esa semana. ") + (cosas.length ? punto(cosas.join(' · ')) : 'Nada más planeado.') + dormir + (idea && dormir ? '.' : '') + idea;
     if (turnos.length || cosas.length) add(sumarDias(f, -1), 'noche', `dia-${f}`, titulo, texto);
   }
   // la mañana del día: citas y clases que no son de todas las semanas

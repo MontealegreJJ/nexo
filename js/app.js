@@ -790,6 +790,7 @@ function vInicio() {
   ${(D.metas || []).map((m) => { const P = F.planAhorro(D, m); return `<a class="card enlace" href="#plan"><div class="fila"><h3>${ic('meta')} ${esc(m.nombre)}</h3><span class="chico muted">${Math.round(P.pct * 100)} % ›</span></div>
     ${barra(P.pct)}<p class="chico muted">Llevas ${plata(P.ahorrado)} de ${plataCorta(m.objetivo)}${P.esteMes.falta ? ` · este mes guarda <b>${plata(P.esteMes.falta)}</b>` : P.esteMes.meta ? ' · este mes ya cumpliste' : ''}</p></a>`; }).join('')}
 
+  ${cardSugerencia()}
   ${cons.length ? `<section class="card consejos"><h3><i class="orbe-mini"></i> Aria te recomienda</h3>${cons.map((c) => `<a class="consejo ${c.nivel}" ${c.ir ? `href="${c.ir}"` : ''}><i></i><span>${esc(c.texto)}</span></a>`).join('')}</section>` : ''}
 
   ${al.length ? `<section class="alertas">${al.slice(0, 6).map((a) => `<a class="alerta ${a.nivel}" ${a.ir ? `href="${a.ir}"` : ''}>${ic(a.nivel === 'info' ? 'info' : 'alerta')}<span>${esc(a.texto)}</span></a>`).join('')}${al.length > 6 ? `<p class="muted chico">y ${al.length - 6} avisos más</p>` : ''}</section>` : ''}
@@ -1643,6 +1644,7 @@ function vSemana() {
 
   ${!conTurnos && !pasada ? `<button class="alerta amarillo" data-horario>${ic('alerta')}<span>No tienes el horario de Domino's de esta semana. <b>Ponerlo</b> (con la foto a la vista).</span></button>` : ''}
 
+  ${semanaVista === T.lunesDe(h) ? cardSugerencia() : ''}
   ${!pasada ? `<section class="card abasto">
     <div class="fila"><h3>${ic('reloj')} ¿Doy abasto?</h3><span class="tag ${ab.ok ? 'verde' : 'rojo'}">${ab.ok ? 'Sí' : 'No del todo'}</span></div>
     <p class="muted chico">Trabajas <b>${T.duracion(ab.trabajo)}</b> esta semana. Después de dormir, comer y lo planeado te quedan <b>${T.duracion(ab.libreMin)}</b> libres.</p>
@@ -2011,6 +2013,22 @@ function vAjustes() {
   <p class="muted chico centro">Aria · versión ${Rp.VERSION_APP}</p>`;
 }
 
+// Lo que Aria propone para la agenda: una cosa a la vez, y no cambia nada hasta que Juan diga que sí
+function cardSugerencia() {
+  const s = A.sugerencia();
+  if (!s) return '';
+  return `<section class="card sugerencia" data-clave="${esc(s.clave)}"><h3><i class="orbe-mini"></i> Aria te propone</h3><p>${esc(s.texto)}</p>
+    <div class="botones">${s.si ? `<button class="btn primario" data-sug="si">${esc(s.si)}</button>` : '<a class="btn" href="#semana">Ver semana</a>'}<button class="btn" data-sug="no">${s.si ? 'No' : 'Entendido'}</button></div></section>`;
+}
+view.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-sug]');
+  if (!b) return;
+  const s = A.sugerencia();
+  if (!s || s.clave !== b.closest('.sugerencia').dataset.clave) { render(); return; } // cambió mientras la leías
+  if (b.dataset.sug === 'si') { const acc = A.aceptarSugerencia(s); render(); toast(s.hecho, () => { A.deshacer(acc); render(); }); }
+  else { A.noSugerir(s.clave); render(); }
+});
+
 // Aria en el reloj (app de Wear OS en /reloj): el reloj muestra un código de 6 números y aquí se escribe
 let relojesVinculados = null;
 function vRelojAria() {
@@ -2298,11 +2316,11 @@ function burbujaAria(it, k) {
   if (it.de === 'aria') return `<div class="msg ella">${esc(it.texto).replace(/\n/g, '<br>')}${it.por ? `<small class="msg-por">${esc(A.NOMBRE_IA[it.por] || it.por)}</small>` : ''}</div>`;
   if (it.de === 'error') return `<div class="msg error">${ic('alerta')} ${esc(it.texto)}${it.reintentar ? ` <button class="btn chico" data-aria-reintentar="${esc(it.reintentar)}">Reintentar</button>` : ''}</div>`;
   const a = it.accion;
-  const icono = { movimiento: 'rayo', recordatorio: 'reloj', tarea: 'reloj', evento: 'reloj', whatsapp: 'whatsapp', memoria: 'check', deseo: 'bolsa', mapa: 'moto', abono: 'check', pagoTarjeta: 'tarjeta', deuda: 'personas', traslado: 'billetera', ajustes: 'billetera' }[a.tipo] || 'check';
+  const icono = { movimiento: 'rayo', recordatorio: 'reloj', tarea: 'reloj', evento: 'reloj', agenda: 'reloj', whatsapp: 'whatsapp', memoria: 'check', deseo: 'bolsa', mapa: 'moto', abono: 'check', pagoTarjeta: 'tarjeta', deuda: 'personas', traslado: 'billetera', ajustes: 'billetera' }[a.tipo] || 'check';
   const botones = a.tipo === 'abrir' ? `<a class="btn chico primario" href="${esc(a.url)}">Revisar</a>` : a.tipo === 'mapa' ? `<a class="btn chico primario" href="${esc(a.url)}" target="_blank" rel="noopener">Abrir Maps</a>` : a.tipo === 'whatsapp'
     ? `<a class="btn chico primario" href="${esc(a.url)}" target="_blank" rel="noopener">Abrir WhatsApp</a>`
     : a.deshecho ? '<span class="chico muted">Deshecho</span>'
-    : ['movimiento', 'recordatorio', 'tarea', 'evento', 'abono', 'pagoTarjeta', 'deuda', 'traslado', 'ajustes'].includes(a.tipo) || (a.tipo === 'deseo' && a.id) ? `<button class="btn chico" data-aria-deshacer="${k}">Deshacer</button>` : a.tipo === 'deseo' ? '<a class="btn chico" href="#plan">Ver lista</a>' : '';
+    : ['movimiento', 'recordatorio', 'tarea', 'evento', 'abono', 'pagoTarjeta', 'deuda', 'traslado', 'ajustes', 'agenda'].includes(a.tipo) || (a.tipo === 'deseo' && a.id) ? `<button class="btn chico" data-aria-deshacer="${k}">Deshacer</button>` : a.tipo === 'deseo' ? '<a class="btn chico" href="#plan">Ver lista</a>' : '';
   return `<div class="msg accion ${a.deshecho ? 'off' : ''}"><span class="acc-ic">${ic(icono)}</span><span class="txt"><b>${esc(a.titulo)}</b><small>${esc(a.detalle || '')}</small></span>${botones}</div>`;
 }
 

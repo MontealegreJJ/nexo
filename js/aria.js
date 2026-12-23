@@ -14,6 +14,7 @@ import * as U from './ubicacion.js';
 import * as Rp from './reportes.js';
 import * as Mem from './memoria.js';
 import { revisarGasto, puedoGastar } from './gastos.js';
+import * as G from './agenda.js';
 
 const LLAVE = 'nexo.aria.chat';
 const LLAVE_VOZ = 'nexo.aria.voz';
@@ -96,6 +97,7 @@ Cómo trabajas:
 - Si dice cuánto debe de verdad una tarjeta según el banco ("la Daviplata debe 2.904.209"), usas cuadrar_tarjeta; no anotes gastos ni pagos para eso.
 - Si te pide revisar, verificar o buscar si algo está anotado, usas buscar_movimientos y le cuentas qué hay. No anotas nada a menos que él te lo pida después. Si anotar_movimiento te avisa que ya hay uno igual, se lo dices y no insistes.
 - Si dice "recuérdame…", usas crear_recordatorio con fecha y hora de Colombia. Si no dice la hora, le preguntas.
+- Si le cambia algo del día (el turno, a qué hora sale, una cita que se mueve o se cancela, algo que ya hizo o que hoy no va a hacer), usas cambiar_agenda y le cuentas qué se movió, con lo que diga la herramienta. Si la herramienta pregunta algo, se lo preguntas. Lo que él te pide lo haces de una; lo que se te ocurre a ti solo lo propones. Nunca le propones quitarle sueño.
 - Para mensajes de WhatsApp, preparas el texto con mensaje_whatsapp. Tú no lo puedes enviar: él toca el botón.
 - Si dice que quiere comprarse algo, lo anotas con agregar_deseo (no es un gasto todavía). Cuando lo compre, ahí sí anotar_movimiento.
 - Si te cuenta algo de sí mismo que sirva a futuro (personas, gustos, metas, rutinas), lo guardas con recordar_dato.
@@ -142,6 +144,8 @@ function contexto(texto = '') {
   if (u && U.minutos(u) <= 180) partes.push(`Dónde está (GPS del celular): ${U.texto(u)}.`);
   const rev = Rp.porVer();
   if (rev.length) partes.push(`Reportes de fallas que Claude ya revisó y Juan no ha visto (cuéntaselo con tacto si viene al caso): ${rev.slice(0, 3).map((r) => `"${r.texto.slice(0, 80)}" → ${Rp.ESTADOS[r.estado]?.nombre}: ${(r.respuesta || '').slice(0, 160)}`).join('; ')}.`);
+  const sug = sugerencia();
+  if (sug) partes.push(`Sugerencia pendiente de su agenda (proponla en una frase solo si están hablando de su día, su semana o su tiempo${sug.si ? '; si dice que sí o que no, usa responder_sugerencia' : ''}): ${sug.texto}`);
   const recs = (D.recordatorios || []).filter((r) => !r.hecho && r.fecha === hoy());
   if (recs.length) partes.push(`Recordatorios de hoy: ${recs.map((r) => `${T.hora12(T.hm(r.hora))} ${r.texto}`).join('; ')}.`);
   if (viejos.length) partes.push(`Recuerdos tuyos de ${D.ajustes.nombre || 'Juan'} que vienen al caso:\n${viejos.map((m) => `- ${m.texto}`).join('\n')}`);
@@ -311,6 +315,28 @@ export const HERRAMIENTAS = [
       properties: { titulo: { type: 'string' }, fecha: FECHA, ini: { type: 'string', description: 'HH:MM' }, fin: { type: 'string', description: 'HH:MM' }, semanal: { type: 'boolean', description: 'true si se repite cada semana' }, nota: { type: 'string' } },
       required: ['titulo', 'fecha', 'ini', 'fin'],
     },
+  },
+  {
+    name: 'cambiar_agenda',
+    description: `Cambia la agenda de Juan y reacomoda la semana. Acciones:
+- turno: pone o cambia el turno de Domino's de un día (fecha, ini, fin). "Me cambiaron el turno del viernes, de 7 a 11".
+- sin_turno: ese día no trabaja (fecha).
+- salida: a qué hora sale del turno (fin; fecha solo si no es el de hoy). "Hoy salgo a la 1" → fin 01:00.
+- saltar: ese día no hace algo del plan (que: picap, ejercicio, estudio, proyecto, juegos o el nombre de la tarea).
+- hecho: ya hizo algo (que, y si lo dijo ini y fin).
+- entregada: ya entregó o terminó una tarea (que).
+- mover: pasa una cita, tarea o recordatorio a otro día u hora (que, fecha, ini).
+- cancelar: quita una cita, tarea o recordatorio (que). Si es de todas las semanas: fecha para una sola, o todas=true.`,
+    input_schema: {
+      type: 'object',
+      properties: { accion: { type: 'string', enum: ['turno', 'sin_turno', 'salida', 'saltar', 'hecho', 'entregada', 'mover', 'cancelar'] }, que: { type: 'string', description: 'De qué habla, con sus palabras' }, fecha: FECHA, ini: { type: 'string', description: 'HH:MM en 24 horas' }, fin: { type: 'string', description: 'HH:MM en 24 horas' }, todas: { type: 'boolean' } },
+      required: ['accion'],
+    },
+  },
+  {
+    name: 'responder_sugerencia',
+    description: 'Cuando Juan responde a la sugerencia pendiente de la agenda (la que viene en el contexto): acepta=true la aplica, acepta=false no se la vuelve a proponer.',
+    input_schema: { type: 'object', properties: { acepta: { type: 'boolean' } }, required: ['acepta'] },
   },
   {
     name: 'clima',
@@ -685,6 +711,22 @@ export const EJECUTAR = {
     return { texto: `Agregado: ${e.titulo} el ${fechaBonita(e.fecha, { dia: true })} de ${T.rango(T.hm(ini), T.hm(fin))}${e.semanal ? ', cada semana' : ''}.`, accion: { tipo: 'evento', id: e.id, titulo: 'En tu semana', detalle: `${e.titulo} · ${fechaBonita(e.fecha, { dia: true })} · ${T.rango(T.hm(ini), T.hm(fin))}` } };
   },
 
+  cambiar_agenda(i) {
+    const D = S.get(), r = G.ordenar(D, i);
+    if (r.error) return { error: r.error };
+    const movio = G.queSeMovio(D, r.D2);
+    S.ponerCambios(r.cambios);
+    Nube.sincronizar();
+    return { texto: `Listo, ${r.hecho}${r.hecho.endsWith('.') ? '' : '.'}${movio.length ? ' ' + G.juntar(movio) : ''}`, accion: { tipo: 'agenda', cambios: r.cambios, titulo: 'Tu agenda', detalle: r.hecho.charAt(0).toUpperCase() + r.hecho.slice(1) } };
+  },
+
+  responder_sugerencia(i) {
+    const s = sugerencia();
+    if (!s) return { error: 'No hay ninguna sugerencia pendiente.' };
+    if (!i.acepta || !s.si) { noSugerir(s.clave); return { texto: 'Listo, lo dejo como está.' }; }
+    return { texto: s.hecho + '.', accion: aceptarSugerencia(s) };
+  },
+
   async clima(i) {
     const gps = U.ultima();
     let lugar = gps && U.minutos(gps) <= 180 ? { nombre: [gps.barrio, gps.localidad].filter(Boolean)[0] || 'donde estás', lat: gps.lat, lon: gps.lon } : KENNEDY;
@@ -798,15 +840,26 @@ export function cuadrarTarjeta(t, real) {
     accion: { tipo: 'pagoTarjeta', pagos: [p.id], titulo: `Cuadré · ${t.nombre}`, detalle: `−${plata(-dif)} · queda en ${plata(real)}` } };
 }
 
+// ---- la sugerencia de la agenda: Aria propone y Juan decide ----
+export const sugerencia = () => { try { const D = S.get(); return G.sugerencia(D, D.ajustes.sugerenciasNo || []); } catch (e) { console.error('sugerencia', e); return null; } };
+export const noSugerir = (clave) => S.guardarAjustes({ sugerenciasNo: [...(S.get().ajustes.sugerenciasNo || []), clave].slice(-40) });
+export function aceptarSugerencia(s) {
+  const antes = S.get().ajustes.metasSemana || null;
+  if (s.cambios) S.ponerCambios(s.cambios);
+  if (s.metasSemana) { const [[l, m]] = Object.entries(s.metasSemana); S.guardarAjustes({ metasSemana: { [l]: { ...(antes?.[l] || {}), ...m } } }); }
+  return { tipo: 'agenda', cambios: s.cambios || [], ...(s.metasSemana ? { metasAntes: antes } : {}), titulo: 'Tu agenda', detalle: s.hecho };
+}
+
 export function deshacer(accion) {
   const quitarDe = { traslado: S.borrarTraslado, deuda: S.borrarDeuda, movimiento: S.borrarMovimiento, recordatorio: S.borrarRecordatorio, tarea: S.borrarTarea, evento: S.borrarEvento, deseo: S.borrarDeseo };
   quitarDe[accion.tipo]?.(accion.id);
   if (accion.tipo === 'abono') for (const a of accion.abonos || []) S.quitarAbono(a.deudaId, a.id);
   if (accion.tipo === 'pagoTarjeta') for (const id of accion.pagos || []) S.borrarPagoTarjeta(id);
+  if (accion.tipo === 'agenda') { S.ponerCambios(accion.cambios, true); if ('metasAntes' in accion) S.guardarAjustes({ metasSemana: accion.metasAntes }); }
   if (accion.tipo === 'ajustes') for (const id of accion.ids || []) S.borrarMovimiento(id);
   accion.deshecho = true;
   guardar();
-  if (accion.tipo === 'recordatorio') Nube.sincronizar();
+  if (['recordatorio', 'agenda'].includes(accion.tipo)) Nube.sincronizar();
 }
 
 // ---------- un turno completo: Juan habla, Aria responde (con herramientas si hace falta) ----------

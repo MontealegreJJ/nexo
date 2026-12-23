@@ -347,6 +347,15 @@ export function guardarSalud({ noches = [], vitales = [] }) {
   guardar();
 }
 export const quitarHecho = (id) => quitar('hechos', id);
+// Cambios de la agenda (agenda.js): cada uno trae cómo estaba y cómo queda. Al revés, sirve para deshacer.
+export function ponerCambios(cambios, alReves = false) {
+  for (const c of cambios) {
+    const x = alReves ? c.antes : c.despues;
+    datos[c.lista] = (datos[c.lista] || []).filter((y) => y.id !== c.id);
+    if (x) datos[c.lista].push({ ...x });
+  }
+  guardar();
+}
 
 export function guardarAjustes(a) { datos.ajustes = { ...datos.ajustes, ...a }; guardar(); }
 
