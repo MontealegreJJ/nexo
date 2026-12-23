@@ -12,7 +12,7 @@ class Aplausos {
     companion object {
         const val MS = 10
         const val CERCA = 180
-        const val LEJOS = 750
+        const val LEJOS = 1100
         const val MINIMO = 1800.0 // más bajo que esto es teclear o un clic
         private const val VECES = 7.0 // cuánto más fuerte que el ruido del lugar
         private const val BRILLO = 0.10

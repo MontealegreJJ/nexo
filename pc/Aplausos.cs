@@ -6,7 +6,7 @@ using System.Threading;
 
 public class Aplausos
 {
-    public const int MS = 10, CERCA = 180, LEJOS = 750;
+    public const int MS = 10, CERCA = 180, LEJOS = 1100;
     const double MINIMO = 1800, VECES = 7, BRILLO = 0.10;
     const int APAGA = 150, CALLA = 450, CASTIGO = 900;
     int t, golpe = -1, primero = -1, segundo = -1, sordo;
@@ -47,7 +47,7 @@ public class Aplausos
     void CerrarGolpe()
     {
         int cuando = golpe; golpe = -1; sordo = t + 60;
-        if (agudo < BRILLO) { Reiniciar(300, "golpe sordo " + (int)pico); return; }
+        if (agudo < BRILLO) { Reiniciar(300, "golpe sordo " + (int)pico + " brillo " + (int)(agudo * 100)); return; }
         Nota = "golpe " + (int)pico + " fondo " + (int)fondo + " brillo " + (int)(agudo * 100);
         if (segundo >= 0) Reiniciar(CASTIGO, "mas de dos");
         else if (primero >= 0 && cuando - primero < CERCA) Reiniciar(CASTIGO, "muy seguidos");

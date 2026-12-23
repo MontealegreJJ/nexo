@@ -32,6 +32,7 @@ class AplausosTest {
     @Test fun lentosYRapidos() {
         assertEquals(1, veces(cuarto(3000).aplauso(1000).aplauso(1230)))
         assertEquals(1, veces(cuarto(3000).aplauso(1000).aplauso(1700)))
+        assertEquals(1, veces(cuarto(4000).aplauso(1000).aplauso(1900))) // así los dio Juan
     }
     @Test fun deLejosYConEco() = assertEquals(1, veces(cuarto(3000).aplauso(1000, 7000.0, 0.05).aplauso(1400, 6000.0, 0.05)))
     @Test fun conElVentiladorPrendido() = assertEquals(1, veces(cuarto(4000, 400).aplauso(2000).aplauso(2400)))
