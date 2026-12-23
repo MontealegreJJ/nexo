@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
@@ -60,7 +61,7 @@ class BurbujaActivity : Activity() {
     private fun dp(v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics).toInt()
     private fun texto(tam: Float, color: Int, negrilla: Boolean = false) = TextView(this).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, tam)
-        setTextColor(getColor(color))
+        setTextColor(color)
         gravity = Gravity.CENTER
         if (negrilla) typeface = Typeface.DEFAULT_BOLD
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8f) }
@@ -72,21 +73,25 @@ class BurbujaActivity : Activity() {
         val columna = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setBackgroundResource(R.drawable.fondo_burbuja)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(28f).toFloat()
+                setColor((Tema.fondo(this@BurbujaActivity) and 0xFFFFFF) or 0xF2000000.toInt())
+                setStroke(dp(1f), (Tema.p1(this@BurbujaActivity) and 0xFFFFFF) or 0x66000000)
+            }
             setPadding(dp(20f), dp(18f), dp(20f), dp(20f))
             minimumWidth = ancho
         }
-        val titulo = texto(12f, R.color.dorado, negrilla = true).apply { text = "ARIA"; letterSpacing = 0.3f; typeface = Typeface.MONOSPACE }
+        val titulo = texto(12f, Tema.p1(this), negrilla = true).apply { text = "ARIA"; letterSpacing = 0.3f; typeface = Typeface.MONOSPACE }
         orbe = OrbeView(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(160f), dp(160f)).apply { topMargin = dp(6f) }
             contentDescription = "Hablarle a Aria"
             isClickable = true
             setOnClickListener { if (!ocupado && !escuchando) escuchar() }
         }
-        estado = texto(13f, R.color.tenue).apply { text = "Un segundo…" } // "Te escucho" solo cuando el micrófono ya graba
-        tu = texto(14f, R.color.texto).apply { visibility = View.GONE }
-        respuesta = texto(17f, R.color.claro).apply { visibility = View.GONE }
-        hechos = texto(13f, R.color.dorado).apply { visibility = View.GONE; gravity = Gravity.START }
+        estado = texto(13f, Tema.tenue(this)).apply { text = "Un segundo…" } // "Te escucho" solo cuando el micrófono ya graba
+        tu = texto(14f, Tema.texto(this)).apply { visibility = View.GONE }
+        respuesta = texto(17f, Tema.claro(this)).apply { visibility = View.GONE }
+        hechos = texto(13f, Tema.p1(this)).apply { visibility = View.GONE; gravity = Gravity.START }
         listOf(titulo, orbe, estado, tu, respuesta, hechos).forEach { columna.addView(it) }
         setContentView(columna)
         window.setLayout(ancho, LinearLayout.LayoutParams.WRAP_CONTENT)
@@ -273,8 +278,8 @@ class BurbujaActivity : Activity() {
             val r = try { pedir(app) } catch (e: Exception) { null }
             val res = leerRespuesta(r?.codigo ?: 0, r?.json)
             val entendido = leerDicho(r?.json)
-            // la última respuesta queda en el widget aunque el panel ya se haya cerrado
-            if (res is Resultado.Bien) { Api.guardarUltima(app, res.texto); AriaWidget.pintar(app) }
+            if (res is Resultado.Bien) { Api.guardarUltima(app, res.texto) }
+            if (Tema.guardar(app, r?.json?.optJSONObject("tema"))) { AriaWidget.pintar(app); BurbujaServicio.repintar(app) }
             principal.post {
                 if (isFinishing || isDestroyed) return@post
                 ocupado = false

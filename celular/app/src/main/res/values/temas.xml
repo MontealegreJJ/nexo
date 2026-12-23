@@ -8,4 +8,10 @@
         <item name="android:backgroundDimAmount">0.35</item>
         <item name="android:windowIsFloating">true</item>
     </style>
+    <style name="OrbeCuadro">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:scaleType">fitCenter</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
 </resources>

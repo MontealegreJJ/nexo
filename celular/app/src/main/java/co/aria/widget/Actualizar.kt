@@ -37,6 +37,7 @@ class Actualizar(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                 r.codigo == 200 -> {
                     p.edit().putString("ultimo", r.json.toString()).putLong("traido", System.currentTimeMillis())
                         .putBoolean("sin_conexion", false).apply()
+                    if (Tema.guardar(ctx, r.json.optJSONObject("resumen")?.optJSONObject("tema"))) BurbujaServicio.repintar(ctx)
                     true
                 }
                 else -> { p.edit().putBoolean("sin_conexion", true).apply(); false }

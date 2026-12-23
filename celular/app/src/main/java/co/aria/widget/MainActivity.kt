@@ -3,11 +3,15 @@ package co.aria.widget
 import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
+import android.content.Intent
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -25,15 +29,18 @@ class MainActivity : Activity() {
     private lateinit var codigo: TextView
     private lateinit var texto: TextView
     private lateinit var boton: Button
+    private lateinit var burbuja: Button
+    private var pidiendoPermiso = false
     private var revisando = false
 
     override fun onCreate(estado: Bundle?) {
         super.onCreate(estado)
         val dp = resources.displayMetrics.density
-        titulo = TextView(this).apply { textSize = 14f; letterSpacing = 0.3f; typeface = Typeface.MONOSPACE; setTextColor(getColor(R.color.dorado)); text = "ARIA" }
+        titulo = TextView(this).apply { textSize = 14f; letterSpacing = 0.3f; typeface = Typeface.MONOSPACE; setTextColor(Tema.p1(this@MainActivity)); text = "ARIA" }
         codigo = TextView(this).apply { textSize = 44f; letterSpacing = 0.2f; typeface = Typeface.MONOSPACE; setTextColor(getColor(R.color.claro)); gravity = Gravity.CENTER }
         texto = TextView(this).apply { textSize = 16f; setTextColor(getColor(R.color.texto)); gravity = Gravity.CENTER }
         boton = Button(this).apply { setTextColor(getColor(R.color.claro)); setBackgroundResource(R.drawable.boton); isAllCaps = false; textSize = 16f }
+        burbuja = Button(this).apply { setTextColor(getColor(R.color.claro)); setBackgroundResource(R.drawable.boton); isAllCaps = false; textSize = 16f; visibility = View.GONE; setOnClickListener { tocarBurbuja() } }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -43,18 +50,39 @@ class MainActivity : Activity() {
             addView(codigo, LinearLayout.LayoutParams(-1, -2).apply { topMargin = (24 * dp).toInt() })
             addView(texto, LinearLayout.LayoutParams(-1, -2).apply { topMargin = (16 * dp).toInt() })
             addView(boton, LinearLayout.LayoutParams(-1, (52 * dp).toInt()).apply { topMargin = (28 * dp).toInt() })
+            addView(burbuja, LinearLayout.LayoutParams(-1, (52 * dp).toInt()).apply { topMargin = (12 * dp).toInt() })
         })
     }
 
     override fun onResume() {
         super.onResume()
         if (Api.vinculado(this)) listo() else pedirCodigo()
+        // volvió de los ajustes de Android con el permiso dado: se pone de una
+        if (pidiendoPermiso) { pidiendoPermiso = false; if (Settings.canDrawOverlays(this)) BurbujaServicio.prender(this) }
+        pintarBurbuja()
     }
 
     override fun onPause() {
         super.onPause()
         revisando = false
         hilo.removeCallbacksAndMessages(null)
+    }
+
+    // ---------- la burbuja sobre cualquier app ----------
+    private fun pintarBurbuja() {
+        burbuja.visibility = if (Api.vinculado(this)) View.VISIBLE else View.GONE
+        burbuja.text = if (BurbujaServicio.puesta(this) && Settings.canDrawOverlays(this)) "Quitar la burbuja" else "Poner la burbuja en todas las apps"
+    }
+
+    private fun tocarBurbuja() {
+        if (!Settings.canDrawOverlays(this)) {
+            pidiendoPermiso = true
+            texto.text = "Prende el permiso de Aria Widget y vuelve aquí."
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            return
+        }
+        if (BurbujaServicio.puesta(this)) BurbujaServicio.apagar(this) else BurbujaServicio.prender(this)
+        pintarBurbuja()
     }
 
     private fun pedirCodigo() {
@@ -104,6 +132,7 @@ class MainActivity : Activity() {
         Actualizar.programar(this)
         Actualizar.ahora(this)
         codigo.text = "✓"
+        pintarBurbuja()
         val manager = getSystemService(AppWidgetManager::class.java)
         val puestos = manager.getAppWidgetIds(ComponentName(this, AriaWidget::class.java)).isNotEmpty()
         if (puestos) {

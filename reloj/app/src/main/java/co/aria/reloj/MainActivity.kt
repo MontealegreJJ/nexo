@@ -23,6 +23,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.wear.tiles.TileService
 import org.json.JSONObject
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -37,8 +38,6 @@ class MainActivity : Activity() {
         const val EXTRA_ESCUCHAR = "escuchar"
         private const val PEDIR_VOZ = 7
         private const val PEDIR_MICROFONO = 8
-        private const val DORADO = 0xFFFFB020.toInt()
-        private const val NARANJA = 0xFFF59E0B.toInt()
         private const val GRIS = 0xFF9CA3AF.toInt()
     }
 
@@ -76,20 +75,20 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(margen, dp(22f), margen, dp(34f))
         }
-        titulo = texto(12f, DORADO, true).apply { text = "A R I A"; typeface = Typeface.MONOSPACE; letterSpacing = 0.1f }
+        titulo = texto(12f, Tema.p1(this@MainActivity), true).apply { text = "A R I A"; typeface = Typeface.MONOSPACE; letterSpacing = 0.1f }
         estado = texto(12f, GRIS)
         tu = texto(12f, GRIS).apply { visibility = View.GONE }
         respuesta = texto(15f, Color.WHITE).apply { visibility = View.GONE }
-        acciones = texto(11f, DORADO).apply { visibility = View.GONE }
-        val lado = (resources.displayMetrics.widthPixels * 0.56f).toInt()
+        acciones = texto(11f, Tema.p1(this@MainActivity)).apply { visibility = View.GONE }
+        val lado = (resources.displayMetrics.widthPixels * 0.66f).toInt()
         orbe = OrbeView(this).apply {
             layoutParams = LinearLayout.LayoutParams(lado, lado).apply { gravity = Gravity.CENTER_HORIZONTAL }
             contentDescription = "Hablar con Aria"
             isClickable = true
         }
         secundario = Button(this).apply {
-            background = GradientDrawable().apply { cornerRadius = dp(16f).toFloat(); setStroke(dp(1f), DORADO); setColor(Color.TRANSPARENT) }
-            setTextColor(DORADO); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f); isAllCaps = false
+            background = GradientDrawable().apply { cornerRadius = dp(16f).toFloat(); setStroke(dp(1f), Tema.p1(this@MainActivity)); setColor(Color.TRANSPARENT) }
+            setTextColor(Tema.p1(this@MainActivity)); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f); isAllCaps = false
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34f)).apply { topMargin = dp(8f); gravity = Gravity.CENTER_HORIZONTAL }
             visibility = View.GONE
         }
@@ -110,6 +109,24 @@ class MainActivity : Activity() {
             }
         }
         empezar(intent)
+        principal.postDelayed({ if (!ocupado && !isDestroyed) traerTema() }, 1500)
+    }
+
+    /** El color de la app: se pregunta al abrir y llega también con cada respuesta. */
+    private fun ponerTema(tema: JSONObject?) {
+        if (!Tema.guardar(this, tema)) return
+        val c = Tema.p1(this)
+        titulo.setTextColor(c); acciones.setTextColor(c); secundario.setTextColor(c)
+        (secundario.background as? GradientDrawable)?.setStroke(dp(1f), c)
+        orbe.retenir()
+        TileService.getUpdater(this).requestUpdate(AriaTile::class.java)
+    }
+    private fun traerTema() {
+        if (!Api.vinculado(this)) return
+        hilo.execute {
+            val r = try { Api.pedir(this, JSONObject().put("accion", "hoy"), 15) } catch (e: Exception) { null }
+            principal.post { if (!isDestroyed) ponerTema(r?.json?.optJSONObject("tema")) }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -286,6 +303,7 @@ class MainActivity : Activity() {
             val r = try { Api.pedir(this, JSONObject().put("accion", "hablar").put("texto", dicho)) } catch (e: Exception) { null }
             principal.post {
                 ocupado = false; orbe.modo = OrbeView.Modo.REPOSO
+                ponerTema(r?.json?.optJSONObject("tema"))
                 when {
                     r == null -> { mostrar("No me pude conectar. Revisa el internet del reloj o del celular.", null); vibrar(longArrayOf(0, 200)) }
                     r.codigo == 401 && !r.json.optBoolean("vinculado", true) -> { Api.ponerVinculado(this, false); modoVincular() }

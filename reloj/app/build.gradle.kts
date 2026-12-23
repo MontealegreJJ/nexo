@@ -11,8 +11,8 @@ android {
         applicationId = "co.aria.reloj"
         minSdk = 30          // Wear OS 3 o más nuevo (el Galaxy Watch8 trae Wear OS 6)
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
     }
     buildTypes {
         release { isMinifyEnabled = false }
