@@ -130,7 +130,7 @@ export function ordenar(D, o) {
       const a = otros[0];
       for (const t of otros.slice(1)) poner('turnos', t, null);
       poner('turnos', a || null, a ? { ...a, ...nuevo, finReal: null } : { id: uid(), tipo: 'dominos', fecha: dia, ...nuevo });
-      return fin(`${cap(cuando(dia))} trabajas de ${T.rango(T.hm(ini), T.hm(hf))}`);
+      return fin(`${cuando(dia)} trabajas de ${T.rango(T.hm(ini), T.hm(hf))}`);
     }
     case 'sin_turno': {
       const dia = f || h, ts = (D.turnos || []).filter((t) => t.fecha === dia && (t.tipo || 'dominos') === 'dominos');

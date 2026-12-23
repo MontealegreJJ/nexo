@@ -1,17 +1,32 @@
 #!/bin/sh
-# Empaqueta los cálculos de plata de la app (js/finanzas.js y lo que usa) para la función "reloj".
-# Sin npx sirve igual `deno bundle --format esm -o app.js entrada-app.js` (y poner el banner a mano).
-# Correr cada vez que cambie js/finanzas.js, js/gastos.js, js/store.js, js/util.js o js/nomina.js, y volver a desplegar "reloj".
+# Empaqueta las cuentas de la app (plata y agenda) para la función "reloj" → app.js, y la función → dist/index.js.
+# Correr cada vez que cambie js/finanzas.js, gastos.js, agenda.js, tiempo.js, store.js, util.js o nomina.js, y desplegar
+# de nuevo "reloj" con 4 archivos: index.js (dist/index.js), ia.ts, shim.ts y app.js. Cada uno debe pesar menos de 64 KB.
+# shim.ts va aparte y se importa ANTES que app.js: si se empaqueta dentro de index.js, app.js carga primero y falla.
+# Necesita deno: DENO=ruta/deno.exe sh armar-app.sh (TMP y TEMP en el mismo disco que DENO_DIR).
+set -e
 cd "$(dirname "$0")"
-cat > /tmp/entrada-app.js <<'JS'
-// solo lo que usa index.ts (así el paquete cabe en el límite de 64 KB del despliegue)
-import { cajaHoy, cajaPorBolsillo, consejos, deudaPorPeriodo, estadoTarjeta, resumenMes, saldoDeuda } from '__JS__/finanzas.js';
-import { puedoGastar, revisarGasto } from '__JS__/gastos.js';
-import { moverPeriodo } from '__JS__/util.js';
+DENO=${DENO:-deno}
+E=../../../js/_entrada-reloj.js
+trap 'rm -f "$E"' EXIT
+cat > "$E" <<'JS'
+import { cajaHoy, cajaPorBolsillo, consejos, deudaPorPeriodo, estadoTarjeta, resumenMes, saldoDeuda } from './finanzas.js';
+import { puedoGastar, revisarGasto } from './gastos.js';
+import { ordenar, queSeMovio, juntar } from './agenda.js';
+import { moverPeriodo } from './util.js';
 export const F = { cajaHoy, cajaPorBolsillo, consejos, deudaPorPeriodo, estadoTarjeta, resumenMes, saldoDeuda, puedoGastar, revisarGasto };
+export const G = { ordenar, queSeMovio, juntar };
 export const U = { moverPeriodo };
-export { categoria } from '__JS__/store.js';
+export { categoria } from './store.js';
 JS
-sed -i "s#__JS__#$(cd ../../../js && pwd)#g" /tmp/entrada-app.js
-npx --yes esbuild@0.24 /tmp/entrada-app.js --bundle --format=esm --platform=neutral --outfile=app.js \
-  --banner:js="// GENERADO con armar-app.sh desde js/ de la app (no editar a mano)." --log-level=warning
+"$DENO" bundle --quiet --minify --format esm --platform browser -o app.js "$E"
+"$DENO" bundle --quiet --minify --format esm --platform deno --external 'npm:*' --external './ia.ts' --external './shim.ts' --external './app.js' -o dist/index.js index.ts
+python - <<'PY'
+import re
+for p in ('app.js', 'dist/index.js'):  # Deno escribe las tildes como \xE9: volverlas letra para que pese menos
+    s = open(p, encoding='utf-8', newline='').read()
+    s = re.sub(r'(?<!\\)((?:\\\\)*)\\(?:x([0-9A-Fa-f]{2})|u([0-9A-Fa-f]{4}))', lambda m: m[1] + chr(int(m[2] or m[3], 16)) if int(m[2] or m[3], 16) >= 0xA1 and not 0x300 <= int(m[2] or m[3], 16) <= 0x36f and not 0x2028 <= int(m[2] or m[3], 16) <= 0x2029 and not 0xD800 <= int(m[2] or m[3], 16) <= 0xDFFF else m[0], s)
+    if p == 'app.js': s = '// GENERADO con armar-app.sh desde js/ de la app (no editar a mano).\n' + s
+    open(p, 'w', encoding='utf-8', newline='').write(s)
+    print(p, len(s.encode()), 'bytes de 65536')
+PY
