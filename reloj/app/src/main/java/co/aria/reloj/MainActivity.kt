@@ -20,6 +20,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -29,7 +30,8 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
- * Aria en el reloj: tocas el botón, hablas, y Aria (en la nube) te responde en la pantalla y en voz alta.
+ * Aria en el reloj: solo el orbe, a pantalla completa. Lo tocas, hablas, y Aria (en la nube) te responde en voz alta.
+ * Lo que dice sale como subtítulo abajo y se quita solo; mantener oprimido el orbe trae lo hablado hoy.
  * Si el reloj no está vinculado, muestra un código de 6 números para escribir en la app del celular
  * (Ajustes → Aria en el reloj).
  */
@@ -50,7 +52,9 @@ class MainActivity : Activity() {
     private var revisando: Runnable? = null
 
     private lateinit var scroll: ScrollView
-    private lateinit var titulo: TextView
+    private lateinit var columna: LinearLayout
+    private var vinculando = false
+    private val quitar = Runnable { ocultar() }
     private lateinit var estado: TextView
     private lateinit var tu: TextView
     private lateinit var respuesta: TextView
@@ -69,33 +73,36 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val margen = (resources.displayMetrics.widthPixels * 0.12f).toInt() // pantalla redonda
-        val columna = LinearLayout(this).apply {
+        val ancho = resources.displayMetrics.widthPixels
+        val margen = (ancho * 0.14f).toInt() // pantalla redonda
+        columna = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(margen, dp(22f), margen, dp(34f))
         }
-        titulo = texto(12f, Tema.p1(this@MainActivity), true).apply { text = "A R I A"; typeface = Typeface.MONOSPACE; letterSpacing = 0.1f }
         estado = texto(12f, GRIS)
         tu = texto(12f, GRIS).apply { visibility = View.GONE }
         respuesta = texto(15f, Color.WHITE).apply { visibility = View.GONE }
-        acciones = texto(11f, Tema.p1(this@MainActivity)).apply { visibility = View.GONE }
-        val lado = (resources.displayMetrics.widthPixels * 0.66f).toInt()
-        orbe = OrbeView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(lado, lado).apply { gravity = Gravity.CENTER_HORIZONTAL }
-            contentDescription = "Hablar con Aria"
-            isClickable = true
-        }
+        acciones = texto(12f, Tema.p1(this@MainActivity)).apply { visibility = View.GONE }
+        orbe = OrbeView(this).apply { contentDescription = "Hablar con Aria"; isClickable = true }
         secundario = Button(this).apply {
             background = GradientDrawable().apply { cornerRadius = dp(16f).toFloat(); setStroke(dp(1f), Tema.p1(this@MainActivity)); setColor(Color.TRANSPARENT) }
-            setTextColor(Tema.p1(this@MainActivity)); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f); isAllCaps = false
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34f)).apply { topMargin = dp(8f); gravity = Gravity.CENTER_HORIZONTAL }
+            setTextColor(Tema.p1(this@MainActivity)); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); isAllCaps = false
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40f)).apply { topMargin = dp(8f); gravity = Gravity.CENTER_HORIZONTAL }
             visibility = View.GONE
         }
-        listOf(titulo, orbe, estado, tu, respuesta, acciones, secundario).forEach { columna.addView(it) }
-        scroll = ScrollView(this).apply { setBackgroundColor(Color.BLACK); isFocusable = true; isFocusableInTouchMode = true; addView(columna) }
-        setContentView(scroll)
-        scroll.requestFocus() // así la bisel/corona del reloj desplaza el texto
+        listOf(estado, tu, respuesta, acciones, secundario).forEach { columna.addView(it) }
+        columna.setPadding(margen, dp(20f), margen, dp(34f))
+        scroll = ScrollView(this).apply {
+            isFocusable = true; isFocusableInTouchMode = true; visibility = View.GONE
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x00000000, 0xE6000000.toInt(), Color.BLACK))
+            addView(columna)
+            setOnTouchListener { _, _ -> principal.removeCallbacks(quitar); principal.postDelayed(quitar, 12_000); false } // si lo estás leyendo, no se quita
+        }
+        setContentView(FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            addView(orbe, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            addView(scroll, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, (ancho * 0.52f).toInt(), Gravity.BOTTOM))
+        })
 
         tts = TextToSpeech(this) { st ->
             if (st == TextToSpeech.SUCCESS) {
@@ -105,7 +112,7 @@ class MainActivity : Activity() {
                 if (ttsListo) locutor = Locutor(this, t,
                     nivel = { orbe.nivelObjetivo = it },
                     alEmpezar = { simulado -> orbe.modo = OrbeView.Modo.HABLANDO; orbe.simular = simulado },
-                    alTerminar = { if (!ocupado) orbe.modo = OrbeView.Modo.REPOSO })
+                    alTerminar = { if (!ocupado) orbe.modo = OrbeView.Modo.REPOSO; ocultarEn(3500) })
             }
         }
         empezar(intent)
@@ -116,7 +123,7 @@ class MainActivity : Activity() {
     private fun ponerTema(tema: JSONObject?) {
         if (!Tema.guardar(this, tema)) return
         val c = Tema.p1(this)
-        titulo.setTextColor(c); acciones.setTextColor(c); secundario.setTextColor(c)
+        acciones.setTextColor(c); secundario.setTextColor(c)
         (secundario.background as? GradientDrawable)?.setStroke(dp(1f), c)
         orbe.retenir()
         TileService.getUpdater(this).requestUpdate(AriaTile::class.java)
@@ -163,7 +170,10 @@ class MainActivity : Activity() {
 
     // ---------- vincular ----------
     private fun modoVincular() {
-        tu.visibility = View.GONE; acciones.visibility = View.GONE
+        vinculando = true
+        principal.removeCallbacks(quitar)
+        alto(FrameLayout.LayoutParams.MATCH_PARENT)
+        tu.visibility = View.GONE; acciones.visibility = View.GONE; estado.visibility = View.VISIBLE
         respuesta.visibility = View.VISIBLE
         respuesta.text = "Pidiendo código…"
         estado.text = "Vincula este reloj"
@@ -219,22 +229,46 @@ class MainActivity : Activity() {
         respuesta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f); respuesta.typeface = Typeface.DEFAULT
         vibrar(longArrayOf(0, 60, 80, 60))
         modoHablar()
+        tu.text = ""
         mostrar("Listo, jefe. Ya puedes hablarme desde el reloj.", null, decir = true)
     }
 
     // ---------- hablar ----------
     private fun modoHablar() {
-        estado.text = "Toca el orbe y habla"
+        vinculando = false
+        alto((resources.displayMetrics.widthPixels * 0.52f).toInt())
+        secundario.visibility = View.GONE
+        ocultar()
         orbe.visibility = View.VISIBLE
         orbe.modo = OrbeView.Modo.REPOSO
         orbe.setOnClickListener { if (!ocupado) escuchar() }
-        secundario.visibility = View.VISIBLE
-        secundario.text = "Lo de hoy"
-        secundario.setOnClickListener { verHoy() }
+        orbe.setOnLongClickListener { if (!ocupado) verHoy(); true }
+    }
+
+    // ---------- subtítulo: aparece sobre el orbe y se quita solo ----------
+    private fun alto(px: Int) {
+        scroll.layoutParams = scroll.layoutParams.apply { height = px }
+        val lleno = px == FrameLayout.LayoutParams.MATCH_PARENT
+        columna.setPadding(columna.paddingLeft, dp(if (lleno) 40f else 20f), columna.paddingRight, dp(34f))
+    }
+    private fun ocultar() { if (!vinculando) scroll.visibility = View.GONE }
+    private fun ocultarEn(ms: Long) { principal.removeCallbacks(quitar); if (!vinculando) principal.postDelayed(quitar, ms) }
+    private fun subtitulo() {
+        principal.removeCallbacks(quitar)
+        scroll.visibility = View.VISIBLE
+        scroll.requestFocus() // así el bisel o la corona del reloj desplaza el texto
+        scroll.post { scroll.scrollTo(0, 0) }
+    }
+    /** Un aviso corto ("No te escuché"): se ve unos segundos y queda solo el orbe. */
+    private fun aviso(t: String) {
+        tu.visibility = View.GONE; respuesta.visibility = View.GONE; acciones.visibility = View.GONE
+        estado.visibility = View.VISIBLE; estado.text = t
+        subtitulo(); ocultarEn(4000)
     }
 
     private fun escuchar() {
         locutor?.parar() ?: tts?.stop()
+        ocultar()
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-CO")
@@ -252,29 +286,29 @@ class MainActivity : Activity() {
         if (requestCode != PEDIR_VOZ) return
         val dicho = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
         if (resultCode == RESULT_OK && !dicho.isNullOrEmpty()) enviar(dicho)
-        else { estado.text = "No te escuché. Toca el orbe y habla"; orbe.modo = OrbeView.Modo.REPOSO }
+        else { aviso("No te escuché. Toca el orbe y habla"); orbe.modo = OrbeView.Modo.REPOSO }
     }
 
     private fun escucharAqui() {
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) { estado.text = "Este reloj no tiene dictado por voz"; return }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) { aviso("Este reloj no tiene dictado por voz"); return }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), PEDIR_MICROFONO); return
         }
         val r = reconocedor ?: SpeechRecognizer.createSpeechRecognizer(this).also { reconocedor = it }
         r.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(p: Bundle?) { estado.text = "Te escucho…"; orbe.modo = OrbeView.Modo.ESCUCHANDO }
+            override fun onReadyForSpeech(p: Bundle?) { orbe.modo = OrbeView.Modo.ESCUCHANDO }
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(v: Float) { orbe.nivelObjetivo = ((v + 2f) / 12f).coerceIn(0f, 1f) }
             override fun onBufferReceived(b: ByteArray?) {}
-            override fun onEndOfSpeech() { estado.text = "Un momento…" }
-            override fun onError(e: Int) { orbe.modo = OrbeView.Modo.REPOSO; estado.text = "No te escuché. Toca el orbe y habla" }
+            override fun onEndOfSpeech() { orbe.modo = OrbeView.Modo.PENSANDO }
+            override fun onError(e: Int) { orbe.modo = OrbeView.Modo.REPOSO; aviso("No te escuché. Toca el orbe y habla") }
             override fun onResults(b: Bundle?) {
                 orbe.modo = OrbeView.Modo.REPOSO
                 val dicho = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()
-                if (!dicho.isNullOrEmpty()) enviar(dicho) else estado.text = "No te escuché. Toca el orbe y habla"
+                if (!dicho.isNullOrEmpty()) enviar(dicho) else aviso("No te escuché. Toca el orbe y habla")
             }
             override fun onPartialResults(b: Bundle?) {
-                b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let { tu.visibility = View.VISIBLE; tu.text = it }
+                b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let { estado.visibility = View.GONE; respuesta.visibility = View.GONE; acciones.visibility = View.GONE; tu.visibility = View.VISIBLE; tu.text = it; subtitulo() }
             }
             override fun onEvent(t: Int, b: Bundle?) {}
         })
@@ -289,15 +323,14 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == PEDIR_MICROFONO) {
             if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) escucharAqui()
-            else estado.text = "Sin permiso del micrófono no te puedo escuchar"
+            else aviso("Sin permiso del micrófono no te puedo escuchar")
         }
     }
 
     private fun enviar(dicho: String) {
         ocupado = true
-        tu.visibility = View.VISIBLE; tu.text = "“$dicho”"
-        respuesta.visibility = View.GONE; acciones.visibility = View.GONE
-        estado.text = "Pensando…"
+        tu.text = "“$dicho”"
+        ocultar() // mientras piensa, solo el orbe girando
         orbe.modo = OrbeView.Modo.PENSANDO
         hilo.execute {
             val r = try { Api.pedir(this, JSONObject().put("accion", "hablar").put("texto", dicho)) } catch (e: Exception) { null }
@@ -315,27 +348,29 @@ class MainActivity : Activity() {
     }
 
     private fun mostrar(texto: String, lista: org.json.JSONArray?, decir: Boolean = false) {
-        estado.text = "Toca el orbe y habla"
+        estado.visibility = View.GONE
+        tu.visibility = if (tu.text.isNullOrEmpty()) View.GONE else View.VISIBLE
         respuesta.visibility = View.VISIBLE
         respuesta.text = texto
         val hechos = (0 until (lista?.length() ?: 0)).mapNotNull { lista?.optJSONObject(it) }.map { "✓ ${it.optString("titulo")}\n${it.optString("detalle")}" }
         acciones.visibility = if (hechos.isEmpty()) View.GONE else View.VISIBLE
         acciones.text = hechos.joinToString("\n\n")
-        scroll.post { scroll.smoothScrollTo(0, 0) }
+        subtitulo()
+        ocultarEn(8_000L + texto.length * 90L) // de respaldo, por si no habla; al terminar de hablar se quita antes
         if (decir && ttsListo) locutor?.decir(texto) ?: tts?.speak(texto, TextToSpeech.QUEUE_FLUSH, null, "aria")
     }
 
     private fun verHoy() {
-        estado.text = "Trayendo lo de hoy…"
+        vibrar(longArrayOf(0, 30)); orbe.modo = OrbeView.Modo.PENSANDO; tu.text = ""
         hilo.execute {
             val r = try { Api.pedir(this, JSONObject().put("accion", "hoy"), 20) } catch (e: Exception) { null }
             principal.post {
+                if (!ocupado) orbe.modo = OrbeView.Modo.REPOSO
                 val vista = r?.json?.optJSONArray("vista")
                 if (vista == null || vista.length() == 0) { mostrar(r?.json?.optString("error")?.takeIf { it.isNotEmpty() } ?: "Hoy no hemos hablado desde el reloj.", null); return@post }
                 val lineas = (0 until vista.length()).map { vista.getJSONObject(it) }.joinToString("\n\n") {
                     when (it.optString("de")) { "yo" -> "Tú: ${it.optString("texto")}"; "accion" -> "✓ ${it.optString("texto")}"; else -> it.optString("texto") }
                 }
-                tu.visibility = View.GONE
                 mostrar(lineas, null)
             }
         }

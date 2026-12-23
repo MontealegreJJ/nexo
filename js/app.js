@@ -22,6 +22,7 @@ import * as Sa from './salud.js';
 import * as Rs from './resumen.js';
 import * as U from './ubicacion.js';
 import * as Mo from './moto.js';
+import * as Mando from './mando.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -88,8 +89,12 @@ function abrirMenu(elige = null) {
 }
 $('#barra').addEventListener('click', (e) => { if (e.target.closest('[data-menu]')) abrirMenu(); });
 
+// páginas donde se ve la charla: ahí Aria contesta sin cambiarte de sitio
+const CON_CHARLA = ['inicio', 'aria', 'chat', 'tablero'];
+
 function render() {
   const { r } = ruta();
+  if (r === 'inicio' && pintar.ultima === 'inicio' && render.grupo === 'inicio' && $('#mando')) { pintarMando(); return; }
   const grupo = GRUPO[r] || r;
   const cambia = render.grupo && grupo !== render.grupo && !['nuevo', 'voz'].includes(r);
   const ia = ORDEN.indexOf(render.grupo), ib = ORDEN.indexOf(grupo);
@@ -130,9 +135,12 @@ function pintar(viaje) {
   document.body.classList.toggle('en-aria', r === 'aria');
   document.body.classList.toggle('en-chat', r === 'chat');
   document.body.classList.toggle('en-tablero', r === 'tablero');
+  document.body.classList.toggle('en-mando', f === vInicio);
+  document.body.dataset.pag = r;
   view.classList.remove('arrastrando');
   view.style.transition = ''; view.style.transform = ''; view.style.opacity = '';
   view.innerHTML = f(id);
+  ubicarOrbe();
   if (viaje === 'zoom') {
     const s = salto || { x: innerWidth / 2, y: innerHeight - 60 };
     const caja = view.getBoundingClientRect();
@@ -149,8 +157,8 @@ function pintar(viaje) {
   window.scrollTo(0, y);
   contar();
   pintarMenu(r);
-  if (!['aria', 'chat', 'tablero'].includes(r)) ariaSalir();
-  if (r !== 'aria') ariaMicApagar();
+  if (!CON_CHARLA.includes(r)) ariaSalir();
+  if (!['aria', 'inicio'].includes(r)) ariaMicApagar();
   montar[r]?.(id);
 }
 
@@ -714,7 +722,8 @@ function avisoPresupuesto(m) {
 }
 
 // ---------- INICIO ----------
-function vInicio() {
+// Los datos de la portada (el centro de mando; lo dibuja mando.js)
+function datosMando() {
   const D = S.get();
   const h = hoy(), per = h.slice(0, 7);
   const R = F.resumenMes(D, per);
@@ -722,8 +731,6 @@ function vInicio() {
   const caja = bols ? bols.total : null;
   const cons = F.consejos(D).filter((c) => c.clave !== 'tope'); // los topes de presupuesto ya salen en los avisos
   const al = F.alertas(D).filter((a) => !(cons.some((c) => c.clave === 'pagar') && /^Pagar /.test(a.texto)) && !(cons.some((c) => c.clave === 'cupo') && /% del cupo/.test(a.texto)));
-  const hora = new Date().getHours();
-  const saludo = hora < 12 ? 'Buenos días' : hora < 19 ? 'Buenas tardes' : 'Buenas noches';
   const nuevo = !D.tarjetas.length && !D.fijos.length && !D.movimientos.length && !(D.desprendibles || []).length;
   const diasRest = diasMes(...per.split('-').map(Number)) - Number(h.slice(8)) + 1;
   const base = caja !== null ? Math.min(caja, R.queda) : R.queda;
@@ -740,85 +747,52 @@ function vInicio() {
 
   const pic = F.picapMes(D, per);
   const ya = (D.turnos || []).length || (D.tareas || []).length ? T.ahora(D) : null;
-  const nomB = (x) => (['tarea', 'evento', 'turno', 'comida', 'traslado'].includes(x.tipo) ? x.titulo : T.TIPOS[x.tipo]?.nombre || x.titulo);
   const meDeben = sum(D.deudas.filter((d) => d.tipo === 'meDeben'), F.saldoDeuda);
   const debo = sum(D.deudas.filter((d) => d.tipo === 'yoDebo'), F.saldoDeuda);
   const ultimos = [...D.movimientos].filter((m) => !m.previa).sort((a, b) => b.fecha.localeCompare(a.fecha) || b.creado - a.creado).slice(0, 5);
 
-  return `
-  <a class="saludo saludo-aria" href="#aria"><i class="orbe-mini"></i><span><h1>${saludo}${D.ajustes.nombre ? ', ' + esc(D.ajustes.nombre) : ''}</h1><p>${fechaBonita(h, { dia: true })} · Toca para hablarme</p></span></a>
-
-  <form class="rapido" id="rapido">${ic('rayo')}<input id="rapido-in" autocomplete="off" placeholder="Anota rápido: 25k almuerzo nu">${vozDisponible ? `<button type="button" class="mic" id="rapido-mic" aria-label="Dictar">${ic('mic')}</button>` : ''}<button aria-label="Anotar">${ic('enviar')}</button></form>
-  <p class="pista" id="rapido-pista">Gastos, ingresos, préstamos y abonos en una sola línea.</p>
-
-  ${nuevo ? `<section class="card bienvenida"><h3>Empecemos</h3>
+  const items = A.vista();
+  let desde = -1;
+  items.forEach((it, k) => { if (it.de === 'yo') desde = k; });
+  const avisos = `${nuevo ? `<section class="card bienvenida"><h3>Empecemos</h3>
     <label class="btn primario ancho">${ic('subir')} Cargar mis datos<input type="file" accept=".json,application/json" data-cargar-datos hidden></label>
     <p class="muted chico">Si tienes tu archivo de datos (nómina, tarjetas, gastos fijos y deudas), cárgalo aquí. Si no:</p>
     <ol><li><a href="#tarjetas">Agrega tus tarjetas</a> con su día de corte y de pago.</li>
     <li><a href="#nomina">Sube tu último desprendible</a> para saber tu sueldo, y <a href="#plan">pon tus gastos fijos</a> (arriendo, celular, suscripciones…).</li>
-    <li>Anota lo que gastes con la línea de arriba o el botón <b>+</b>.</li></ol></section>` : ''}
-
-  <section class="card resumen">
-    ${caja !== null ? `<div class="fila"><span class="muted">Tienes hoy</span><a href="#movimientos" class="muted chico">${nombreMes(per)}</a></div>
-    <div class="cifra ${caja < 0 ? 'rojo' : ''}" data-cuenta="caja" data-v="${Math.round(caja)}">${plata(caja)}</div>
-    <div class="bolsillos">${S.BOLSILLOS.map((b) => `<div class="bolsillo b-${b.id}"><span>${b.nombre}</span><b class="${bols[b.id] < 0 ? 'rojo' : ''}">${plata(bols[b.id])}</b></div>`).join('')}</div>
-    <div class="bols-acc"><button class="btn chico" data-mover-plata>${ic('billetera')} Mover plata</button><button class="btn chico" data-cuadrar-plata>Cuadrar saldos</button></div>
-    <p class="muted chico">Cuando te paguen lo que falta y pagues lo pendiente, terminas el mes con ≈ <b class="${R.queda < 0 ? 'rojo' : ''}">${plata(R.queda)}</b> (antes de comida y gasolina).</p>` : `<div class="fila"><span class="muted">Te queda este mes</span><a href="#movimientos" class="muted chico">${nombreMes(per)}</a></div>
-    <div class="cifra ${R.queda < 0 ? 'rojo' : ''}" data-cuenta="queda" data-v="${Math.round(R.queda)}">${plata(R.queda)}</div>
-    <div class="bols-acc"><button class="btn chico primario" data-cuadrar-plata>${ic('billetera')} Poner cuánto tengo en Efectivo, Nequi y BBVA</button></div>`}
-    ${caja !== null ? (porDia ? `<p class="muted chico">Puedes gastar ≈ <b>${plataCorta(porDia)}</b> al día hasta fin de mes</p>` : '') : R.proyeccion !== null && R.movs.length ? `<p class="muted chico">A este ritmo terminas el mes con <b class="${R.proyeccion < 0 ? 'rojo' : 'verde'}">${plata(R.proyeccion)}</b>${porDia ? ` · puedes gastar ≈ <b>${plataCorta(porDia)}</b> al día` : ''}</p>` : porDia ? `<p class="muted chico">Puedes gastar ≈ <b>${plataCorta(porDia)}</b> al día hasta fin de mes</p>` : ''}
-    <div class="desglose">
-      <div><span>${R.sueldo ? 'Ingresos (sueldo estimado)' : 'Ingresos'}</span><b class="verde">${plata(R.ingresos)}</b></div>
-      <div><span>Efectivo, Nequi y cuenta</span><b>${plata(-R.directo)}</b></div>
-      <div><span>Gastos fijos</span><b>${plata(-R.fijosDirectos)}</b></div>
-      <div><span>Tarjetas (pago de este mes)</span><b>${plata(-R.pagoTarjetas)}</b></div>
-      ${R.prestamosNeto ? `<div><span>Préstamos y abonos</span><b>${plata(R.prestamosNeto, { signo: true })}</b></div>` : ''}
-    </div>
-    ${R.siguiente > 0 ? `<p class="nota-tc">${ic('tarjeta')}<span>El próximo mes ya debes <b>${plata(R.siguiente)}</b> en tarjetas${R.conTarjeta ? ` (este mes llevas ${plata(R.conTarjeta)} con tarjeta)` : ''}.</span></p>` : ''}
-  </section>
-
-  ${ya ? `<a class="card enlace hoy-card" href="#semana"><div class="fila"><h3>${ic('reloj')} Tu día</h3><span class="chico muted">Semana ›</span></div>
-    ${ya.actual ? `<p class="ahora t-${ya.actual.tipo}"><i class="sw"></i><span>Ahora: <b>${esc(nomB(ya.actual))}</b> hasta ${T.hora12(ya.actual.rb)}</span></p>` : ''}
-    ${ya.siguientes.length ? ya.siguientes.map((x) => `<p class="luego t-${x.tipo}"><i class="sw"></i><span>${T.hora12(x.ra)} · ${esc(nomB(x))}</span></p>`).join('') : '<p class="muted chico">Nada más planeado hoy.</p>'}
-  </a>` : ''}
-
-  ${vCorreoInicio()}
-  ${vReportesInicio()}
-  ${vMotoInicio(D)}
-
-  ${cardsInicioExtra(D)}
-
-  ${R.sueldo ? `<a class="card enlace" href="#nomina"><div class="fila"><h3>${ic('billetera')} Sueldo de ${nombreMes(per).split(' ')[0]}</h3><span class="chico muted">Nómina ›</span></div>
-    <div class="fila"><div><small class="muted">Recibido</small><div class="grande">${plata(R.sueldo.recibido)}</div></div><div class="der"><small class="muted">Esperado</small><div class="grande">≈ ${plataCorta(R.sueldo.esperado)}</div></div></div>
-    ${barra(R.sueldo.esperado ? R.sueldo.recibido / R.sueldo.esperado : 0)}</a>` : ''}
-
-  ${(D.metas || []).map((m) => { const P = F.planAhorro(D, m); return `<a class="card enlace" href="#plan"><div class="fila"><h3>${ic('meta')} ${esc(m.nombre)}</h3><span class="chico muted">${Math.round(P.pct * 100)} % ›</span></div>
-    ${barra(P.pct)}<p class="chico muted">Llevas ${plata(P.ahorrado)} de ${plataCorta(m.objetivo)}${P.esteMes.falta ? ` · este mes guarda <b>${plata(P.esteMes.falta)}</b>` : P.esteMes.meta ? ' · este mes ya cumpliste' : ''}</p></a>`; }).join('')}
-
-  ${cardSugerencia()}
-  ${cons.length ? `<section class="card consejos"><h3><i class="orbe-mini"></i> Aria te recomienda</h3>${cons.map((c) => `<a class="consejo ${c.nivel}" ${c.ir ? `href="${c.ir}"` : ''}><i></i><span>${esc(c.texto)}</span></a>`).join('')}</section>` : ''}
-
-  ${al.length ? `<section class="alertas">${al.slice(0, 6).map((a) => `<a class="alerta ${a.nivel}" ${a.ir ? `href="${a.ir}"` : ''}>${ic(a.nivel === 'info' ? 'info' : 'alerta')}<span>${esc(a.texto)}</span></a>`).join('')}${al.length > 6 ? `<p class="muted chico">y ${al.length - 6} avisos más</p>` : ''}</section>` : ''}
-
-  ${proximos.length ? `<section class="card"><h3>Próximos pagos</h3><div class="lista">${proximos.slice(0, 8).map((p) => `
-    <div class="item"><span class="punto" style="background:${p.color || 'var(--muted)'}"></span>
-      <a class="txt" ${p.ir ? `href="${p.ir}"` : ''}><b>${esc(p.nombre)}</b><small class="${p.vencido ? 'rojo' : ''}">${p.vencido ? 'vencido · ' : ''}${fechaRelativa(p.fecha)}</small></a>
-      <span class="val">${plata(p.monto)}</span>
-      ${p.fijo ? `<button class="btn chico" data-pagar-fijo="${p.fijo}">${ic('check')} Pagado</button>` : ''}</div>`).join('')}</div></section>` : ''}
-
-  ${R.presupuesto.length ? `<section class="card"><div class="fila"><h3>Presupuesto</h3><a href="#plan" class="chico">Editar</a></div>
-    ${R.presupuesto.slice(0, 5).map((p) => `<div class="presu"><div class="fila"><span>${categoria(p.cat).nombre}</span><span class="chico"><b>${plataCorta(p.gastado)}</b> de ${plataCorta(p.tope)}</span></div>${barra(p.pct, colorPct(p.pct))}</div>`).join('')}</section>` : ''}
-
-  ${pic.ganado || pic.gasolina ? `<section class="card"><h3>${ic('moto')} Picap este mes</h3><div class="kpis">
-    <div><small>Ganado</small><b class="verde">${plataCorta(pic.ganado)}</b></div><div><small>Gasolina</small><b>${plataCorta(pic.gasolina)}</b></div>
-    <div><small>Moto</small><b>${plataCorta(pic.moto)}</b></div><div><small>Neto</small><b class="${pic.neto < 0 ? 'rojo' : ''}">${plataCorta(pic.neto)}</b></div></div>
-    ${pic.dias ? `<p class="muted chico">${pic.dias} ${pic.dias === 1 ? 'día trabajado' : 'días trabajados'} · ${plataCorta(pic.ganado / pic.dias)} por día en promedio</p>` : ''}</section>` : ''}
-
-  ${meDeben || debo ? `<a class="card fila enlace" href="#deudas"><div><small class="muted">Te deben</small><div class="verde grande">${plata(meDeben)}</div></div><div class="der"><small class="muted">Debes</small><div class="grande">${plata(debo)}</div></div></a>` : ''}
-
-  ${ultimos.length ? `<section class="card"><div class="fila"><h3>Últimos movimientos</h3><a href="#movimientos" class="chico">Ver todos</a></div><div class="lista">${ultimos.map(filaMov).join('')}</div></section>` : ''}
-  `;
+    <li>Anota lo que gastes escribiéndole a Aria aquí mismo, o con el botón <b>+</b>.</li></ol></section>` : ''}${cardSugerencia()}${vCorreoInicio()}${vReportesInicio()}${cardsInicioExtra(D)}`;
+  return { D, R, bols, caja, cons, al, proximos, pic, ya, meDeben, debo, porDia, avisos, colorPct,
+    ultimos: ultimos.map(filaMov).join(''), tab: sessionStorage.getItem('aria.tab') || 'hoy',
+    fecha: new Date().toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/[.,]/g, ''),
+    hora: T.hora12(new Date().getHours() * 60 + new Date().getMinutes()), lugar: U.lugarActual().nombre, estado: ARIA_ESTADOS[ariaEstado],
+    sub: desde >= 0 ? items.slice(desde).map((it, j) => burbujaAria(it, desde + j)).join('') : `<div class="msg ella">${esc(A.saludo())}</div>` };
 }
+const vInicio = () => Mando.html(datosMando());
+
+// Cambió un dato: se repintan los paneles, pero no la charla ni lo que estés escribiendo
+function pintarMando() {
+  if (!$('#mando')) return;
+  const nuevo = document.createElement('template');
+  nuevo.innerHTML = vInicio();
+  for (const id of Mando.PARTES) {
+    const a = document.getElementById(id), b = nuevo.content.getElementById(id);
+    if (a && b && a.innerHTML !== b.innerHTML) a.innerHTML = b.innerHTML;
+  }
+  const hud = $('#m-hud'), clima = $('#hud-clima')?.textContent;
+  if (hud) { hud.innerHTML = nuevo.content.getElementById('m-hud').innerHTML; if (clima) $('#hud-clima').textContent = clima; }
+  ponerTema(S.get().ajustes.tema);
+  contar(); ubicarOrbe();
+}
+// En la portada el orbe va en el centro del aro del día, y sube y baja con la página
+function ubicarOrbe() {
+  const el = $('#m-orbe'), n = $('#nucleo');
+  if (!el) return;
+  let x = 0, y = 0;
+  for (let e = el; e; e = e.offsetParent) { x += e.offsetLeft; y += e.offsetTop; } // offset*: no lo mueven las animaciones de entrada
+  n.style.setProperty('--mx', `${x + el.offsetWidth / 2}px`);
+  n.style.setProperty('--my', `${document.documentElement.clientHeight - y - el.offsetHeight / 2}px`);
+  n.style.setProperty('--mt', `${el.offsetHeight * 0.8}px`);
+}
+addEventListener('resize', ubicarOrbe);
 
 function filaMov(m) {
   if (m._tr) return `<button class="item mov" data-traslado="${m.id}"><span class="punto" style="background:var(--muted)"></span>
@@ -833,25 +807,22 @@ function filaMov(m) {
 
 const montar = {
   inicio() {
-    const fm = $('#rapido'), inp = $('#rapido-in'), pis = $('#rapido-pista');
-    inp.addEventListener('input', () => {
-      const r = interpretar(inp.value, S.get());
-      if (!inp.value.trim()) { pis.textContent = 'Gastos, ingresos, préstamos y abonos en una sola línea.'; return; }
-      pis.innerHTML = descripcion(r);
-    });
-    fm.onsubmit = (e) => { e.preventDefault(); hojaMovimiento({ linea: inp.value }); };
-    const mic = $('#rapido-mic');
-    if (mic) mic.onclick = () => {
-      if (mic.classList.contains('oyendo')) { detener(); return; }
-      mic.classList.add('oyendo'); pis.textContent = 'Te escucho… di por ejemplo "veinticinco mil almuerzo con Nu"';
-      escuchar({
-        alParcial: (t) => { inp.value = t; inp.dispatchEvent(new Event('input')); },
-        alAviso: (t) => { pis.textContent = t; },
-        alFinal: (t) => { inp.value = ''; hojaMovimiento({ linea: t, auto: true }); },
-        alError: (c) => toast(mensajeError(c)),
-        alTerminar: () => mic.classList.remove('oyendo'),
-      });
+    montarAriaComun(); hudClima(); ariaAbajo();
+    const txt = $('#aria-txt');
+    $('#aria-form').onsubmit = (e) => { e.preventDefault(); const t = txt.value; txt.value = ''; ariaEnviar(t); };
+    $('[data-anotar]').onclick = () => { const t = txt.value.trim(); txt.value = ''; hojaMovimiento({ linea: t }); };
+    $('#m-tabs').onclick = (e) => {
+      const b = e.target.closest('[data-mtab]');
+      if (!b) return;
+      sessionStorage.setItem('aria.tab', b.dataset.mtab);
+      $('#mando').dataset.tab = b.dataset.mtab;
+      for (const x of $$('[data-mtab]')) x.setAttribute('aria-pressed', x === b);
+      const tope = $('#aria-form').getBoundingClientRect().bottom + scrollY - 50; // si ibas abajo, la pestaña nueva se ve desde el principio
+      if (scrollY > tope) scrollTo(0, tope);
     };
+    clearInterval(ariaReloj);
+    let n = 0;
+    ariaReloj = setInterval(() => { hudHora(); if (++n % 4 === 0) pintarMando(); }, 15000); // cada minuto: la aguja y lo que sigue
   },
   tarjetas() {
     const pintar = () => {
@@ -2417,7 +2388,7 @@ async function ariaEnviar(texto, { porVoz = false } = {}) {
   ariaOcupada = true;
   A.callar();
   const r = ruta().r;
-  if (!['aria', 'chat', 'tablero'].includes(r)) { location.hash = '#aria'; await new Promise((ok) => setTimeout(ok, 450)); }
+  if (!CON_CHARLA.includes(r)) { location.hash = '#aria'; await new Promise((ok) => setTimeout(ok, 450)); }
   const sub = $('#aria-sub');
   if (sub) sub.innerHTML = ''; // en la pantalla del orbe solo se ve lo último
   ariaAgregar(burbujaAria({ de: 'yo', texto }));
@@ -2463,6 +2434,7 @@ function ariaEscuchar({ alParcial, alAviso, alFin, alTerminar, boton }) {
 function ariaEscucharOrbe() {
   if (!vozDisponible) { location.hash = '#chat'; toast('Este navegador no deja usar el micrófono: escríbele'); return; }
   const sub = $('#aria-sub');
+  if (ruta().r === 'inicio') scrollTo({ top: 0, behavior: sinMovimiento ? 'auto' : 'smooth' }); // para que veas lo que te contesta
   ariaEscuchar({
     boton: $('#dock-mic'),
     alParcial: (t) => { if (sub) { sub.innerHTML = `<div class="msg yo">${esc(t)}</div>`; $('#aria-sug')?.setAttribute('hidden', ''); } },
@@ -2645,7 +2617,7 @@ function orbeAria(canvas) {
 ariaOrbe = orbeAria($('#orbe'));
 $('#nucleo').addEventListener('click', (e) => {
   ariaPulso = 0.5;
-  if (!['aria', 'tablero'].includes(ruta().r)) return; // te lleva a Aria
+  if (!['aria', 'inicio', 'tablero'].includes(ruta().r)) return; // te lleva a Aria
   e.preventDefault();
   if (ariaEstado === 'hablando') { A.callar(); ariaPoner('reposo'); return; }
   ariaEscucharOrbe(); // en la pantalla de Aria: tocar el orbe es hablarle
@@ -3536,11 +3508,6 @@ function cardsInicioExtra(D) {
       <p class="chico">Gastaste <b>${plata(r.total)}</b>${r.cambio != null ? ` (${r.cambio > 0 ? '+' : ''}${r.cambio} % vs la anterior)` : ''}${r.sueno.vacio ? '' : ` · dormiste ${T.duracion(Math.round(r.sueno.prom))} en promedio`}.</p>
       ${r.consejos[0] ? `<p class="muted chico">${esc(r.consejos[0].texto)}</p>` : ''}</a>`);
   }
-  const n = Sa.ultimaNoche(D);
-  if (n && diasEntre(n.fecha, hoy()) <= 1) {
-    const meta = (D.ajustes?.tiempo?.sueno || 7.5) * 60;
-    out.push(`<a class="card enlace fila" href="#salud"><div><small class="muted">${n.fecha === hoy() ? 'Anoche dormiste' : 'Antenoche dormiste'}</small><div class="grande ${n.min < meta - 30 ? 'amarillo' : ''}">${T.duracion(n.min)}</div></div><div class="der"><small class="muted">${n.score ? 'Puntaje' : 'Meta'}</small><div class="grande">${n.score || T.duracion(meta)}</div></div></a>`);
-  }
   const dm = Dm.cargar();
   if (dm.actual) out.unshift(`<a class="card enlace fila" href="#domicilios"><div><small class="muted">Salida en curso</small><div class="grande">${dm.actual.pedidos.filter((p) => p.entregado).length}/${dm.actual.pedidos.length} entregados</div></div><div class="der">${ic('moto')}</div></a>`);
   return out.join('');
@@ -3611,12 +3578,6 @@ async function traerReportes(forzar = false) {
 
 // ---------- la moto (moto.js): mantenimiento, papeles y kilometraje ----------
 const colorMoto = { rojo: 'rojo', amarillo: 'amarillo', verde: 'muted', nada: 'muted' };
-function vMotoInicio(D) {
-  const u = Mo.urgentes(D);
-  if (!u.length) return '';
-  return `<a class="card enlace" href="#moto"><div class="fila"><h3>${ic('moto')} La moto</h3><span class="chico muted">Ver ›</span></div>
-    ${u.slice(0, 3).map((x) => `<p class="chico"><b>${esc(x.nombre)}:</b> <span class="${colorMoto[x.nivel]}">${esc(x.texto)}</span></p>`).join('')}${u.length > 3 ? `<p class="muted chico">y ${u.length - 3} más</p>` : ''}</a>`;
-}
 function vMoto() {
   const D = S.get(), E = Mo.estado(D), K = Mo.kilometraje(D);
   const fila = (x) => `<div class="deseo">

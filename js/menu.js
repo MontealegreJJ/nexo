@@ -1,5 +1,5 @@
 // El menú: abajo, tres accesos que Juan escoge, el orbe y "Menú" con todas las páginas.
-// En pantallas anchas (PC) todas las páginas quedan fijas en una columna a la izquierda.
+// En pantallas anchas (PC) todas las páginas quedan fijas en una fila de botones redondos, con el orbe en la mitad.
 // Página nueva → agregarla aquí en SECCIONES y ya sale en todas partes.
 import { ic } from './icons.js';
 import { esc } from './util.js';
@@ -35,7 +35,7 @@ export function accesos(ajustes) {
 const PADRE = { tarjeta: 'tarjetas', deuda: 'deudas' };
 export const paginaDe = (r) => PADRE[r] || r;
 
-const boton = (s, r) => `<a class="acc${s.id === r ? ' on' : ''}" href="#${s.id}"${s.id === r ? ' aria-current="page"' : ''}>${ic(s.icono)}<span>${esc(s.nombre)}</span></a>`;
+const boton = (s, r) => `<a class="acc${s.id === r ? ' on' : ''}" href="#${s.id}" title="${esc(s.nombre)}"${s.id === r ? ' aria-current="page"' : ''}>${ic(s.icono)}<span>${esc(s.nombre)}</span></a>`;
 
 export function htmlBarra(ajustes, ruta) {
   const r = paginaDe(ruta), a = accesos(ajustes);
@@ -46,7 +46,10 @@ export function htmlBarra(ajustes, ruta) {
 const X = `<button class="icono" data-cerrar aria-label="Cerrar">${ic('cerrar')}</button>`;
 const porGrupo = (f) => [...new Set(SECCIONES.map((s) => s.grupo))].map((g) => `<div class="menu-g"><small>${g}</small><div class="menu-r">${SECCIONES.filter((s) => s.grupo === g).map(f).join('')}</div></div>`).join('');
 
-export const htmlRiel = (ruta) => porGrupo((s) => boton(s, paginaDe(ruta)));
+export function htmlRiel(ruta) {
+  const m = Math.floor(SECCIONES.length / 2), lado = (xs) => `<div class="riel-l">${xs.map((s) => boton(s, paginaDe(ruta))).join('')}</div>`;
+  return `${lado(SECCIONES.slice(0, m))}<i class="hueco"></i>${lado(SECCIONES.slice(m))}`;
+}
 
 /** elige: null para ir a una página, o la lista de accesos que se están escogiendo */
 export function htmlMenu(ruta, elige = null) {

@@ -2,10 +2,7 @@ package co.aria.reloj
 
 import android.graphics.Bitmap
 import androidx.wear.protolayout.ActionBuilders
-import androidx.wear.protolayout.ColorBuilders.argb
-import androidx.wear.protolayout.DimensionBuilders.dp
 import androidx.wear.protolayout.DimensionBuilders.expand
-import androidx.wear.protolayout.DimensionBuilders.sp
 import androidx.wear.protolayout.LayoutElementBuilders
 import androidx.wear.protolayout.ModifiersBuilders
 import androidx.wear.protolayout.ResourceBuilders
@@ -31,7 +28,7 @@ class AriaTile : TileService() {
     }
 
     /** Cambia con el color: así el reloj sabe que tiene que volver a pedir la imagen. */
-    private fun version() = "2-" + Integer.toHexString(Tema.p1(this)) + Integer.toHexString(Tema.p2(this))
+    private fun version() = "3-" + Integer.toHexString(Tema.p1(this)) + Integer.toHexString(Tema.p2(this))
 
     override fun onTileRequest(requestParams: RequestBuilders.TileRequest): ListenableFuture<TileBuilders.Tile> {
         revisarTema()
@@ -50,16 +47,6 @@ class AriaTile : TileService() {
             .setContentScaleMode(LayoutElementBuilders.CONTENT_SCALE_MODE_FIT)
             .build()
 
-        val nombre = LayoutElementBuilders.Column.Builder()
-            .setWidth(expand()).setHeight(expand())
-            .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
-            .addContent(LayoutElementBuilders.Spacer.Builder().setHeight(dp(12f)).build())
-            .addContent(
-                LayoutElementBuilders.Text.Builder().setText("A R I A")
-                    .setFontStyle(LayoutElementBuilders.FontStyle.Builder().setSize(sp(11f)).setColor(argb(Tema.p1(this))).setWeight(LayoutElementBuilders.FONT_WEIGHT_BOLD).build())
-                    .build()
-            ).build()
-
         val raiz = LayoutElementBuilders.Box.Builder()
             .setWidth(expand()).setHeight(expand())
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
@@ -71,7 +58,6 @@ class AriaTile : TileService() {
                     .build()
             )
             .addContent(orbe)
-            .addContent(nombre)
             .build()
 
         return Futures.immediateFuture(
