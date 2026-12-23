@@ -9,7 +9,7 @@ import * as Nube from './nube.js';
 import * as T from './tiempo.js';
 import { interpretar, leerMonto } from './parser.js';
 import { ic } from './icons.js';
-import { vozDisponible, escuchar, detener, cancelar, escuchando, mensajeError, ponerTranscriptor, ponerModo } from './voz.js';
+import { enWidgetPC, vozDisponible, escuchar, detener, cancelar, escuchando, mensajeError, ponerTranscriptor, ponerModo } from './voz.js';
 import * as A from './aria.js';
 import { revisarGasto } from './gastos.js';
 import { iniciarCosmos, PLANETAS } from './cosmos.js';
@@ -2397,6 +2397,7 @@ function ariaPoner(estado) {
   const el = $('#aria-estado');
   if (el) el.textContent = ARIA_ESTADOS[estado] || '';
   document.body.dataset.aria = estado;
+  avisarPanel();
 }
 const ariaZona = () => $('#aria-chat') || $('#aria-sub');
 function ariaAbajo() {
@@ -2731,11 +2732,37 @@ function vTablero() {
     <div class="tab-datos" id="tab-datos"></div>
   </section>`;
 }
+// El widget del PC le pasa lo que se ve a su programa, y este al panel de PhoneBox
+let panelT = 0;
+function avisarPanel() {
+  if (!enWidgetPC || ruta().r !== 'tablero') return;
+  clearTimeout(panelT);
+  panelT = setTimeout(() => {
+    const css = getComputedStyle(document.documentElement), c = (n) => css.getPropertyValue(n).trim();
+    const v = A.vista(), yo = v.map((x) => x.de).lastIndexOf('yo');
+    const resp = v.slice(yo + 1).filter((x) => x.de === 'aria').map((x) => x.texto).join(' ');
+    try { window.chrome.webview.postMessage({ ...Tab.datosPanel(S.get()), entro: !!Nube.estado.usuario, estado: ariaEstado, dijo: yo >= 0 ? v[yo].texto.slice(0, 200) : '', resp: resp.slice(0, 500), p1: c('--p1'), p2: c('--p2') }); } catch (e) { console.error('panel', e); }
+  }, 120);
+}
+// El botón del panel (o el de la bandeja de Windows): escuchar, o callarse si está hablando
+if (enWidgetPC) {
+  document.documentElement.classList.add('widget-pc');
+  window.ariaHablar = () => {
+    if (ruta().r !== 'tablero') return;
+    if (ariaEstado === 'hablando') { A.callar(); ariaPoner('reposo'); return; }
+    if (!ariaOcupada) ariaEscucharOrbe();
+  };
+  // para entrar a la cuenta el widget deja abrir Ajustes; al entrar vuelve solo
+  let entro = null;
+  Nube.alEstado(() => { const u = Nube.estado.usuario; if (u && entro === null && ruta().r === 'ajustes') location.hash = '#tablero'; if (u) entro = u; if (ruta().r === 'tablero') pintarTablero(); });
+}
+const cardEntrar = () => (enWidgetPC && !Nube.estado.usuario ? `<section class="card"><h3>Entra a tu cuenta</h3><p class="muted chico">Este widget es aparte de Chrome: entra una sola vez para ver tus datos y hablarle.</p><a class="btn primario" href="#ajustes">Entrar</a></section>` : '');
 function pintarTablero() {
   const el = $('#tab-datos');
   if (!el) return;
+  avisarPanel();
   ponerTema(S.get().ajustes.tema);
-  el.innerHTML = Tab.htmlDatos(S.get(), cardSugerencia() + vCorreoInicio() + vReportesInicio());
+  el.innerHTML = cardEntrar() + Tab.htmlDatos(S.get(), cardSugerencia() + vCorreoInicio() + vReportesInicio());
   $('#tab-fecha').textContent = new Date().toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' });
 }
 montar.tablero = () => {
@@ -2757,6 +2784,7 @@ document.addEventListener('click', (e) => {
   if (ruta().r !== 'tablero') return;
   const a = e.target.closest('a[href^="#"]');
   if (!a || a.id === 'nucleo') return;
+  if (enWidgetPC && !Nube.estado.usuario && a.getAttribute('href') === '#ajustes') return; // entrar a la cuenta
   e.preventDefault(); e.stopPropagation();
   window.open('./' + a.getAttribute('href'), 'aria-app');
 }, true);

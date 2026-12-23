@@ -4,6 +4,7 @@ import * as S from './store.js';
 import { avisosTodos } from './tiempo.js';
 import * as F from './finanzas.js';
 import { costumbres } from './memoria.js';
+import { paleta } from './temas.js';
 
 const URL_NUBE = 'https://dbrdygqbuwprosvalicd.supabase.co';
 const CLAVE_PUBLICA = 'sb_publishable_FycK_IPVktfaFldD2Ru6kg_wYQwmX6m';
@@ -417,6 +418,7 @@ export function resumenParaFuera(D) {
     const r = (n) => Math.round(Number(n) || 0);
     return {
       fecha: h,
+      tema: paleta(D.ajustes.tema),
       disponibleHoy: F.cajaHoy(D) === null ? null : r(F.cajaHoy(D)),
       bolsillos: (() => { const B = F.cajaPorBolsillo(D); return B ? { efectivo: r(B.efectivo), nequi: r(B.nequi), cuentaBBVA: r(B.bbva) } : null; })(),
       recomendaciones: F.consejos(D).map((c) => ({ nivel: c.nivel, texto: c.texto })),

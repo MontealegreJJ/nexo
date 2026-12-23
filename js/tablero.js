@@ -51,5 +51,18 @@ function bConsejos(D) {
   return cs.length ? `<section class="card consejos t-consejos"><h3><i class="orbe-mini"></i> Aria te recomienda</h3>${cs.map((c) => `<a class="consejo ${c.nivel}" ${c.ir ? `href="${c.ir}"` : ''}><i></i><span>${esc(c.texto)}</span></a>`).join('')}</section>` : '';
 }
 
+/** Lo mismo, en corto, para la página de Aria en el PhoneBox (la manda el programa del widget; ver pc/). */
+export function datosPanel(D) {
+  const h = hoy(), L = G.plataLibre(D), hm = (x) => T.hora12(x);
+  let sigue = null;
+  try { const a = T.ahora(D), x = a.actual || a.siguientes[0]; if (x) sigue = `${nombre(x)} · ${x === a.actual ? 'hasta ' + hm(x.rb) : hm(x.ra)}`; } catch { /* sin plan */ }
+  const t = (D.turnos || []).filter((x) => x.fecha >= h && (x.tipo || 'dominos') === 'dominos').sort((a, b) => a.fecha.localeCompare(b.fecha))[0];
+  return {
+    plata: L ? plata(L.caja) : '', libre: L ? plata(L.libre) : '', falta: !!L && L.libre < 0, plazo: L?.quincena ? 'hasta la quincena' : 'los próximos 15 días',
+    sigue: sigue || '', turno: t ? `${fechaRelativa(t.fecha)} · ${T.rango(T.hm(t.ini), T.hm(t.finReal || t.fin))}` : '',
+    pagos: G.compromisos(D, sumarDias(h, 20)).slice(0, 3).map((p) => ({ n: p.nombre, m: plata(p.monto), c: p.vencido ? 'vencido' : fechaRelativa(p.fecha), v: !!p.vencido })),
+  };
+}
+
 /** extra: tarjetas que arma app.js (sugerencia, correo, reportes). */
 export const htmlDatos = (D, extra = '') => [bPlata(D), bDia(D), bPagos(D), bTarjetas(D), extra, bConsejos(D), bTurnos(D)].join('');

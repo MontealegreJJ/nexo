@@ -40,6 +40,13 @@ export function tenir(rgb, color) {
   return c;
 }
 
+const aHex = (c) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+/** Los colores ya calculados, para el widget del celular, la burbuja y el reloj (así no repiten estas cuentas). */
+export function paleta(color) {
+  const t = (rgb) => aHex(tenir(rgb, color));
+  return { p1: t(TONOS.p1), p2: t(TONOS.p2), claro: t(TONOS.acento2), texto: t(TONOS.texto), muted: t(TONOS.muted), fondo: t(TONOS.fondo), panel: t([20, 12, 6]), borde: t([90, 58, 20]), sobre: t(TONOS.sobre) };
+}
+
 let actual = null;
 const oyentes = [];
 export const alCambiarTema = (f) => { oyentes.push(f); if (actual !== null) f(); };

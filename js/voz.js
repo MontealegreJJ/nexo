@@ -4,7 +4,9 @@
 //  - "ia": graba con el micrófono, corta solo cuando te callas (mide el volumen) y la IA lo pasa a texto
 //    conociendo las palabras de Juan. Más preciso; tarda 1 o 2 segundos más. Si falla, se usa el del celular.
 // La app le pasa a este módulo cómo transcribir (ponerTranscriptor) y qué forma usar (ponerModo).
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+// En el widget del PC (WebView2) el reconocedor del navegador existe pero no funciona: ahí solo se usa la IA
+export const enWidgetPC = !!window.chrome?.webview;
+const SR = enWidgetPC ? null : window.SpeechRecognition || window.webkitSpeechRecognition;
 const puedeGrabar = !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder && window.AudioContext && window.OfflineAudioContext);
 export const vozDisponible = !!SR || puedeGrabar;
 

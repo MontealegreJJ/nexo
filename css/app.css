@@ -750,3 +750,8 @@ body.en-tablero .nucleo { position: absolute; left: 14px; top: 8px; bottom: auto
   .tab-aria { padding-left: 0; min-height: 0; }
   .tab-sem span { font-size: 10px; }
 }
+/* pegado al escritorio (pc/AriaWidget.cs): se arrastra desde la hora */
+.widget-pc .tab-cab { app-region: drag; }
+.widget-pc .tab-cab :is(a, button) { app-region: no-drag; }
+.widget-pc body.en-tablero { scrollbar-width: none; }
+.widget-pc:has(body.en-tablero) { scrollbar-width: none; }
