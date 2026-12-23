@@ -1,6 +1,6 @@
 #!/bin/sh
 # Empaqueta las cuentas de la app (plata y agenda) para la función "reloj" → app.js, y la función → dist/index.js.
-# Correr cada vez que cambie js/finanzas.js, gastos.js, agenda.js, tiempo.js, store.js, util.js o nomina.js, y desplegar
+# Correr cada vez que cambie js/finanzas.js, gastos.js, agenda.js, moto.js, tiempo.js, store.js, util.js o nomina.js, y desplegar
 # de nuevo "reloj" con 4 archivos: index.js (dist/index.js), ia.ts, shim.ts y app.js. Cada uno debe pesar menos de 64 KB.
 # shim.ts va aparte y se importa ANTES que app.js: si se empaqueta dentro de index.js, app.js carga primero y falla.
 # Necesita deno: DENO=ruta/deno.exe sh armar-app.sh (TMP y TEMP en el mismo disco que DENO_DIR).
@@ -13,9 +13,11 @@ cat > "$E" <<'JS'
 import { cajaHoy, cajaPorBolsillo, consejos, deudaPorPeriodo, estadoTarjeta, resumenMes, saldoDeuda } from './finanzas.js';
 import { puedoGastar, revisarGasto } from './gastos.js';
 import { ordenar, queSeMovio, juntar } from './agenda.js';
+import { registro, confirmar, resumen } from './moto.js';
 import { moverPeriodo } from './util.js';
 export const F = { cajaHoy, cajaPorBolsillo, consejos, deudaPorPeriodo, estadoTarjeta, resumenMes, saldoDeuda, puedoGastar, revisarGasto };
 export const G = { ordenar, queSeMovio, juntar };
+export const M = { registro, confirmar, resumen };
 export const U = { moverPeriodo };
 export { categoria } from './store.js';
 JS

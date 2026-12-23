@@ -16,6 +16,7 @@ import * as Mem from './memoria.js';
 import { revisarGasto, puedoGastar } from './gastos.js';
 import * as G from './agenda.js';
 import { hacer as hacerPC } from './pc.js';
+import * as Mo from './moto.js';
 import { enWidgetPC } from './voz.js';
 
 const LLAVE = 'nexo.aria.chat';
@@ -105,6 +106,7 @@ Cómo trabajas:
 - Si le cambia algo del día (el turno, a qué hora sale, una cita que se mueve o se cancela, algo que ya hizo o que hoy no va a hacer), usas cambiar_agenda y le cuentas qué se movió, con lo que diga la herramienta. Si la herramienta pregunta algo, se lo preguntas. Lo que él te pide lo haces de una; lo que se te ocurre a ti solo lo propones. Nunca le propones quitarle sueño.
 - Para mensajes de WhatsApp, preparas el texto con mensaje_whatsapp. Tú no lo puedes enviar: él toca el botón.
 - Si dice que quiere comprarse algo, lo anotas con agregar_deseo (no es un gasto todavía). Cuando lo compre, ahí sí anotar_movimiento.
+- Si te cuenta algo de su moto (kilometraje, cambio de aceite, SOAT, tecnomecánica, impuesto, llantas…), lo anotas con anotar_moto; si pregunta qué le toca, usas ver_moto.
 - Si te cuenta algo de sí mismo que sirva a futuro (personas, gustos, metas, rutinas), lo guardas con recordar_dato.
 - La plata va en pesos colombianos ($25.000) y las horas en formato de 12 horas (7:30 p. m.).
 - Nunca pides ni guardas contraseñas, claves de bancos ni códigos.
@@ -422,6 +424,17 @@ HERRAMIENTAS.push({
   name: 'abrir_en_celular',
   description: 'Abre una app en el celular de Juan, o busca algo dentro de ella. Solo cuando él lo pida.',
   input_schema: { type: 'object', properties: { app: { type: 'string', description: 'Nombre de la app: "YouTube", "WhatsApp"…' }, buscar: { type: 'string', description: 'Qué buscar dentro de la app, si lo dijo' } }, required: ['app'] },
+}, {
+  name: 'anotar_moto',
+  description: 'Anota algo de la moto de Juan (Pulsar N160): el kilometraje, un mantenimiento que ya hizo o cuándo se vence un papel. Si dice cuánto le costó, además usa anotar_movimiento con categoría moto.',
+  input_schema: { type: 'object', properties: {
+    que: { type: 'string', enum: ['km', ...Mo.COSAS.map((c) => c.id), 'otro'], description: 'km = solo el kilometraje. aceite incluye su filtro; aire = filtro de aire; servicio = revisión general; arrastre = kit de arrastre; otro = lo demás, explicado en nota' },
+    km: { type: 'number', description: 'Kilometraje de la moto en ese momento, si lo dijo' }, fecha: { type: 'string', description: 'AAAA-MM-DD en que se hizo (hoy si no dice)' },
+    vence: { type: 'string', description: 'AAAA-MM-DD en que se vence el SOAT, la tecnomecánica o el impuesto, si lo dijo' }, monto: { type: 'number', description: 'Cuánto costó, si lo dijo' }, nota: { type: 'string' } }, required: ['que'] },
+}, {
+  name: 'ver_moto',
+  description: 'Cómo va la moto de Juan: kilometraje, qué mantenimiento le toca y cuándo se vencen los papeles.',
+  input_schema: { type: 'object', properties: { que: { type: 'string', enum: Mo.COSAS.map((c) => c.id), description: 'Solo si pregunta por una cosa' } } },
 }, {
   name: 'prender_pc',
   description: 'Prende el computador de Juan (un celular manda la señal por el wifi de la casa). Solo si él lo pide.',
@@ -820,6 +833,13 @@ export const EJECUTAR = {
     if (r) { S.borrarRecordatorio(r.id); Nube.sincronizar(); return { texto: `Quité el recordatorio "${r.texto}" del ${fechaBonita(r.fecha)} a las ${T.hora12(T.hm(r.hora))}.` }; }
     return { error: `No encontré nada con "${i.buscar}"` };
   },
+  anotar_moto(i) {
+    const r = Mo.registro(S.get(), i);
+    if (r.error) return r;
+    const g = S.guardarMoto(r.x), texto = Mo.confirmar(S.get(), g, r.puse);
+    return { texto, accion: { tipo: 'moto', id: g.id, titulo: 'Moto', detalle: g.que === 'km' ? Mo.kmTxt(g.km) : `${Mo.cosa(g.que)?.nombre || g.nota || 'Arreglo'}${g.vence ? ' · vence ' + fechaBonita(g.vence) : g.km ? ' · ' + Mo.kmTxt(g.km) : ''}` } };
+  },
+  ver_moto: (i) => ({ texto: Mo.resumen(S.get(), i?.que), accion: { tipo: 'abrir', titulo: 'Moto', detalle: 'Mantenimiento y papeles', url: '#moto' } }),
   agregar_deseo(i) {
     const nombre = String(i.nombre || '').trim();
     if (!nombre) return { error: 'Falta qué es' };
@@ -897,7 +917,7 @@ export function aceptarSugerencia(s) {
 }
 
 export function deshacer(accion) {
-  const quitarDe = { traslado: S.borrarTraslado, deuda: S.borrarDeuda, movimiento: S.borrarMovimiento, recordatorio: S.borrarRecordatorio, tarea: S.borrarTarea, evento: S.borrarEvento, deseo: S.borrarDeseo };
+  const quitarDe = { traslado: S.borrarTraslado, deuda: S.borrarDeuda, movimiento: S.borrarMovimiento, recordatorio: S.borrarRecordatorio, tarea: S.borrarTarea, evento: S.borrarEvento, deseo: S.borrarDeseo, moto: S.borrarMoto };
   quitarDe[accion.tipo]?.(accion.id);
   if (accion.tipo === 'abono') for (const a of accion.abonos || []) S.quitarAbono(a.deudaId, a.id);
   if (accion.tipo === 'pagoTarjeta') for (const id of accion.pagos || []) S.borrarPagoTarjeta(id);

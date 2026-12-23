@@ -21,6 +21,7 @@ import * as Dm from './domicilios.js';
 import * as Sa from './salud.js';
 import * as Rs from './resumen.js';
 import * as U from './ubicacion.js';
+import * as Mo from './moto.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -47,7 +48,7 @@ function ruta() {
 ponerTema(S.get().ajustes.tema); // antes de dibujar nada, para que no se vea el dorado un momento
 const cosmos = iniciarCosmos($('#cosmos'));
 const GRUPO = { tarjeta: 'tarjetas', deuda: 'deudas', ajustes: 'plan', nomina: 'plan', resumen: 'semana', correo: 'inicio', reportes: 'plan' };
-const ORDEN = ['inicio', 'semana', 'domicilios', 'salud', 'movimientos', 'tarjetas', 'deudas', 'plan', 'chat'];
+const ORDEN = ['inicio', 'semana', 'domicilios', 'moto', 'salud', 'movimientos', 'tarjetas', 'deudas', 'plan', 'chat'];
 const ANIMS = ['sale', 'sale-izq', 'sale-der', 'aterriza', 'entra', 'entra-der', 'entra-izq'];
 let salto = null; // dónde tocaste (para que Aria se abra desde el orbe)
 document.addEventListener('click', (e) => {
@@ -116,7 +117,7 @@ function pintar(viaje) {
   const { r, id, q } = ruta();
   if (r === 'aria' && q.get('t')) { const t = q.get('t'); history.replaceState(null, '', '#aria'); render(); ariaEnviar(t); return; }
   if (r === 'nuevo' || r === 'voz') { history.replaceState(null, '', '#inicio'); render(); hojaMovimiento({ linea: q.get('t') || '', voz: r === 'voz' }); return; }
-  const vistas = { inicio: vInicio, movimientos: vMovimientos, tarjetas: vTarjetas, tarjeta: vTarjeta, deudas: vDeudas, deuda: vDeuda, plan: vPlan, ajustes: vAjustes, nomina: vNomina, semana: vSemana, aria: vAria, chat: vChat, domicilios: vDomicilios, salud: vSalud, resumen: vResumen, correo: vCorreo, reportes: vReportes, tablero: vTablero };
+  const vistas = { inicio: vInicio, movimientos: vMovimientos, tarjetas: vTarjetas, tarjeta: vTarjeta, deudas: vDeudas, deuda: vDeuda, plan: vPlan, ajustes: vAjustes, nomina: vNomina, semana: vSemana, aria: vAria, chat: vChat, domicilios: vDomicilios, moto: vMoto, salud: vSalud, resumen: vResumen, correo: vCorreo, reportes: vReportes, tablero: vTablero };
   const f = vistas[r] || vInicio;
   const nueva = r !== pintar.ultima || id !== pintar.ultimoId;
   const y = nueva ? 0 : window.scrollY;
@@ -783,6 +784,7 @@ function vInicio() {
 
   ${vCorreoInicio()}
   ${vReportesInicio()}
+  ${vMotoInicio(D)}
 
   ${cardsInicioExtra(D)}
 
@@ -2319,11 +2321,11 @@ function burbujaAria(it, k) {
   if (it.de === 'aria') return `<div class="msg ella">${esc(it.texto).replace(/\n/g, '<br>')}${it.por ? `<small class="msg-por">${esc(A.NOMBRE_IA[it.por] || it.por)}</small>` : ''}</div>`;
   if (it.de === 'error') return `<div class="msg error">${ic('alerta')} ${esc(it.texto)}${it.reintentar ? ` <button class="btn chico" data-aria-reintentar="${esc(it.reintentar)}">Reintentar</button>` : ''}</div>`;
   const a = it.accion;
-  const icono = { movimiento: 'rayo', recordatorio: 'reloj', tarea: 'reloj', evento: 'reloj', agenda: 'reloj', whatsapp: 'whatsapp', memoria: 'check', deseo: 'bolsa', mapa: 'moto', abono: 'check', pagoTarjeta: 'tarjeta', deuda: 'personas', traslado: 'billetera', ajustes: 'billetera' }[a.tipo] || 'check';
+  const icono = { movimiento: 'rayo', recordatorio: 'reloj', tarea: 'reloj', evento: 'reloj', agenda: 'reloj', whatsapp: 'whatsapp', memoria: 'check', deseo: 'bolsa', mapa: 'moto', moto: 'moto', abono: 'check', pagoTarjeta: 'tarjeta', deuda: 'personas', traslado: 'billetera', ajustes: 'billetera' }[a.tipo] || 'check';
   const botones = a.tipo === 'abrir' ? `<a class="btn chico primario" href="${esc(a.url)}">Revisar</a>` : a.tipo === 'mapa' ? `<a class="btn chico primario" href="${esc(a.url)}" target="_blank" rel="noopener">Abrir Maps</a>` : a.tipo === 'whatsapp'
     ? `<a class="btn chico primario" href="${esc(a.url)}" target="_blank" rel="noopener">Abrir WhatsApp</a>`
     : a.deshecho ? '<span class="chico muted">Deshecho</span>'
-    : ['movimiento', 'recordatorio', 'tarea', 'evento', 'abono', 'pagoTarjeta', 'deuda', 'traslado', 'ajustes', 'agenda'].includes(a.tipo) || (a.tipo === 'deseo' && a.id) ? `<button class="btn chico" data-aria-deshacer="${k}">Deshacer</button>` : a.tipo === 'deseo' ? '<a class="btn chico" href="#plan">Ver lista</a>' : '';
+    : ['movimiento', 'recordatorio', 'tarea', 'evento', 'abono', 'pagoTarjeta', 'deuda', 'traslado', 'ajustes', 'agenda', 'moto'].includes(a.tipo) || (a.tipo === 'deseo' && a.id) ? `<button class="btn chico" data-aria-deshacer="${k}">Deshacer</button>` : a.tipo === 'deseo' ? '<a class="btn chico" href="#plan">Ver lista</a>' : '';
   return `<div class="msg accion ${a.deshecho ? 'off' : ''}"><span class="acc-ic">${ic(icono)}</span><span class="txt"><b>${esc(a.titulo)}</b><small>${esc(a.detalle || '')}</small></span>${botones}</div>`;
 }
 
@@ -3606,6 +3608,82 @@ async function traerReportes(forzar = false) {
   const r = ruta().r;
   if ((r === 'reportes' || r === 'inicio') && !document.activeElement?.matches('input, textarea')) render();
 }
+
+// ---------- la moto (moto.js): mantenimiento, papeles y kilometraje ----------
+const colorMoto = { rojo: 'rojo', amarillo: 'amarillo', verde: 'muted', nada: 'muted' };
+function vMotoInicio(D) {
+  const u = Mo.urgentes(D);
+  if (!u.length) return '';
+  return `<a class="card enlace" href="#moto"><div class="fila"><h3>${ic('moto')} La moto</h3><span class="chico muted">Ver ›</span></div>
+    ${u.slice(0, 3).map((x) => `<p class="chico"><b>${esc(x.nombre)}:</b> <span class="${colorMoto[x.nivel]}">${esc(x.texto)}</span></p>`).join('')}${u.length > 3 ? `<p class="muted chico">y ${u.length - 3} más</p>` : ''}</a>`;
+}
+function vMoto() {
+  const D = S.get(), E = Mo.estado(D), K = Mo.kilometraje(D);
+  const fila = (x) => `<div class="deseo">
+    <div class="fila"><button class="txt" data-moto-info="${x.id}"><b>${esc(x.nombre)}</b><small class="${colorMoto[x.nivel]}">${esc(x.texto)}</small></button><button class="btn chico ${x.nivel === 'rojo' ? 'primario' : ''}" data-moto-hice="${x.id}">${x.papel ? 'Poner fecha' : `${ic('check')} Ya lo hice`}</button></div>
+    ${x.pct !== null ? barra(x.pct, x.nivel === 'rojo' ? 'var(--rojo)' : x.nivel === 'amarillo' ? 'var(--amarillo)' : '') : ''}
+  </div>`;
+  const peso = { rojo: 0, amarillo: 1, verde: 2, nada: 3 };
+  const resto = E.filter((x) => !x.papel).sort((a, b) => peso[a.nivel] - peso[b.nivel]);
+  const hist = [...(D.moto || [])].sort((a, b) => b.fecha.localeCompare(a.fecha) || (b._m || 0) - (a._m || 0));
+  return `
+  <div class="titulo-fila"><h1 class="titulo">Moto</h1><span class="tag">Pulsar N160</span></div>
+  <section class="card"><div class="fila"><h3>${ic('moto')} Kilometraje</h3><button class="btn chico" data-moto-hice="km">Actualizar</button></div>
+    <div class="cifra">${K ? `${K.estimado ? '≈ ' : ''}${Mo.kmTxt(K.hoy)}` : '—'}</div>
+    <p class="muted chico">${K ? `Dijiste ${Mo.kmTxt(K.km)} el ${fechaBonita(K.fecha, { dia: true })}.${K.alDia ? ` Haces unos ${Math.round(K.alDia)} km al día.` : ' Cuando lo actualices otra vez, calculo cuánto andas al día y en qué fecha le toca cada cosa.'}` : 'Dime en cuántos kilómetros va y te aviso cuándo le toca cada cosa.'}</p></section>
+  <section class="card deseos"><h3>${ic('lista')} Papeles</h3>${E.filter((x) => x.papel).map(fila).join('')}</section>
+  <section class="card deseos"><h3>${ic('check')} Mantenimiento</h3>${resto.map(fila).join('')}<p class="muted chico">Toca un nombre para ver qué dice el manual y cambiar cada cuánto le toca.</p></section>
+  <section class="card"><h3>${ic('info')} A la mano</h3><p class="chico"><b>Presión:</b> ${Mo.PRESION}</p><p class="chico"><b>Aceite:</b> SAE 20W50, JASO MA2, 1.250 ml. En las N160 de antes el manual dice 10W40: mira el tuyo.</p></section>
+  <section class="card"><div class="fila"><h3>${ic('reloj')} Lo que le has hecho</h3><button class="btn chico" data-moto-hice="otro">${ic('mas')} Otro arreglo</button></div>
+    ${hist.length ? `<div class="lista">${hist.slice(0, 40).map((x) => `<div class="item"><button class="txt" data-moto-editar="${esc(x.id)}"><b>${esc(x.que === 'km' ? 'Kilometraje' : Mo.cosa(x.que)?.nombre || x.nota || 'Otro arreglo')}</b><small>${fechaBonita(x.fecha, { dia: true })}${x.km ? ` · ${x.aprox ? '≈ ' : ''}${Mo.kmTxt(x.km)}` : ''}${x.vence ? ` · vence ${fechaBonita(x.vence, { dia: true })}` : ''}${x.nota && x.que !== 'otro' ? ` · ${esc(x.nota)}` : ''}</small></button><span class="val">${x.monto ? plata(x.monto) : ''}</span></div>`).join('')}</div>` : '<p class="muted chico">Todavía nada. También se lo puedes decir a Aria: "le cambié el aceite a la moto a los 12 mil".</p>'}</section>`;
+}
+function formMoto(que, reg = null) {
+  const c = Mo.cosa(que), D = S.get(), antes = c?.papel ? Mo.estado(D).find((x) => x.id === que)?.fecha : null;
+  const otroAno = antes && diasEntre(hoy(), antes) <= 60 ? `${Number(antes.slice(0, 4)) + 1}${antes.slice(4)}`.replace(/-02-29$/, '-02-28') : antes;
+  formulario({
+    titulo: que === 'km' ? 'Kilometraje de la moto' : c ? c.nombre : 'Otro arreglo',
+    valores: reg || { vence: otroAno || hoy(), fecha: hoy() },
+    campos: [
+      ...(que === 'otro' ? [{ k: 'nota', label: '¿Qué le hiciste?', ph: 'Cambio de bombillo' }] : []),
+      ...(c?.papel ? [{ k: 'vence', label: '¿Cuándo se vence?', tipo: 'fecha', ayuda: esc(c.info) }] : [{ k: 'km', label: que === 'km' ? '¿En cuántos kilómetros va?' : 'Kilometraje (opcional)', tipo: 'numero', min: 1, max: 400000, step: 1, ph: '12500' }, { k: 'fecha', label: 'Fecha', tipo: 'fecha' }]),
+      ...(que === 'km' ? [] : [{ k: 'monto', label: 'Cuánto costó (opcional)', tipo: 'plata' }]),
+      ...(que === 'km' || que === 'otro' ? [] : [{ k: 'nota', label: 'Nota (opcional)', ph: 'Taller, marca…' }]),
+      ...(reg || que === 'km' ? [] : [{ k: 'gasto', label: 'Anotarlo también como gasto', tipo: 'check', ayuda: 'Se abre el gasto ya escrito para que escojas con qué pagaste.' }]),
+    ],
+    guardar: (v) => {
+      if (que === 'otro' && !v.nota) return 'Escribe qué le hiciste';
+      if (c?.papel && !reg && !antes && v.vence === hoy()) return 'Pon la fecha en que se vence';
+      if (v.fecha > hoy()) return 'Esa fecha todavía no llega';
+      if (v.gasto && !v.monto) return 'Falta cuánto costó';
+      if (reg) { if (que === 'km' && !v.km) return 'Falta el kilometraje'; S.guardarMoto({ ...v, km: v.km || undefined, aprox: v.km === reg.km ? reg.aprox : undefined }); toast('Actualizado'); return; }
+      const r = Mo.registro(S.get(), { que, ...v });
+      if (r.error) return r.error;
+      S.guardarMoto(r.x);
+      toast('Anotado');
+      if (v.gasto) setTimeout(() => hojaMovimiento({ linea: `${v.monto} moto ${c ? c.nombre : v.nota}` }), 350);
+    },
+    borrar: reg ? () => S.borrarMoto(reg.id) : null,
+  });
+}
+function infoMoto(id) {
+  const D = S.get(), c = Mo.cosa(id), x = Mo.estado(D).find((y) => y.id === id);
+  if (!c.cada) { formMoto(id); return; }
+  formulario({
+    titulo: c.nombre, valores: { cada: x.cada },
+    campos: [{ html: `<p class="chico">${esc(c.info)}</p>` }, { k: 'cada', label: '¿Cada cuántos kilómetros?', tipo: 'numero', min: 100, max: 100000, step: 100 }],
+    guardar: (v) => {
+      if (!(v.cada >= 100)) return 'Pon cada cuántos kilómetros';
+      const m = S.get().ajustes.moto || {};
+      S.guardarAjustes({ moto: { ...m, cada: { ...(m.cada || {}), [id]: v.cada } } });
+      toast('Listo');
+    },
+  });
+}
+montar.moto = () => {
+  $$('[data-moto-hice]').forEach((b) => (b.onclick = () => formMoto(b.dataset.motoHice)));
+  $$('[data-moto-info]').forEach((b) => (b.onclick = () => infoMoto(b.dataset.motoInfo)));
+  $$('[data-moto-editar]').forEach((b) => (b.onclick = () => { const x = (S.get().moto || []).find((y) => y.id === b.dataset.motoEditar); if (x) formMoto(x.que, x); }));
+};
 
 function vReportesInicio() {
   const ver = Rp.porVer();

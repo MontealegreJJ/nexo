@@ -63,6 +63,7 @@ function vacio() {
     recordatorios: [], // {id,texto,fecha,hora,hecho} avisos a una hora exacta (los crea Aria o tú)
     memoria: [],       // {id,texto,creado} lo que Aria sabe de ti
     deseos: [],        // {id,nombre,precio,prioridad:1|2|3,link,nota,cuotas,creado,comprado:'AAAA-MM-DD'|null} cosas que quieres comprarte
+    moto: [],          // {id,que,fecha,km,vence,monto,nota} lo que se le hace a la moto, el kilometraje y los papeles (moto.js)
     noches: [],        // {id:'noche-AAAA-MM-DD',fecha (día en que te despiertas),ini,fin,min,siestaMin,score,efic,profundo,rem,ligero,despierto} del reloj
     vitales: [],       // {id:'vital-AAAA-MM-DD',fecha,fc,fcMin,fcMax,estres,spo2,spo2Min,pasos} del reloj
     borrados: {},      // {id: cuándo se borró} para que el borrado llegue a los otros dispositivos
@@ -337,6 +338,8 @@ export const borrarMemoria = (id) => quitar('memoria', id);
 // los valores por defecto solo al crear (al editar no se pisa "comprado" ni "creado")
 export const guardarDeseo = (d) => upsert('deseos', d.id ? d : { creado: Date.now(), prioridad: 2, comprado: null, ...d });
 export const borrarDeseo = (id) => quitar('deseos', id);
+export const guardarMoto = (x) => upsert('moto', x);
+export const borrarMoto = (id) => quitar('moto', id);
 // Sueño y signos vitales importados del reloj: se reemplaza el día si ya estaba (ids por fecha)
 export function guardarSalud({ noches = [], vitales = [] }) {
   for (const [k, xs] of [['noches', noches], ['vitales', vitales]]) {

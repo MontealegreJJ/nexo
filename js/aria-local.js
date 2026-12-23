@@ -12,6 +12,7 @@ import * as U from './ubicacion.js';
 import { ordenPC, aparato, appCelular, RE_PRENDER } from './pc.js';
 import { enWidgetPC } from './voz.js';
 import { categoria } from './store.js';
+import * as Mo from './moto.js';
 
 const DIAS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
 const DIAS_TXT = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
@@ -317,6 +318,17 @@ export async function responder(textoOriginal, EJECUTAR) {
       return out;
     }
     await crearRec(texto, c);
+    return out;
+  }
+
+  // la moto: "le cambié el aceite a los 12 mil", "la moto va en 12.500", "el SOAT vence el 5 de marzo", "¿cuándo le toca el aceite?"
+  const mo = Mo.leerMoto(orig);
+  if (mo?.ver) { await usar('ver_moto', mo.ver === true ? {} : { que: mo.ver }, (x) => x.texto); return out; }
+  if (mo) {
+    const g = DINERO.test(mo.resto) ? interpretar(mo.resto, D) : null; // si dijo cuánto costó, también queda como gasto
+    if (g?.monto > 0 && g.monto < 1000) g.monto *= 1000;
+    const ok = await usar('anotar_moto', { ...mo.hacer, ...(g?.monto > 0 ? { monto: g.monto } : {}) }, (x) => x.texto);
+    if (ok && g?.monto > 0) await usar('anotar_movimiento', { tipo: 'gasto', monto: g.monto, categoria: 'moto', metodo: g.bolsillo || g.metodo || undefined, tarjeta: D.tarjetas.find((t) => t.id === g.tarjetaId)?.nombre, cuotas: g.cuotas, nota: Mo.cosa(mo.hacer.que)?.nombre || 'Moto', fecha: mo.hacer.fecha }, (x) => x.texto);
     return out;
   }
 

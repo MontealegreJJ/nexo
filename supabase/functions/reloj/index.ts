@@ -14,7 +14,7 @@
 // Acciones (POST JSON): { accion: 'pedir_codigo' } · { accion: 'estado' } · { accion: 'hoy' } ·
 // { accion: 'hablar', texto }. Secretos: los mismos de "aria" (GEMINI_API_KEY y/o ANTHROPIC_API_KEY).
 import { enHoraCO } from './shim.ts';
-import { F, G, U } from './app.js';
+import { F, G, M, U } from './app.js';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { conClaude, conGemini, type Bloque, type Herr, type Msg } from './ia.ts';
 
@@ -105,7 +105,7 @@ async function guardarCambios(c: Ctx, cambios: { lista: string; id: string; ante
   await sb.from('nexo_avisos').update({ avisos }).eq('user_id', c.user);
 }
 // los datos como los ve la app: sin lo borrado (para los cálculos de plata de js/finanzas.js)
-const VACIO = { ajustes: {}, traslados: [], tarjetas: [], movimientos: [], fijos: [], fijosHechos: {}, pagosTarjeta: [], presupuestos: {}, deudas: [], desprendibles: [], metas: [], turnos: [], tareas: [], eventos: [], recordatorios: [], hechos: [], noches: [], memoria: [], deseos: [], borrados: {} };
+const VACIO = { ajustes: {}, traslados: [], tarjetas: [], movimientos: [], fijos: [], fijosHechos: {}, pagosTarjeta: [], presupuestos: {}, deudas: [], desprendibles: [], metas: [], turnos: [], tareas: [], eventos: [], recordatorios: [], hechos: [], noches: [], memoria: [], deseos: [], moto: [], borrados: {} };
 function limpio(D: Datos): any {
   const r: Record<string, unknown> = { ...VACIO, ...D };
   for (const k of Object.keys(r)) if (Array.isArray(r[k])) r[k] = lista(r as Datos, k);
@@ -128,6 +128,7 @@ const nomTarjetas = (D: Datos) => lista(D, 'tarjetas').map((t) => t.nombre).join
 
 // ---------- herramientas ----------
 const FECHA = { type: 'string', description: 'Fecha AAAA-MM-DD (hora de Colombia)' };
+const COSAS_MOTO = ['soat', 'tecno', 'impuesto', 'aceite', 'servicio', 'cadena', 'aire', 'bujia', 'pastillas', 'liquido', 'valvulas', 'suspension', 'llantas', 'arrastre', 'bateria'];
 const HERRAMIENTAS: Herr[] = [
   { name: 'anotar_movimiento', description: 'Anota un gasto o un ingreso de Juan. Úsala apenas diga que gastó, pagó, compró, le pagaron o recibió plata. No sirve para pagos de tarjeta ni abonos de deudas.',
     input_schema: { type: 'object', properties: {
@@ -167,6 +168,9 @@ const HERRAMIENTAS: Herr[] = [
 - mover: pasa una cita, tarea o recordatorio a otro día u hora (que, fecha, ini).
 - cancelar: quita una cita, tarea o recordatorio (que). Si es de todas las semanas: fecha para una sola, o todas=true.`,
     input_schema: { type: 'object', properties: { accion: { type: 'string', enum: ['turno', 'sin_turno', 'salida', 'saltar', 'hecho', 'entregada', 'mover', 'cancelar'] }, que: { type: 'string', description: 'De qué habla, con sus palabras' }, fecha: FECHA, ini: { type: 'string', description: 'HH:MM en 24 horas' }, fin: { type: 'string', description: 'HH:MM en 24 horas' }, todas: { type: 'boolean' } }, required: ['accion'] } },
+  { name: 'anotar_moto', description: 'Anota algo de la moto de Juan (Pulsar N160): el kilometraje, un mantenimiento que ya hizo o cuándo se vence un papel. Si dice cuánto le costó, además usa anotar_movimiento con categoría moto.',
+    input_schema: { type: 'object', properties: { que: { type: 'string', enum: ['km', ...COSAS_MOTO, 'otro'], description: 'km = solo el kilometraje; aceite incluye su filtro; aire = filtro de aire; servicio = revisión general; arrastre = kit de arrastre; otro = lo demás, explicado en nota' }, km: { type: 'number', description: 'Kilometraje en ese momento, si lo dijo' }, fecha: FECHA, vence: { type: 'string', description: 'AAAA-MM-DD en que se vence el SOAT, la tecnomecánica o el impuesto, si lo dijo' }, monto: { type: 'number' }, nota: { type: 'string' } }, required: ['que'] } },
+  { name: 'ver_moto', description: 'Cómo va la moto de Juan: kilometraje, qué mantenimiento le toca y cuándo se vencen los papeles.', input_schema: { type: 'object', properties: { que: { type: 'string', enum: COSAS_MOTO, description: 'Solo si pregunta por una cosa' } } } },
   { name: 'puedo_gastar', description: 'Dice si a Juan le alcanza para un gasto que todavía NO ha hecho, contando los pagos que vienen hasta la quincena. Para "¿puedo gastar 80 mil en unos tenis?" o "¿me alcanza para…?". No anota nada.', input_schema: { type: 'object', properties: { monto: { type: 'number', description: 'Pesos' }, categoria: { type: 'string', enum: GASTOS.map((x) => x[0]) }, tarjeta: { type: 'string', description: 'Solo si dijo que sería con una tarjeta de crédito' }, cuotas: { type: 'number' } }, required: ['monto'] } },
   { name: 'ver_plata', description: 'Cómo va la plata de Juan: disponible hoy en Efectivo, Nequi y Cuenta BBVA, lo que le queda del mes, cada tarjeta, deudas y recomendaciones de qué hacer con su plata.', input_schema: { type: 'object', properties: {} } },
   { name: 'ver_dia', description: 'Lo que tiene un día: turno de Domino\'s, citas y clases, recordatorios y tareas pendientes. Úsala para "¿qué tenemos hoy/mañana?".', input_schema: { type: 'object', properties: { fecha: FECHA } } },
@@ -418,6 +422,14 @@ const EJECUTAR: Record<string, (c: Ctx, i: any) => Promise<Salida>> = {
     return { texto: `Listo, ${r.hecho}${r.hecho.endsWith('.') ? '' : '.'}${r.movio.length ? ' ' + G.juntar(r.movio) : ''}`, accion: { titulo: 'Tu agenda', detalle: r.hecho.charAt(0).toUpperCase() + r.hecho.slice(1) } };
   },
 
+  async anotar_moto(c, i) {
+    const r = calc(() => M.registro(limpio(c.D), i as any)) as any;
+    if (r.error) return { error: r.error };
+    const x = await agregar(c, 'moto', r.x);
+    return { texto: calc(() => M.confirmar(limpio(c.D), x as any, r.puse)) as string, accion: { titulo: 'Moto', detalle: 'Anotado' } };
+  },
+  async ver_moto(c, i) { return { texto: calc(() => M.resumen(limpio(c.D), (i.que as any) || null)) as string }; },
+
   async puedo_gastar(c, i) {
     const monto = Math.round(Number(i.monto) || 0);
     if (monto <= 0) return { error: '¿Cuánto cuesta?' };
@@ -585,6 +597,7 @@ Cómo trabajas:
 - Su plata está en tres bolsillos: Efectivo, Nequi y la Cuenta BBVA (ahorros; allá le llega la nómina). BBVA también es una tarjeta de crédito: "la tarjeta BBVA" es la tarjeta, "la cuenta BBVA" o "débito" es el bolsillo; si dice solo "la BBVA" y no es claro, pregunta.
 - Si gastó o recibió plata, lo anotas de una con anotar_movimiento y lo confirmas en una frase. Si no dice con qué pagó, no pongas método. Si la herramienta te pide preguntar el bolsillo, pregúntalo corto y vuelve a anotar.
 - Si anotar_movimiento responde con "Ojo: …", le dices ese aviso en una frase, con las mismas cifras y sin regañarlo. Si pregunta si puede gastar o si le alcanza, usas puedo_gastar.
+- Si cuenta algo de su moto (kilometraje, aceite, SOAT, tecnomecánica, impuesto, llantas…), usas anotar_moto; si pregunta qué le toca, ver_moto.
 - Si mueve plata entre bolsillos ("saqué 50 del cajero", "pasé 100 de BBVA a Nequi"), usas trasladar.
 - Cuando hable de plata o pregunte qué hacer, le das la recomendación más importante de ver_plata en una frase.
 - Nunca digas que guardaste, anotaste o cambiaste algo si no usaste una herramienta y te respondió bien.
