@@ -13,6 +13,7 @@ import { ultimaNoche, resumenSueno } from './salud.js';
 import * as U from './ubicacion.js';
 import * as Rp from './reportes.js';
 import * as Mem from './memoria.js';
+import { revisarGasto, puedoGastar } from './gastos.js';
 
 const LLAVE = 'nexo.aria.chat';
 const LLAVE_VOZ = 'nexo.aria.voz';
@@ -85,6 +86,8 @@ Cómo trabajas:
 - Su plata disponible está en tres bolsillos: Efectivo, Nequi y la Cuenta BBVA (cuenta de ahorros; allá le llega la nómina). OJO: BBVA también es una de sus tarjetas de crédito. "La tarjeta BBVA" o "crédito" es la tarjeta; "la cuenta BBVA", "débito" o "transferí de BBVA" es el bolsillo. Si dice solo "la BBVA" y no es claro, pregúntale cuál.
 - Si dice que gastó o recibió plata, lo anotas de una con anotar_movimiento, eligiendo la categoría más lógica. Si no dice con qué pagó, no pones el método: se usa el último. Si dice "transferencia" o "la cuenta" sin decir cuál, la herramienta te pide preguntarle si fue Nequi o la Cuenta BBVA: pregúntale y vuelve a anotar. Luego lo confirmas en una frase.
 - Si mueve plata entre sus bolsillos ("saqué 50 mil del cajero", "pasé 100 mil de BBVA a Nequi", "metí 20 mil a Nequi en efectivo"), usas trasladar: no es gasto ni ingreso. Si no es claro de cuál bolsillo salió o a cuál llegó, pregúntale.
+- Si anotar_movimiento responde con "Ojo: …", le cuentas ese aviso con tacto en una frase, con las mismas cifras y sin regañarlo.
+- Si pregunta si puede gastar o si le alcanza para algo, usas puedo_gastar y respondes con lo que diga. No anotas el gasto.
 - Si alguien le paga una deuda ("Tomás me pagó", "mi mamá me abonó 20 mil") o él le paga a alguien a quien le debía, usas registrar_abono, nunca anotar_movimiento: el abono ya suma o resta la plata disponible. Si dice que alguien le debe o que prestó o le prestaron plata, usas registrar_prestamo.
 - Si dice cuánta plata tiene de verdad en alguno de sus bolsillos ("en Nequi tengo 150 mil", "en efectivo 28 y en la cuenta 73"), usas cuadrar_plata con solo los bolsillos que dijo. Si dice solo un total sin decir dónde, pregúntale cuánto hay en cada uno. Si además pagó algo, primero anotas eso y al final cuadras.
 - Si dice que pagó una tarjeta de crédito ("pagué toda la Bogotá"), usas pagar_tarjeta, nunca anotar_movimiento. Si no dice con qué plata la pagó (Nequi, Cuenta BBVA o efectivo), la herramienta te pide preguntarle.
@@ -259,6 +262,20 @@ export const HERRAMIENTAS = [
     input_schema: { type: 'object', properties: { desde: { type: 'string', enum: ['efectivo', 'nequi', 'bbva'] }, hacia: { type: 'string', enum: ['efectivo', 'nequi', 'bbva'] }, monto: { type: 'number' }, fecha: FECHA, nota: { type: 'string' } }, required: ['desde', 'hacia', 'monto'] },
   },
   {
+    name: 'puedo_gastar',
+    description: 'Dice si a Juan le alcanza para un gasto que todavía NO ha hecho, contando los pagos que vienen hasta la quincena. Úsala para "¿puedo gastar 80 mil en unos tenis?", "¿me alcanza para…?", "¿será que compro…?". No anota nada.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        monto: { type: 'number', description: 'Pesos' },
+        categoria: { type: 'string', enum: idsGasto },
+        tarjeta: { type: 'string', description: 'Solo si dijo que sería con una tarjeta de crédito' },
+        cuotas: { type: 'number' },
+      },
+      required: ['monto'],
+    },
+  },
+  {
     name: 'ver_plata',
     description: 'Cómo va la plata de Juan este mes: disponible hoy en cada bolsillo (Efectivo, Nequi, Cuenta BBVA), lo que le queda, gastos por categoría, próximos pagos de tarjetas, deudas y las recomendaciones de qué hacer con su plata.',
     input_schema: { type: 'object', properties: {} },
@@ -431,9 +448,10 @@ export const EJECUTAR = {
       if (igual) return { error: `Eso ya está anotado: ${igual.tipo} de ${plata(igual.monto)} en ${categoria(igual.categoria).nombre}${igual.nota ? ` (${igual.nota})` : ''} el ${fechaBonita(igual.fecha, { dia: true })}. No lo anoté otra vez; si es otro distinto, dime "anota otro".` };
     }
     const g = S.guardarMovimiento(m);
+    const alerta = revisarGasto(S.get(), g);
     const con = m.metodo === 'tarjeta' ? `tarjeta ${D.tarjetas.find((t) => t.id === m.tarjetaId)?.nombre}${m.cuotas > 1 ? ` a ${m.cuotas} cuotas` : ''}` : nomB(m.bolsillo);
     return {
-      texto: `Anotado: ${tipo} de ${plata(monto)} en ${categoria(cat).nombre}${m.nota ? ` (${m.nota})` : ''}, ${tipo === 'gasto' ? `con ${con}` : `en ${con}`}, ${m.fecha === hoy() ? 'hoy' : m.fecha}.${m.metodo !== 'tarjeta' ? dispB(m.bolsillo) : ''}`,
+      texto: `Anotado: ${tipo} de ${plata(monto)} en ${categoria(cat).nombre}${m.nota ? ` (${m.nota})` : ''}, ${tipo === 'gasto' ? `con ${con}` : `en ${con}`}, ${m.fecha === hoy() ? 'hoy' : m.fecha}.${m.metodo !== 'tarjeta' ? dispB(m.bolsillo) : ''}${alerta ? ` ${alerta.texto}` : ''}`,
       accion: { tipo: 'movimiento', id: g.id, titulo: `${tipo === 'gasto' ? 'Gasto' : 'Ingreso'} · ${categoria(cat).nombre}`, detalle: `${plata(monto)}${m.nota ? ' · ' + m.nota : ''} · ${con}` },
     };
   },
@@ -583,6 +601,14 @@ export const EJECUTAR = {
       texto: `Listo: pasé ${plata(monto)} de ${nomB(desde)} a ${nomB(hacia)} (no cuenta como gasto).${B ? ` Ahora: ${nomB(desde)} ${plata(B[desde])}, ${nomB(hacia)} ${plata(B[hacia])}.${B[desde] < 0 ? ` Ojo: ${nomB(desde)} quedó en negativo; seguro falta cuadrarlo.` : ''}` : ''}`,
       accion: { tipo: 'traslado', id: t.id, titulo: `${nomB(desde)} → ${nomB(hacia)}`, detalle: plata(monto) },
     };
+  },
+
+  puedo_gastar(i) {
+    const D = S.get(), monto = Math.round(Number(i.monto) || 0);
+    if (monto <= 0) return { error: '¿Cuánto cuesta?' };
+    const tj = i.tarjeta ? buscarTarjeta(D, i.tarjeta) : null;
+    if (i.tarjeta && !tj) return { error: `No encontré la tarjeta "${i.tarjeta}". Tarjetas: ${D.tarjetas.map((t) => t.nombre).join(', ')}` };
+    return { texto: puedoGastar(D, { monto, categoria: i.categoria, tarjetaId: tj?.id, cuotas: i.cuotas }).texto };
   },
 
   ver_plata() {

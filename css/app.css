@@ -187,6 +187,9 @@ details.card > summary { cursor: pointer; }
 
 .toast { position: fixed; left: 50%; bottom: calc(150px + env(safe-area-inset-bottom)); transform: translate(-50%, 20px); z-index: 30; background: #26262a; border: 1px solid var(--borde); color: var(--texto); padding: 10px 14px; border-radius: 12px; font-size: 14px; display: flex; gap: 14px; align-items: center; max-width: calc(100% - 32px); width: max-content; opacity: 0; pointer-events: none; transition: .2s; box-shadow: 0 10px 30px #0008; }
 .toast.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+/* alerta de un gasto: amarillo = ojo, rojo = no alcanza para un pago */
+.toast[data-nivel=amarillo] { border-color: var(--amarillo); }
+.toast[data-nivel=rojo] { border-color: var(--rojo); }
 .toast button { color: var(--texto); text-decoration: underline; font-weight: 650; white-space: nowrap; }
 
 /* ---------- fluidez ---------- */

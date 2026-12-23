@@ -142,6 +142,7 @@ const HERRAMIENTAS: Herr[] = [
     input_schema: { type: 'object', properties: { texto: { type: 'string', description: 'Lo que hay que recordarle, en segunda persona ("Llamar a Mabel")' }, fecha: FECHA, hora: { type: 'string', description: 'HH:MM en 24 horas' } }, required: ['texto', 'fecha', 'hora'] } },
   { name: 'crear_tarea', description: 'Agrega una tarea o entrega con fecha límite.',
     input_schema: { type: 'object', properties: { titulo: { type: 'string' }, entrega: FECHA, dificultad: { type: 'integer', enum: [1, 2, 3], description: '1 fácil, 2 media, 3 difícil' }, horas: { type: 'number' } }, required: ['titulo', 'entrega'] } },
+  { name: 'puedo_gastar', description: 'Dice si a Juan le alcanza para un gasto que todavía NO ha hecho, contando los pagos que vienen hasta la quincena. Para "¿puedo gastar 80 mil en unos tenis?" o "¿me alcanza para…?". No anota nada.', input_schema: { type: 'object', properties: { monto: { type: 'number', description: 'Pesos' }, categoria: { type: 'string', enum: GASTOS.map((x) => x[0]) }, tarjeta: { type: 'string', description: 'Solo si dijo que sería con una tarjeta de crédito' }, cuotas: { type: 'number' } }, required: ['monto'] } },
   { name: 'ver_plata', description: 'Cómo va la plata de Juan: disponible hoy en Efectivo, Nequi y Cuenta BBVA, lo que le queda del mes, cada tarjeta, deudas y recomendaciones de qué hacer con su plata.', input_schema: { type: 'object', properties: {} } },
   { name: 'ver_dia', description: 'Lo que tiene un día: turno de Domino\'s, citas y clases, recordatorios y tareas pendientes. Úsala para "¿qué tenemos hoy/mañana?".', input_schema: { type: 'object', properties: { fecha: FECHA } } },
   { name: 'buscar_movimientos', description: 'Busca gastos e ingresos ya anotados. Úsala si Juan pide revisar si algo quedó anotado. Solo consulta.',
@@ -193,8 +194,10 @@ const EJECUTAR: Record<string, (c: Ctx, i: any) => Promise<Salida>> = {
       const igual = lista(c.D, 'movimientos').find((x) => x.tipo === tipo && Math.round(Number(x.monto)) === monto && Math.abs((Date.parse(String(x.fecha)) - Date.parse(String(m.fecha))) / 864e5) <= 3 && (tipo !== 'gasto' || (x.tarjetaId || null) === (m.tarjetaId || null)));
       if (igual) return { error: `Eso ya está anotado: ${igual.tipo} de ${plata(Number(igual.monto))} en ${nomCat(String(igual.categoria))}${igual.nota ? ` (${igual.nota})` : ''} el ${fechaBonita(String(igual.fecha))}. No lo anoté otra vez; si es otro distinto, que diga "anota otro".` };
     }
-    await agregar(c, 'movimientos', m);
-    return { texto: `Anotado: ${tipo} de ${plata(monto)} en ${nomCat(cat)}${m.nota ? ` (${m.nota})` : ''}${con ? `, ${tipo === 'gasto' ? 'con' : 'en'} ${con}` : ''}, ${m.fecha === hoy() ? 'hoy' : fechaBonita(String(m.fecha))}.${m.bolsillo ? dispB(c, String(m.bolsillo)) : ''}`,
+    const g = await agregar(c, 'movimientos', m);
+    let alerta: { texto: string } | null = null;
+    try { alerta = calc(() => F.revisarGasto(limpio(c.D), g)) as { texto: string } | null; } catch (e) { console.error('revisarGasto', e); } // ya quedó anotado: la alerta nunca lo daña
+    return { texto: `Anotado: ${tipo} de ${plata(monto)} en ${nomCat(cat)}${m.nota ? ` (${m.nota})` : ''}${con ? `, ${tipo === 'gasto' ? 'con' : 'en'} ${con}` : ''}, ${m.fecha === hoy() ? 'hoy' : fechaBonita(String(m.fecha))}.${m.bolsillo ? dispB(c, String(m.bolsillo)) : ''}${alerta ? ` ${alerta.texto}` : ''}`,
       accion: { titulo: `${tipo === 'gasto' ? 'Gasto' : 'Ingreso'} · ${nomCat(cat)}`, detalle: `${plata(monto)}${m.nota ? ' · ' + m.nota : ''}${con ? ' · ' + con : ''}` } };
   },
 
@@ -357,6 +360,14 @@ const EJECUTAR: Record<string, (c: Ctx, i: any) => Promise<Salida>> = {
     return { texto: `Tarea "${t.titulo}" agregada con entrega el ${fechaBonita(String(t.entrega))}.`, accion: { titulo: 'Tarea', detalle: `${t.titulo} · ${fechaBonita(String(t.entrega))}` } };
   },
 
+  async puedo_gastar(c, i) {
+    const monto = Math.round(Number(i.monto) || 0);
+    if (monto <= 0) return { error: '¿Cuánto cuesta?' };
+    const tj = i.tarjeta ? buscarTarjeta(c.D, i.tarjeta) : null;
+    if (i.tarjeta && !tj) return { error: `No encontré la tarjeta "${i.tarjeta}". Tarjetas: ${nomTarjetas(c.D)}` };
+    return { texto: (calc(() => (F.puedoGastar as (D: unknown, g: unknown) => unknown)(limpio(c.D), { monto, categoria: i.categoria, tarjetaId: tj?.id, cuotas: i.cuotas })) as { texto: string }).texto };
+  },
+
   async ver_plata(c) {
     let R: any = null;
     try {
@@ -482,6 +493,7 @@ Cómo trabajas:
 - Usas las herramientas para consultar y anotar. Nunca inventas cifras ni datos.
 - Su plata está en tres bolsillos: Efectivo, Nequi y la Cuenta BBVA (ahorros; allá le llega la nómina). BBVA también es una tarjeta de crédito: "la tarjeta BBVA" es la tarjeta, "la cuenta BBVA" o "débito" es el bolsillo; si dice solo "la BBVA" y no es claro, pregunta.
 - Si gastó o recibió plata, lo anotas de una con anotar_movimiento y lo confirmas en una frase. Si no dice con qué pagó, no pongas método. Si la herramienta te pide preguntar el bolsillo, pregúntalo corto y vuelve a anotar.
+- Si anotar_movimiento responde con "Ojo: …", le dices ese aviso en una frase, con las mismas cifras y sin regañarlo. Si pregunta si puede gastar o si le alcanza, usas puedo_gastar.
 - Si mueve plata entre bolsillos ("saqué 50 del cajero", "pasé 100 de BBVA a Nequi"), usas trasladar.
 - Cuando hable de plata o pregunte qué hacer, le das la recomendación más importante de ver_plata en una frase.
 - Nunca digas que guardaste, anotaste o cambiaste algo si no usaste una herramienta y te respondió bien.

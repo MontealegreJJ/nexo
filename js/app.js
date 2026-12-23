@@ -11,6 +11,7 @@ import { interpretar, leerMonto } from './parser.js';
 import { ic } from './icons.js';
 import { vozDisponible, escuchar, detener, cancelar, escuchando, mensajeError, ponerTranscriptor, ponerModo } from './voz.js';
 import * as A from './aria.js';
+import { revisarGasto } from './gastos.js';
 import { iniciarCosmos, PLANETAS } from './cosmos.js';
 import * as Dm from './domicilios.js';
 import * as Sa from './salud.js';
@@ -248,8 +249,9 @@ function contar() {
 }
 
 // ---------- piezas de interfaz ----------
-function toast(texto, deshacer, ms) {
+function toast(texto, deshacer, ms, nivel) {
   const t = $('#toast');
+  t.dataset.nivel = nivel || '';
   vibrar();
   t.classList.remove('on'); void t.offsetWidth;
   t.innerHTML = `<span>${esc(texto)}</span>${deshacer ? '<button>Deshacer</button>' : ''}`;
@@ -589,8 +591,9 @@ function hojaMovimiento({ linea = '', mov = null, tipo = null, auto = false, voz
         const antes = mov ? { ...mov } : null;
         const g = S.guardarMovimiento(m);
         cerrarHoja();
-        const aviso = avisoPresupuesto(m);
-        toast(`${editando ? 'Actualizado' : 'Anotado'}: ${categoria(m.categoria).nombre} ${plata(m.monto)}${aviso}`, () => (antes ? S.guardarMovimiento(antes) : S.borrarMovimiento(g.id)));
+        const alerta = revisarGasto(S.get(), g);
+        const aviso = alerta ? `. ${alerta.texto}` : avisoPresupuesto(m);
+        toast(`${editando ? 'Actualizado' : 'Anotado'}: ${categoria(m.categoria).nombre} ${plata(m.monto)}${aviso}`, () => (antes ? S.guardarMovimiento(antes) : S.borrarMovimiento(g.id)), alerta ? 9000 : undefined, alerta?.nivel);
         return;
       }
       if (f.tipo === 'prestamo') {

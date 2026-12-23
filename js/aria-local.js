@@ -20,6 +20,8 @@ const RE_RECORDAR = /\b(recuerdame|recordarme|recuerdeme|acuerdame|acuerdate|aco
 // "está fallando…", "no funciona…", "reporta que…", "hay un error en…" (sin tildes y en minúsculas)
 const RE_FALLA = /\b(reportale|reporta(?= (?:que|esto|eso|una falla|un error|un problema|el|la|lo)\b)|esta(?:s)? fallando|funciona(?:s)? mal|esta(?:s)? mal hech[oa]|no (?:me )?(?:funciona|funcionan|sirve|sirven|carga|cargan|abre|guarda|guardo|deja|muestra|aparece|aparecen|suena|actualiza)|se (?:dano|trabo|traba|bloquea|bloqueo|cierra|cerro|pega|pego|congela|congelo)|(?:hay|tiene|sale|salio|me sale|me salio) (?:un|una) (?:error|bug|problema|falla)|esta bugueado|se bugueo)\b/;
 const RE_VER_REPORTES = /\b(mis reportes|los reportes|como van? (?:mis |los )?reportes|ya (?:lo )?arreglaste|ya arreglaron|ya quedo arreglado|claude (?:ya )?(?:lo )?arreglo)\b/;
+// "¿puedo gastar 80 mil en…?", "¿me alcanza para…?" ("¿puedo pagar la Nu?" no: eso es de cómo va la plata)
+const RE_PUEDO = /\b(?:(?:puedo|podria|deberia) (?:gastar(?:me)?|comprar(?:me|lo|la)?|permitirme|darme)|(?:me )?alcanza (?:para|si)|me da para)\b/;
 // un recordatorio al que le falta la hora: el siguiente mensaje puede ser solo la hora ("11")
 let recPendiente = null;
 // una pregunta de bolsillo sin responder ("¿De Nequi o de la Cuenta BBVA?"): se completa con la respuesta
@@ -270,6 +272,15 @@ export async function responder(textoOriginal, EJECUTAR) {
   const mem = n.match(/\b(?:recuerda que|acuerdate (?:de )?que|ten en cuenta que|guarda que|no olvides que)\s+(.+)$/d);
   if (mem) {
     await usar('recordar_dato', { texto: cap(orig.slice(mem.indices[1][0], mem.indices[1][1])) }, () => 'Anotado, lo tendré presente.');
+    return out;
+  }
+
+  // "¿puedo gastar 80 mil en unos tenis?", "¿me alcanza para una camisa de 50 mil?": hace la cuenta, no anota nada
+  const rg = RE_PUEDO.test(n) ? interpretar(orig, D) : null;
+  if (rg && (rg.monto > 0 || /\b(gastar|gastarme|comprar|comprarme)\b/.test(n))) {
+    const monto = rg.monto > 0 && rg.monto < 1000 && Number.isInteger(rg.monto) ? rg.monto * 1000 : rg.monto;
+    if (!(monto > 0)) { di('¿Cuánto cuesta? Pregúntame por ejemplo "¿puedo gastar 80 mil en unos tenis?".'); return out; }
+    await usar('puedo_gastar', { monto, categoria: rg.categoria || 'otros', tarjeta: tarjetaEn(n, D)?.nombre, cuotas: rg.cuotas }, (x) => x.texto);
     return out;
   }
 
