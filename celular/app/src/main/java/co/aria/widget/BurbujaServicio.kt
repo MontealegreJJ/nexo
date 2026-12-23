@@ -30,6 +30,7 @@ import kotlin.math.abs
 class BurbujaServicio : Service() {
     private var orbe: ImageView? = null
     private var quitar: TextView? = null
+    private var ordenes: Ordenes? = null
     private lateinit var ventanas: WindowManager
     private lateinit var lugar: WindowManager.LayoutParams
 
@@ -42,12 +43,14 @@ class BurbujaServicio : Service() {
         } catch (e: Exception) { Log.w("Aria", "burbuja", e); stopSelf(); return START_NOT_STICKY }
         if (!puesta(this) || !Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY }
         if (orbe == null) poner() else orbe?.setImageBitmap(imagen())
+        if (ordenes == null) ordenes = Ordenes(this).also { it.empezar() }
         return START_STICKY
     }
 
     override fun onDestroy() {
         orbe?.let { try { ventanas.removeView(it) } catch (_: Exception) {} }
         ocultarQuitar()
+        ordenes?.parar(); ordenes = null
         orbe = null
         super.onDestroy()
     }

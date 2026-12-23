@@ -24,9 +24,24 @@ const PROCESO = { 'explorador de archivos': 'explorer', archivos: 'explorer', na
 const limpia = (q) => q.replace(/^(?:(?:la|el|los|las|un|una|mi|a|de|del|al|app|aplicacion|programa|pagina|ventana|juego)\s+)+/, '').replace(/\s+(?:por favor|porfa|ya)$/, '').trim();
 const BUSCADORES = Object.keys(BUSCAR).sort((a, b) => b.length - a.length).join('|');
 
+/** ¿Para cuál aparato lo dijo? 'pc', 'celular' o null (no dijo). Frase en minúsculas y sin tildes. */
+export const aparato = (n) => (/\b(?:(?:en|de) (?:el|mi) |del |en )(?:cel|celular|telefono|movil)\b/.test(n) ? 'celular' : /\b(?:(?:en|de) (?:el|mi) |del |en )(?:pc|computador|compu|computadora)\b/.test(n) ? 'pc' : null);
+/** "abre youtube en el celular" → 'youtube'; null si no es abrir una app del celular. */
+export function appCelular(n) {
+  if (aparato(n) !== 'celular') return null;
+  const m = n.replace(/[\s,]+(?:(?:en|de) (?:el|mi)|del|en) (?:cel|celular|telefono|movil)\b/, '').replace(/[¿?¡!.]+/g, '').match(/^(?:(?:oye|hola|hey)[\s,]+)?(?:aria[\s,]+)?(?:por favor[\s,]+)?(?:abre|abreme|abrir)\s+(.+?)(?:\s+(?:por favor|porfa))?$/);
+  return (m && m[1].split(/\s+/).length <= 4 && limpia(m[1])) || null;
+}
+export const RE_PRENDER = /^(?:(?:oye|hola|hey)[\s,]+)?(?:aria[\s,]+)?(?:prende(?:me)?|enciende(?:me)?) (?:el|mi) (?:pc|computador|compu|computadora)(?:[\s,]+(?:por favor|porfa))?[\s.!]*$/;
+/** Lo que llega de otro aparato: { frase } dicha, o la orden ya armada. */
+export function atender(o, pc) {
+  const x = o.frase ? ordenPC(sinTildes(String(o.frase)).toLowerCase()) : o;
+  return x ? hacer(x, pc) : { noEntendi: true };
+}
+
 /** Frase en minúsculas y sin tildes → orden para el PC, o null si no es para el PC. */
 export function ordenPC(frase) {
-  const n = String(frase).replace(/^\s*(?:(?:oye|hola|hey)\s+)?(?:aria[\s,]+)?/, '').replace(/[\s,]+(?:en|del) (?:el )?(?:pc|computador|compu|computadora)\b/g, '').replace(/[¿?¡!]|[.,]+\s*$/g, '').replace(/\s+(?:por favor|porfa)$/, '').replace(/^(?:por favor|porfa|me )\s*/, '').trim();
+  const n = String(frase).replace(/^\s*(?:(?:oye|hola|hey)\s+)?(?:aria[\s,]+)?/, '').replace(/[\s,]+(?:en|del|de) (?:(?:el|mi) )?(?:pc|computador|compu|computadora)\b/g, '').replace(/[¿?¡!]|[.,]+\s*$/g, '').replace(/\s+(?:por favor|porfa)$/, '').replace(/^(?:por favor|porfa|me )\s*/, '').trim();
   let m;
   // volumen y música
   if ((m = n.match(/\b(?:pon|ponle|sube|subele|baja|bajale|deja)\b.*\bvolumen\b.*?\b(?:a|al|en)\s+(\d{1,3})\b/))) return { accion: 'volumen', valor: Math.min(100, Number(m[1])) };

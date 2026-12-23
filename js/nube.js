@@ -71,6 +71,44 @@ async function empezar(usuario) {
   }
 }
 
+// ---------- órdenes entre los aparatos ("abre YouTube en el PC" dicho desde el celular) ----------
+/** Le manda una orden a otro aparato ('pc', 'celular' o 'casa') y espera qué pasó. { nadie: true } = no la tomó. */
+export async function mandarOrden(para, orden) {
+  if (!estado.usuario) return { error: 'Para eso entra con tu cuenta en Ajustes → Celular y PC.' };
+  const c = await sb();
+  const { data: o, error } = await c.from('nexo_ordenes').insert({ para, orden }).select('id').single();
+  if (error) return { error: 'No pude mandar la orden: revisa el internet.' };
+  const t0 = Date.now();
+  for (let tomada = false; Date.now() - t0 < (tomada ? 15000 : 5000);) {
+    await new Promise((ok) => setTimeout(ok, 400));
+    const { data: r } = await c.from('nexo_ordenes').select('tomado, resultado').eq('id', o.id).maybeSingle();
+    if (r?.resultado) return r.resultado;
+    tomada = !!r?.tomado;
+  }
+  // que no se haga después, cuando ya nadie la espera
+  const { data: q } = await c.from('nexo_ordenes').update({ tomado: new Date().toISOString() }).eq('id', o.id).is('tomado', null).select('id');
+  return q?.length ? { nadie: true } : { error: 'Se demoró mucho en contestar: revisa si lo hizo.' };
+}
+let atiende = null;
+/** Este aparato toma las órdenes que sean para él, las hace con `hacer(orden)` y deja el resultado. */
+export async function atenderOrdenes(para, hacer) {
+  if (atiende || !estado.usuario) return;
+  atiende = para;
+  const c = await sb(), yo = estado.usuario;
+  const revisar = async () => {
+    const { data } = await c.from('nexo_ordenes').update({ tomado: new Date().toISOString() }).eq('user_id', yo).eq('para', para).is('tomado', null).gt('creado', new Date(Date.now() - 120000).toISOString()).select('id, orden');
+    for (const o of data || []) {
+      let r;
+      try { r = await hacer(o.orden || {}); } catch (e) { console.error('orden', e); r = { error: 'No pude hacerlo.' }; }
+      await c.from('nexo_ordenes').update({ resultado: r || {} }).eq('id', o.id);
+    }
+  };
+  c.channel('ordenes-' + yo)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'nexo_ordenes', filter: `user_id=eq.${yo}` }, (p) => { if (p.new.para === para) revisar().catch(() => {}); })
+    .subscribe((st) => { if (st === 'SUBSCRIBED') revisar().catch(() => {}); });
+  setInterval(() => revisar().catch(() => {}), 20000); // por si se cayó el aviso al instante
+}
+
 // Baja lo de la nube, lo junta con lo de aquí y sube el resultado si hace falta
 export function sincronizar() {
   if (!estado.usuario) return Promise.resolve();

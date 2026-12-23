@@ -14,7 +14,7 @@ import * as A from './aria.js';
 import { revisarGasto } from './gastos.js';
 import { iniciarCosmos, PLANETAS } from './cosmos.js';
 import * as Tab from './tablero.js';
-import { pedir as pedirPC } from './pc.js';
+import { pedir as pedirPC, atender as atenderPC } from './pc.js';
 import { TEMAS, ponerTema, esColor, tono, alCambiarTema } from './temas.js';
 import * as Menu from './menu.js';
 import * as Dm from './domicilios.js';
@@ -2749,6 +2749,7 @@ function avisarPanel() {
 }
 // El botón del panel (o el de la bandeja de Windows): escuchar, o callarse si está hablando
 if (enWidgetPC) {
+  Nube.alEstado(() => Nube.atenderOrdenes('pc', atenderPC)); // lo que Juan le pide al PC desde el reloj o el celular
   document.documentElement.classList.add('widget-pc');
   window.ariaHablar = () => {
     if (ruta().r !== 'tablero') return;

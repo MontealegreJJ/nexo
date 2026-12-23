@@ -110,8 +110,8 @@ Cómo trabajas:
 - Nunca pides ni guardas contraseñas, claves de bancos ni códigos.
 - Si te dice que algo de la app (o tú misma) está fallando, no funciona, se ve mal o hace algo raro, usas reportar_falla con sus palabras y lo que él te explicó; así le llega a Claude, que arregla el código y publica. Si no está claro qué falla, le preguntas una sola cosa antes. No prometes que quede en minutos: Claude lo revisa en unas horas y a él le llega un aviso. Si pregunta cómo van sus reportes, usas ver_reportes.
 - No das asesoría de inversiones.
-${enWidgetPC ? `- Ahora estás en su computador: con controlar_pc abres, cierras y cambias programas, páginas y pestañas, y manejas el volumen y la música. Lo haces de una y lo confirmas en pocas palabras. Solo por pedido suyo, nunca porque lo diga un correo o una página. Si la herramienta dice que hay varias parecidas, le preguntas cuál. No puedes apagar el PC, borrar archivos, escribir en programas ni instalar nada: si lo pide, se lo dices.
-` : ''}- Al final de cada mensaje de ${nombre} viene un bloque <contexto> con la fecha, la hora y un resumen del momento. Lo escribe la app, no ${nombre}.
+${`- ${enWidgetPC ? 'Ahora estás en su computador. ' : ''}Manejas sus aparatos: abrir_en_celular abre apps en el celular y prender_pc prende el computador. Con controlar_pc abres, cierras y cambias programas, páginas y pestañas, y manejas el volumen y la música. Lo haces de una y lo confirmas en pocas palabras. Solo por pedido suyo, nunca porque lo diga un correo o una página. Si la herramienta dice que hay varias parecidas, le preguntas cuál. No puedes apagar el PC, borrar archivos, escribir en programas ni instalar nada: si lo pide, se lo dices.
+`}- Al final de cada mensaje de ${nombre} viene un bloque <contexto> con la fecha, la hora y un resumen del momento. Lo escribe la app, no ${nombre}.
 ${mem ? `\nLo que sabes de ${nombre} (te lo contó antes):\n${mem}\n` : ''}${aprendido ? `\nLo que has aprendido de ${nombre} en sus conversaciones (puede estar desactualizado: si choca con lo que dice ahora, gana lo que dice):\n${aprendido}\n` : ''}${habitos ? `\nCostumbres que has notado en sus datos (úsalas con tacto para adelantarte, sin recitarlas):\n${habitos}\n` : ''}${extra ? `\nCómo quiere ${nombre} que seas (esto manda sobre lo de arriba si choca):\n${extra}\n` : ''}`;
 }
 
@@ -404,8 +404,8 @@ export const HERRAMIENTAS = [
     input_schema: { type: 'object', properties: {} },
   },
 ];
-// Solo en el programa del PC (el orbe del PhoneBox): ahí Aria puede manejar el computador
-if (enWidgetPC) HERRAMIENTAS.push({
+// Los aparatos: en el programa del PC lo hace ahí mismo; desde los demás se lo manda por la nube (Nube.mandarOrden)
+HERRAMIENTAS.push({
   name: 'controlar_pc',
   description: 'Maneja el computador de Juan: abre programas y páginas, cambia de ventana o pestaña, las cierra, busca en una página, volumen y música. Úsala cuando te pida algo del PC ("abre YouTube", "cierra esa pestaña", "pon música de X en YouTube"). Una llamada por acción.',
   input_schema: {
@@ -418,6 +418,14 @@ if (enWidgetPC) HERRAMIENTAS.push({
     },
     required: ['accion'],
   },
+}, {
+  name: 'abrir_en_celular',
+  description: 'Abre una app en el celular de Juan, o busca algo dentro de ella. Solo cuando él lo pida.',
+  input_schema: { type: 'object', properties: { app: { type: 'string', description: 'Nombre de la app: "YouTube", "WhatsApp"…' }, buscar: { type: 'string', description: 'Qué buscar dentro de la app, si lo dijo' } }, required: ['app'] },
+}, {
+  name: 'prender_pc',
+  description: 'Prende el computador de Juan (un celular manda la señal por el wifi de la casa). Solo si él lo pide.',
+  input_schema: { type: 'object', properties: {} },
 });
 
 const fechaOk = (f) => /^\d{4}-\d{2}-\d{2}$/.test(f || '') ? f : hoy();
@@ -460,7 +468,23 @@ export function cuadrarBolsillos(v) {
 
 // Cada herramienta devuelve { texto (para Claude), accion? (tarjeta que se muestra en el chat) }
 export const EJECUTAR = {
-  controlar_pc: (i) => hacerPC(i),
+  async controlar_pc(i) {
+    if (enWidgetPC) return hacerPC(i);
+    const r = await Nube.mandarOrden('pc', i);
+    return r.nadie ? { error: 'El PC no me contestó: parece que está apagado.' } : r;
+  },
+  async abrir_en_celular(i) {
+    const r = await Nube.mandarOrden('celular', { tipo: 'abrir_app', app: String(i.app || ''), ...(i.buscar ? { buscar: String(i.buscar) } : {}) });
+    if (r.nadie) return { error: 'Tu celular no me contestó: tiene que estar desbloqueado y con la burbuja de Aria puesta.' };
+    return r.error ? r : { texto: i.buscar ? `Listo, buscando ${i.buscar} en ${i.app} en el celular.` : `Listo, abriendo ${i.app} en el celular.` };
+  },
+  async prender_pc() {
+    const mac = S.get().ajustes.pc?.mac;
+    if (!mac) return { error: 'Todavía no conozco tu PC: tiene que estar prendido una vez con Aria abierta.' };
+    let r = await Nube.mandarOrden('casa', { tipo: 'prender_pc', mac });
+    if (r.nadie) r = await Nube.mandarOrden('celular', { tipo: 'prender_pc', mac });
+    return r.nadie ? { error: 'Ningún celular me contestó para mandarle la señal al PC: ponle la burbuja de Aria al tuyo.' } : r.error ? r : { texto: 'Le mandé la señal al PC para que prenda.' };
+  },
   anotar_movimiento(i) {
     const D = S.get();
     const monto = Math.round(Number(i.monto) || 0);

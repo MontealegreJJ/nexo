@@ -9,7 +9,7 @@ import * as Sa from './salud.js';
 import * as Rs from './resumen.js';
 import * as Dm from './domicilios.js';
 import * as U from './ubicacion.js';
-import { ordenPC } from './pc.js';
+import { ordenPC, aparato, appCelular, RE_PRENDER } from './pc.js';
 import { enWidgetPC } from './voz.js';
 import { categoria } from './store.js';
 
@@ -285,7 +285,11 @@ export async function responder(textoOriginal, EJECUTAR) {
   } else if (recPendiente && RE_RECORDAR.test(n)) recPendiente = null;
 
   // en el PC: "abre YouTube", "cierra esa pestaña", "sube el volumen"
-  const opc = enWidgetPC && ordenPC(n);
+  // y desde cualquier lado: "abre YouTube en el PC", "abre WhatsApp en el celular", "prende el PC"
+  if (RE_PRENDER.test(n)) { const r = await EJECUTAR.prender_pc(); di(r.texto || r.error); return out; }
+  const enCel = appCelular(n);
+  if (enCel) { const r = await EJECUTAR.abrir_en_celular({ app: enCel }); di(r.texto || r.error); return out; }
+  const opc = aparato(n) !== 'celular' && (enWidgetPC || aparato(n) === 'pc') && ordenPC(n);
   if (opc) {
     const r = await EJECUTAR.controlar_pc(opc);
     if (!r.noHay || !/\b(domicilios|semana|tarjetas?|deudas?|movimientos|ajustes|salud|correo)\b/.test(n)) { di(r.texto || r.error); return out; }

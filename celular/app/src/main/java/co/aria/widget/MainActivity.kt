@@ -91,7 +91,7 @@ class MainActivity : Activity() {
         boton.text = "Pedir otro código"
         boton.setOnClickListener { pedirCodigo() }
         thread {
-            val r = try { Api.pedir(this, JSONObject().put("accion", "pedir_codigo").put("nombre", "Widget del celular")) } catch (e: Exception) { null }
+            val r = try { Api.pedir(this, JSONObject().put("accion", "pedir_codigo").put("nombre", Api.nombre(this))) } catch (e: Exception) { null }
             runOnUiThread {
                 when {
                     r == null -> { codigo.text = ""; texto.text = "Sin conexión. Revisa el internet y toca el botón." }

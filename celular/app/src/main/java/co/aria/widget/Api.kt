@@ -19,6 +19,17 @@ object Api {
     /** Lo que este aparato sabe hacer además de hablar (el reloj no lo manda). */
     private const val PUEDE = "abrir_app"
 
+    /** El celular del PhoneBox está fijo en el escritorio: desde ahí, "abre YouTube" es en el PC. */
+    fun esCasa(ctx: Context) = ctx.packageManager.getLaunchIntentForPackage("net.oxog.phonebox.deskpanel") != null
+    private fun soy(ctx: Context) = if (esCasa(ctx)) "casa" else "celular"
+    fun nombre(ctx: Context) = if (esCasa(ctx)) "PhoneBox" else "Widget del celular"
+
+    /** Espera (hasta 25 s) a que otro aparato le mande algo a este. Bloquea. */
+    fun esperarOrden(ctx: Context): Respuesta = post(ctx, URL_RELOJ, JSONObject().put("accion", "esperar").put("soy", soy(ctx)), 45_000)
+
+    fun ordenHecha(ctx: Context, id: Long, problema: String?): Respuesta =
+        post(ctx, URL_RELOJ, JSONObject().put("accion", "hecho").put("id", id).apply { if (problema != null) put("error", problema) }, 15_000)
+
     class Respuesta(val codigo: Int, val json: JSONObject)
 
     fun prefs(ctx: Context) = ctx.getSharedPreferences("aria", Context.MODE_PRIVATE)
@@ -41,11 +52,11 @@ object Api {
 
     /** Le habla a Aria (la misma de la función del reloj, con la llave de este celular). Bloquea. */
     fun hablar(ctx: Context, texto: String): Respuesta =
-        post(ctx, URL_RELOJ, JSONObject().put("accion", "hablar").put("texto", texto).put("puede", PUEDE), 90_000)
+        post(ctx, URL_RELOJ, JSONObject().put("accion", "hablar").put("texto", texto).put("puede", PUEDE).put("soy", soy(ctx)), 90_000)
 
     /** Lo mismo pero con la voz grabada (WAV en base64): la función se la pasa a Gemini para entenderla. */
     fun hablarAudio(ctx: Context, wavBase64: String): Respuesta =
-        post(ctx, URL_RELOJ, JSONObject().put("accion", "hablar").put("audio", wavBase64).put("puede", PUEDE), 90_000)
+        post(ctx, URL_RELOJ, JSONObject().put("accion", "hablar").put("audio", wavBase64).put("puede", PUEDE).put("soy", soy(ctx)), 90_000)
 
     /** La última respuesta de Aria, para mostrarla en el widget. */
     fun guardarUltima(ctx: Context, texto: String) =
