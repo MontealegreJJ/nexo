@@ -2,14 +2,18 @@ package co.aria.widget
 
 import android.Manifest
 import android.app.Activity
+import android.app.KeyguardManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.ToneGenerator
+import android.os.Build
 import android.os.Bundle
 import android.util.Base64
 import android.os.Handler
@@ -38,6 +42,10 @@ class BurbujaActivity : Activity() {
     companion object {
         private const val PEDIR_VOZ = 7
         private const val PEDIR_MICROFONO = 8
+        const val APLAUSO = "aplauso"
+        /** Mientras está abierta, el micrófono es de ella (ver [Oido]). */
+        @Volatile var abierta = false
+            private set
     }
 
     private val hilo = Executors.newSingleThreadExecutor()
@@ -69,6 +77,7 @@ class BurbujaActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        abierta = true
         val ancho = (resources.displayMetrics.widthPixels * 0.86f).toInt()
         val columna = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -108,18 +117,30 @@ class BurbujaActivity : Activity() {
                 alTerminar = { if (!ocupado) { orbe.modo = OrbeView.Modo.REPOSO; cerrarLuego() } })
             if (ok) pendiente?.let { pendiente = null; locutor?.decir(it) } else vozSinArrancar()
         }
-        escuchar()
+        abrir(intent)
+    }
+
+    /** Con aplausos Juan está lejos: se prende la pantalla y un pitido corto le dice que ya puede hablar. */
+    private fun abrir(i: Intent) {
+        if (!i.getBooleanExtra(APLAUSO, false)) { escuchar(); return }
+        if (Build.VERSION.SDK_INT >= 27) {
+            setTurnScreenOn(true)
+            setShowWhenLocked(!getSystemService(KeyguardManager::class.java).isDeviceSecure) // con clave puesta, no se salta el bloqueo
+        }
+        try { ToneGenerator(AudioManager.STREAM_MUSIC, 80).also { t -> t.startTone(ToneGenerator.TONE_PROP_BEEP, 120); principal.postDelayed({ t.release() }, 400) } } catch (_: Exception) {}
+        principal.postDelayed({ if (!isDestroyed && !ocupado && !escuchando) escuchar() }, 220)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (!ocupado && !escuchando) escuchar()
+        if (!ocupado && !escuchando) abrir(intent)
     }
 
     override fun onResume() { super.onResume(); orbe.reanudar() }
     override fun onPause() { super.onPause(); orbe.pausar() }
 
     override fun onDestroy() {
+        abierta = false
         grabando = false
         principal.removeCallbacks(cerrar)
         locutor?.parar()

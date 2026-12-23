@@ -60,6 +60,8 @@ class Ventana : Form
     bool cerrando, lista, hablarAlAbrir, seVe;
     readonly JavaScriptSerializer json = new JavaScriptSerializer();
     volatile string ultimo;
+    readonly Oido oido;
+    static readonly string SIN_APLAUSOS = Path.Combine(Carpeta, "sin-aplausos.txt"); // si existe, Juan los apago
 
     public Ventana(bool hablar)
     {
@@ -78,6 +80,20 @@ class Ventana : Form
 
         var menu = new ContextMenuStrip();
         menu.Items.Add("Hablarle a Aria", null, delegate { Hablar(); });
+        oido = new Oido("CABLE Output", delegate { try { BeginInvoke(new Action(Aplaudieron)); } catch { } }) { Puesto = !File.Exists(SIN_APLAUSOS) };
+        var notas = new Queue<string>(); // los ultimos golpes oidos (solo que tan fuertes fueron), para poder ajustarlo
+        oido.Registro = delegate(string n)
+        {
+            notas.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff ") + n); if (notas.Count > 60) notas.Dequeue();
+            try { File.WriteAllLines(Path.Combine(Carpeta, "aplausos.log"), notas); } catch { }
+        };
+        var ap = new ToolStripMenuItem("Escuchar con dos aplausos") { Checked = oido.Puesto, CheckOnClick = true };
+        ap.CheckedChanged += delegate
+        {
+            oido.Puesto = ap.Checked;
+            try { if (ap.Checked) File.Delete(SIN_APLAUSOS); else File.WriteAllText(SIN_APLAUSOS, "apagado"); } catch { }
+        };
+        menu.Items.Add(ap);
         menu.Items.Add("Abrir la app", null, delegate { AbrirApp(BASE); });
         menu.Items.Add("Recargar", null, delegate { if (web.CoreWebView2 != null) web.CoreWebView2.Navigate(BASE + "#tablero"); });
         menu.Items.Add("Ver u ocultar la ventana", null, delegate { Ver(!seVe); });
@@ -88,7 +104,7 @@ class Ventana : Form
         reloj.Interval = 60000; // PhoneBox olvida lo que se le mandó si se reinicia
         reloj.Tick += delegate { AlPanel(); };
         var mt = new Thread(Microfono) { IsBackground = true }; mt.SetApartmentState(ApartmentState.MTA); mt.Start();
-        Load += async delegate { await Arrancar(); };
+        Load += async delegate { await Arrancar(); oido.Empezar(); };
     }
 
     protected override bool ShowWithoutActivation { get { return true; } }
@@ -156,6 +172,16 @@ class Ventana : Form
     {
         if (!lista) { hablarAlAbrir = true; return; }
         web.CoreWebView2.ExecuteScriptAsync("window.ariaHablar && window.ariaHablar()");
+    }
+
+    // Dos aplausos: un pitido corto para saber que ya se puede hablar
+    DateTime aplaudio = DateTime.MinValue;
+    void Aplaudieron()
+    {
+        if (cerrando || !lista || (DateTime.Now - aplaudio).TotalSeconds < 5) return;
+        aplaudio = DateTime.Now;
+        ThreadPool.QueueUserWorkItem(delegate { try { Console.Beep(880, 120); } catch { } });
+        Hablar();
     }
 
     void Abrir(string uri)
@@ -244,7 +270,7 @@ class Ventana : Form
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         if (!cerrando && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Ver(false); return; } // la X solo la esconde
-        cerrando = true; bandeja.Visible = false;
+        cerrando = true; bandeja.Visible = false; oido.Fin = true;
         base.OnFormClosing(e);
     }
 }

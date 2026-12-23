@@ -2790,7 +2790,9 @@ function vSaldo(r) {
   if (vz.error) voz = esc(vz.error);
   else if (vz.limite) {
     const queda = Math.max(0, vz.limite - vz.usados);
-    voz = `Quedan ${n(queda)} de ${n(vz.limite)} caracteres (unos ${Math.floor(queda / 1000)} min de voz)${vz.renueva ? `. Se renueva el ${fechaBonita(new Date(vz.renueva * 1000 - 5 * 3600e3).toISOString().slice(0, 10))}` : ''}.`;
+    const renueva = vz.renueva ? ` Se renueva el ${fechaBonita(new Date(vz.renueva * 1000 - 5 * 3600e3).toISOString().slice(0, 10))}.` : '';
+    voz = queda < 200 ? `<b>Se acabó por este mes:</b> quedan ${n(queda)} de ${n(vz.limite)} caracteres y una frase gasta más de 100. Mientras tanto habla la voz del celular.${renueva}`
+      : `Quedan ${n(queda)} de ${n(vz.limite)} caracteres (unos ${n(Math.round(queda / 100) / 10)} min de voz).${renueva}`;
     barraVoz = barra(queda / vz.limite, queda / vz.limite < 0.15 ? 'var(--amarillo)' : '');
   }
   return `<div class="lista">

@@ -1,5 +1,6 @@
 package co.aria.widget
 
+import android.Manifest
 import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
@@ -30,6 +31,7 @@ class MainActivity : Activity() {
     private lateinit var texto: TextView
     private lateinit var boton: Button
     private lateinit var burbuja: Button
+    private lateinit var aplausos: Button
     private var pidiendoPermiso = false
     private var revisando = false
 
@@ -41,6 +43,7 @@ class MainActivity : Activity() {
         texto = TextView(this).apply { textSize = 16f; setTextColor(getColor(R.color.texto)); gravity = Gravity.CENTER }
         boton = Button(this).apply { setTextColor(getColor(R.color.claro)); setBackgroundResource(R.drawable.boton); isAllCaps = false; textSize = 16f }
         burbuja = Button(this).apply { setTextColor(getColor(R.color.claro)); setBackgroundResource(R.drawable.boton); isAllCaps = false; textSize = 16f; visibility = View.GONE; setOnClickListener { tocarBurbuja() } }
+        aplausos = Button(this).apply { setTextColor(getColor(R.color.claro)); setBackgroundResource(R.drawable.boton); isAllCaps = false; textSize = 16f; visibility = View.GONE; setOnClickListener { tocarAplausos() } }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -51,6 +54,7 @@ class MainActivity : Activity() {
             addView(texto, LinearLayout.LayoutParams(-1, -2).apply { topMargin = (16 * dp).toInt() })
             addView(boton, LinearLayout.LayoutParams(-1, (52 * dp).toInt()).apply { topMargin = (28 * dp).toInt() })
             addView(burbuja, LinearLayout.LayoutParams(-1, (52 * dp).toInt()).apply { topMargin = (12 * dp).toInt() })
+            addView(aplausos, LinearLayout.LayoutParams(-1, (52 * dp).toInt()).apply { topMargin = (12 * dp).toInt() })
         })
     }
 
@@ -72,6 +76,24 @@ class MainActivity : Activity() {
     private fun pintarBurbuja() {
         burbuja.visibility = if (Api.vinculado(this)) View.VISIBLE else View.GONE
         burbuja.text = if (BurbujaServicio.puesta(this) && Settings.canDrawOverlays(this)) "Quitar la burbuja" else "Poner la burbuja en todas las apps"
+        aplausos.visibility = if (Api.esCasa(this) && Api.vinculado(this) && BurbujaServicio.puesta(this) && Settings.canDrawOverlays(this)) View.VISIBLE else View.GONE
+        aplausos.text = if (Oido.puesto(this) && Oido.permiso(this)) "Dejar de esperar aplausos" else "Que me escuche con dos aplausos"
+    }
+
+    // ---------- dos aplausos (solo el celular del PhoneBox, que siempre está cargando) ----------
+    private fun tocarAplausos() {
+        if (!Oido.permiso(this)) { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 9); return }
+        ponerAplausos(!Oido.puesto(this))
+    }
+    private fun ponerAplausos(si: Boolean) {
+        Api.prefs(this).edit().putBoolean("aplausos", si).apply()
+        BurbujaServicio.arrancar(this)
+        texto.text = if (si) "Listo. Aplaude dos veces y, después del pitido, háblame." else "Ya no espero aplausos."
+        pintarBurbuja()
+    }
+    override fun onRequestPermissionsResult(codigo: Int, permisos: Array<out String>, r: IntArray) {
+        super.onRequestPermissionsResult(codigo, permisos, r)
+        if (codigo == 9) { if (Oido.permiso(this)) ponerAplausos(true) else texto.text = "Sin el permiso del micrófono no puedo oír los aplausos." }
     }
 
     private fun tocarBurbuja() {

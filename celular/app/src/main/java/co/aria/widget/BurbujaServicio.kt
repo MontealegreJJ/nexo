@@ -31,6 +31,7 @@ class BurbujaServicio : Service() {
     private var orbe: ImageView? = null
     private var quitar: TextView? = null
     private var ordenes: Ordenes? = null
+    private var oido: Oido? = null
     private lateinit var ventanas: WindowManager
     private lateinit var lugar: WindowManager.LayoutParams
 
@@ -38,12 +39,18 @@ class BurbujaServicio : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, id: Int): Int {
         try {
-            if (Build.VERSION.SDK_INT >= 34) startForeground(1, aviso(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-            else startForeground(1, aviso())
+            val oye = Oido.puesto(this) && Oido.permiso(this)
+            if (Build.VERSION.SDK_INT >= 34) {
+                val basico = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                try { startForeground(1, aviso(), if (oye) basico or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else basico) }
+                catch (e: SecurityException) { startForeground(1, aviso(), basico) } // desde atrás Android no deja prender el micrófono
+            } else startForeground(1, aviso())
         } catch (e: Exception) { Log.w("Aria", "burbuja", e); stopSelf(); return START_NOT_STICKY }
         if (!puesta(this) || !Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY }
         if (orbe == null) poner() else orbe?.setImageBitmap(imagen())
         if (ordenes == null) ordenes = Ordenes(this).also { it.empezar() }
+        if (Oido.puesto(this)) { if (oido == null) oido = Oido(this) { hablar(true) }.also { it.empezar() } }
+        else { oido?.parar(); oido = null }
         return START_STICKY
     }
 
@@ -51,6 +58,7 @@ class BurbujaServicio : Service() {
         orbe?.let { try { ventanas.removeView(it) } catch (_: Exception) {} }
         ocultarQuitar()
         ordenes?.parar(); ordenes = null
+        oido?.parar(); oido = null
         orbe = null
         super.onDestroy()
     }
@@ -110,10 +118,10 @@ class BurbujaServicio : Service() {
         try { ventanas.addView(v, lugar); orbe = v } catch (e: Exception) { Log.w("Aria", "burbuja", e); stopSelf() }
     }
 
-    private fun hablar() {
-        orbe?.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+    private fun hablar(aplauso: Boolean = false) {
+        if (!aplauso) orbe?.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         val cual = if (Api.vinculado(this)) BurbujaActivity::class.java else MainActivity::class.java
-        startActivity(Intent(this, cual).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        startActivity(Intent(this, cual).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(BurbujaActivity.APLAUSO, aplauso))
     }
 
     private fun mostrarQuitar() {
@@ -130,6 +138,7 @@ class BurbujaServicio : Service() {
         val abrir = PendingIntent.getActivity(this, 20, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val fuera = PendingIntent.getBroadcast(this, 21, Intent(this, BurbujaArranque::class.java).setAction(QUITAR), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, "burbuja").setSmallIcon(R.drawable.ic_burbuja).setContentTitle("La burbuja de Aria está puesta")
+            .setContentText(if (Oido.puesto(this)) "Esperando dos aplausos. El audio no se guarda ni sale del celular." else null)
             .setContentIntent(abrir).setOngoing(true)
             .addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_burbuja), "Quitar", fuera).build()).build()
     }
