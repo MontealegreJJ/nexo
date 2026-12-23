@@ -3514,7 +3514,6 @@ function cardsInicioExtra(D) {
 }
 
 // ---------- arranque ----------
-render();
 if (S.get().ajustes.gps) U.activar();
 // si el GPS da una posición nueva con la pantalla de Aria abierta, cambia el sitio y el clima
 U.alCambiar(() => { if ($('#hud-lugar')) hudClima(); });
@@ -3676,3 +3675,5 @@ function vReportes() {
     ${filas.length ? `<div class="lista">${filas.map(item).join('')}</div>` : '<p class="muted chico">Todavía no has mandado ninguno.</p>'}</section>`;
 }
 
+// El primer dibujo va de último: abrir la app directo en una página (un aviso, un acceso) necesita todo lo de arriba ya definido
+render();
