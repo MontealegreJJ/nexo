@@ -1,0 +1,73 @@
+<!-- Página de Aria en el panel de PhoneBox (widget "Custom HTML"). Los datos los manda AriaWidget.exe a /api/push/aria.
+     Tocar el orbe abre AriaWidget.exe --hablar: escucha y responde el PC. La instala pc/panel.py. -->
+<style>
+:root{--p1:#ffb547;--p2:#ff6a00}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:#050302;color:#fff3e2;font-family:Roboto,system-ui,sans-serif;-webkit-user-select:none;user-select:none}
+body{display:grid;grid-template-columns:44% 1fr;gap:2vh 3vw;padding:3vh 3vw}
+#izq{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:0}
+canvas{width:min(40vw,74vh);height:min(40vw,74vh);touch-action:manipulation}
+#estado{font:600 3.8vh ui-monospace,monospace;letter-spacing:.3em;color:var(--p1);text-transform:uppercase;text-align:center}
+#nota{font-size:3.4vh;opacity:.6;margin-top:1vh;text-align:center}
+#der{display:flex;flex-direction:column;justify-content:center;gap:2.6vh;min-width:0}
+h2{font:600 3vh ui-monospace,monospace;letter-spacing:.2em;color:var(--p1);opacity:.85;text-transform:uppercase}
+.g{font-size:9vh;font-weight:700;line-height:1.1}
+.t{font-size:4.6vh;line-height:1.3}
+.s{font-size:3.6vh;opacity:.65}
+.fila{display:flex;justify-content:space-between;gap:1em;font-size:4.2vh;line-height:1.45}
+.fila span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rojo{color:#ff5a4f}
+#resp{border-left:.6vh solid var(--p1);padding-left:1.6vw}
+#resp .t{display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
+[hidden]{display:none!important}
+</style>
+<div id="izq"><canvas id="o" width="420" height="420"></canvas><div id="estado">Aria</div><div id="nota">Toca y háblale</div></div>
+<div id="der">
+  <div id="resp" hidden><div class="s" id="dijo"></div><div class="t" id="dice"></div></div>
+  <div id="bplata"><h2>Tu plata</h2><div class="g" id="plata"></div><div class="s" id="libre"></div></div>
+  <div id="bsigue"><h2>Sigue</h2><div class="t" id="sigue"></div><div class="s" id="turno"></div></div>
+  <div id="bpagos"><h2>Pagos</h2><div id="pagos"></div></div>
+</div>
+<script>
+var $=function(i){return document.getElementById(i)},est='reposo',c1=[255,181,71],c2=[255,106,0],visto=0,ultResp=null,respT=0,d=null;
+var LEMA={reposo:'En línea',escuchando:'Te escucho',pensando:'Pensando',hablando:'Hablando'};
+function rgb(x,y){var m=/^#([0-9a-f]{6})$/i.exec(x||'');if(m){var n=parseInt(m[1],16);return[n>>16,n>>8&255,n&255]}m=/(\d+)\D+(\d+)\D+(\d+)/.exec(x||'');return m?[+m[1],+m[2],+m[3]]:y}
+function css(c,a){return'rgba('+c[0]+','+c[1]+','+c[2]+','+a+')'}
+function pon(){
+  var viva=d&&Date.now()-visto<200000;
+  if(!viva){$('estado').textContent='Sin conexión';$('nota').textContent='Toca para abrir Aria en el PC';est='reposo';return}
+  est=LEMA[d.estado]?d.estado:'reposo';
+  $('estado').textContent=LEMA[est];
+  $('nota').textContent=!d.entro?'Entra a tu cuenta en el widget del PC':est==='hablando'?'Toca para callarla':'Toca y háblale';
+  c1=rgb(d.p1,c1);c2=rgb(d.p2,c2);
+  document.documentElement.style.setProperty('--p1',css(c1,1));
+  if(ultResp!==null&&d.resp&&d.resp!==ultResp)respT=Date.now();
+  ultResp=d.resp||'';
+  var r=!!d.resp&&(est!=='reposo'||Date.now()-respT<60000);
+  $('resp').hidden=!r;$('dijo').textContent=d.dijo?'“'+d.dijo+'”':'';$('dice').textContent=d.resp||'';
+  $('bplata').hidden=!d.plata;$('plata').textContent=d.plata||'';
+  $('libre').textContent=d.libre?(d.falta?'Te faltan '+d.libre.replace('-','')+' para los pagos':'Libre '+d.libre+' '+(d.plazo||'')):'';
+  $('libre').className=d.falta?'s rojo':'s';
+  $('bsigue').hidden=!(d.sigue||d.turno);$('sigue').textContent=d.sigue||'';$('turno').textContent=d.turno?'Turno: '+d.turno:'';
+  var p=$('pagos');p.textContent='';(d.pagos||[]).slice(0,3).forEach(function(x){var f=document.createElement('div');f.className='fila'+(x.v?' rojo':'');[x.n+' · '+x.c,x.m].forEach(function(t){var s=document.createElement('span');s.textContent=t;f.append(s)});p.append(f)});
+  $('bpagos').hidden=r||!(d.pagos||[]).length;
+}
+window.phonebox&&phonebox.on('push',function(v){var i=v&&(v.items||v).aria;if(!i)return;d=i.data||i;visto=i.at||Date.now();pon()});
+setInterval(pon,5000);
+$('izq').addEventListener('click',function(){if(window.phonebox)phonebox.run('aria-hablar');$('nota').textContent='Un momento…'});
+// orbe: esfera de puntos con tres aros
+var x=$('o').getContext('2d'),P=[],N=170,ult=0,giro=0,pulso=0;
+for(var i=0;i<N;i++){var y=1-2*(i+.5)/N,r=Math.sqrt(1-y*y),a=i*2.39996;P.push([r*Math.cos(a),y,r*Math.sin(a)])}
+function dibuja(t){
+  requestAnimationFrame(dibuja);if(t-ult<40)return;var dt=Math.min(.1,(t-ult)/1000);ult=t;
+  var v={reposo:.35,escuchando:.8,pensando:2.4,hablando:1.1}[est],q={reposo:.03,escuchando:.1,pensando:.05,hablando:.13}[est];
+  giro+=dt*v;pulso+=dt*(est==='reposo'?1.3:5);
+  var R=118*(1+q*Math.sin(pulso)),C=210;x.clearRect(0,0,420,420);
+  var g=x.createRadialGradient(C,C,8,C,C,R*1.6);g.addColorStop(0,css(c1,.55));g.addColorStop(.45,css(c2,.2));g.addColorStop(1,css(c2,0));
+  x.fillStyle=g;x.fillRect(0,0,420,420);
+  var co=Math.cos(giro),se=Math.sin(giro);
+  for(var i=0;i<N;i++){var p=P[i],X=p[0]*co+p[2]*se,Z=p[2]*co-p[0]*se,k=(Z+1)/2;x.fillStyle=css(k>.5?c1:c2,.2+.8*k);x.beginPath();x.arc(C+X*R,C+p[1]*R,1.4+3*k,0,7);x.fill()}
+  [[150,.9,1.1,3],[168,-.6,.5,2],[188,.35,2,5]].forEach(function(a){x.strokeStyle=css(c1,.55);x.lineWidth=a[3];for(var j=0;j<3;j++){var s=giro*a[1]+j*2.094;x.beginPath();x.arc(C,C,a[0],s,s+a[2]);x.stroke()}});
+}
+requestAnimationFrame(dibuja);pon();
+</script>
