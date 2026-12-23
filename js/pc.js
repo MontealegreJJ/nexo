@@ -1,6 +1,6 @@
 // Aria maneja el PC: abrir y cerrar programas, páginas y pestañas, volumen y música. Solo funciona en el programa del
 // PC (pc/AriaWidget.cs), que es el que hace las cosas; aquí se entiende la orden y se escoge a qué se refiere.
-import { directa, sinTildes } from './util.js';
+import { directa, ordenPhoneBox, sinTildes } from './util.js';
 
 const norm = (t) => sinTildes(String(t || '')).toLowerCase().replace(/[^a-z0-9ñ.+#]+/g, ' ').trim();
 
@@ -35,7 +35,7 @@ export function appCelular(n) {
 export const RE_PRENDER = /^(?:(?:oye|hola|hey)[\s,]+)?(?:aria[\s,]+)?(?:prende(?:me)?|enciende(?:me)?) (?:el|mi) (?:pc|computador|compu|computadora)(?:[\s,]+(?:por favor|porfa))?[\s.!]*$/;
 /** Lo que llega de otro aparato: { frase } dicha, o la orden ya armada. */
 export function atender(o, pc) {
-  const x = o.frase ? ordenPC(sinTildes(directa(o.frase)).toLowerCase()) : o;
+  const x = o.frase ? ordenPhoneBox(o.frase) || ordenPC(sinTildes(directa(o.frase)).toLowerCase()) : o;
   return x ? hacer(x, pc) : { noEntendi: true };
 }
 
@@ -126,6 +126,9 @@ export async function hacer(o, pc = pedir) {
     case 'bajar_volumen': return r('volumen', { cambio: -10 }, (x) => `Volumen en ${x.volumen}.`);
     case 'silenciar': return r('volumen', { mudo: true }, 'Listo, sin sonido.');
     case 'activar_sonido': return r('volumen', { mudo: false }, (x) => `Listo, el volumen está en ${x.volumen}.`);
+    case 'descansar': return r('descansar', {}, 'Listo, el PhoneBox queda con la pantalla apagada. Aplaude dos veces o dime "despierta" para prenderla.');
+    case 'despertar': return r('despertar', {}, 'Listo, ya prendí la pantalla.');
+    case 'pagina': return r('pagina', { que }, 'Listo, ahí está en el PhoneBox.');
     case 'pausa': case 'siguiente': case 'anterior': case 'escritorio': case 'bloquear': return r(o.accion, {}, 'Listo.');
   }
   if (!['cerrar', 'cerrar_pestana', 'ir', 'minimizar', 'maximizar', 'que_hay'].includes(o.accion)) return { error: 'Eso no lo puedo hacer en el PC.' };

@@ -185,6 +185,7 @@ class Ventana : Form
     {
         ThreadPool.QueueUserWorkItem(delegate
         {
+            try { PhoneBox.Atender(); } catch (Exception ex) { Anotar(ex); }
             try { using (var w = new Rapido()) { w.Proxy = null; w.Encoding = System.Text.Encoding.UTF8; w.Headers["Content-Type"] = "application/json"; w.UploadString("http://127.0.0.1:8765/api/notify", "{\"title\":\"Aria\",\"text\":\"Te escucho\",\"seconds\":2,\"vibrate\":false,\"sound\":false,\"wake\":true,\"page\":\"aria\",\"countdown\":0}"); } } catch { }
         });
     }

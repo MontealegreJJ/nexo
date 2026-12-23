@@ -409,11 +409,11 @@ export const HERRAMIENTAS = [
 // Los aparatos: en el programa del PC lo hace ahí mismo; desde los demás se lo manda por la nube (Nube.mandarOrden)
 HERRAMIENTAS.push({
   name: 'controlar_pc',
-  description: 'Maneja el computador de Juan: abre programas y páginas, cambia de ventana o pestaña, las cierra, busca en una página, volumen y música. Úsala cuando te pida algo del PC ("abre YouTube", "cierra esa pestaña", "pon música de X en YouTube"). Una llamada por acción.',
+  description: 'Maneja el computador de Juan y la pantalla del PhoneBox: abre programas y páginas, cambia de ventana o pestaña, las cierra, busca en una página, volumen y música. Úsala cuando te pida algo del PC ("abre YouTube", "cierra esa pestaña", "pon música de X en YouTube"). Una llamada por acción.',
   input_schema: {
     type: 'object',
     properties: {
-      accion: { type: 'string', enum: ['abrir', 'buscar', 'ir', 'cerrar', 'cerrar_pestana', 'minimizar', 'maximizar', 'que_hay', 'volumen', 'subir_volumen', 'bajar_volumen', 'silenciar', 'activar_sonido', 'pausa', 'siguiente', 'anterior', 'escritorio', 'bloquear'], description: 'abrir = un programa o página; buscar = "que" dentro de la página "en"; ir = pasar a una ventana o pestaña ya abierta; cerrar = programa, ventana o pestaña; cerrar_pestana = una pestaña (sin "que", la actual); que_hay = ver qué está abierto; pausa = pausar o seguir la música' },
+      accion: { type: 'string', enum: ['abrir', 'buscar', 'ir', 'cerrar', 'cerrar_pestana', 'minimizar', 'maximizar', 'que_hay', 'volumen', 'subir_volumen', 'bajar_volumen', 'silenciar', 'activar_sonido', 'pausa', 'siguiente', 'anterior', 'escritorio', 'bloquear', 'descansar', 'despertar', 'pagina'], description: 'descansar = apagar la pantalla del PhoneBox (el celular del escritorio) para ahorrar energía; despertar = volver a prenderla; pagina = mostrar en el PhoneBox la página "que" (home, aria, claude, macros, pc, discord, obs); abrir = un programa o página; buscar = "que" dentro de la página "en"; ir = pasar a una ventana o pestaña ya abierta; cerrar = programa, ventana o pestaña; cerrar_pestana = una pestaña (sin "que", la actual); que_hay = ver qué está abierto; pausa = pausar o seguir la música' },
       que: { type: 'string', description: 'Nombre del programa, página, ventana o pestaña, o lo que hay que buscar. Vacío = lo que está al frente' },
       en: { type: 'string', enum: ['youtube', 'google', 'maps', 'spotify', 'mercado libre', 'netflix'], description: 'Solo para buscar' },
       valor: { type: 'number', description: 'Solo para volumen: 0 a 100' },

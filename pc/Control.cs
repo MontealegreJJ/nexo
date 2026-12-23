@@ -1,6 +1,6 @@
 // Lo único que Aria puede hacer en el PC. Es una lista cerrada: abrir programas instalados y páginas https, cambiar
 // de ventana o pestaña, cerrarlas (como tocar la X: el programa pregunta si hay algo sin guardar), volumen, música y
-// bloquear. No corre comandos, no borra archivos y no escribe con el teclado.
+// bloquear; y en el PhoneBox, prender o apagar la pantalla y cambiar de pagina. No corre comandos, no borra archivos y no escribe con el teclado.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -35,6 +35,7 @@ static class Control
     static Dictionary<string, string> apps; // id -> nombre
     static DateTime appsHora;
 
+    static object Dijo(string mal) { return mal == null ? Bien() : Mal(mal); }
     public static object Hacer(IDictionary<string, object> o)
     {
         string a = Txt(o, "accion");
@@ -71,6 +72,9 @@ static class Control
             case "siguiente": Tecla(0xB0); return Bien();
             case "anterior": Tecla(0xB1); return Bien();
             case "bloquear": LockWorkStation(); return Bien();
+            case "descansar": return Dijo(PhoneBox.Descansar());
+            case "despertar": return Dijo(PhoneBox.Despertar());
+            case "pagina": return Dijo(PhoneBox.Pagina(Txt(o, "que")));
             case "red": return Red();
             case "volumen":
             {

@@ -550,7 +550,7 @@ const ABRIR_APP: Herr = { name: 'abrir_app', description: 'Abre una app en el CE
 const PRENDER_PC: Herr = { name: 'prender_pc', description: 'Prende el computador de Juan (manda la señal por el wifi de la casa). Solo si él lo pide.', input_schema: { type: 'object', properties: {} } };
 const CONTROLAR_PC: Herr = { name: 'controlar_pc', description: 'Maneja el COMPUTADOR de Juan (tiene que estar prendido): abre y cierra programas, páginas y pestañas, busca en una página, volumen y música. Solo cuando él lo pida. Una llamada por acción.',
   input_schema: { type: 'object', properties: {
-    accion: { type: 'string', enum: ['abrir', 'buscar', 'ir', 'cerrar', 'cerrar_pestana', 'minimizar', 'maximizar', 'que_hay', 'volumen', 'subir_volumen', 'bajar_volumen', 'silenciar', 'activar_sonido', 'pausa', 'siguiente', 'anterior', 'escritorio', 'bloquear'], description: 'buscar = "que" dentro de la página "en"; ir = pasar a algo ya abierto; que_hay = qué tiene abierto' },
+    accion: { type: 'string', enum: ['abrir', 'buscar', 'ir', 'cerrar', 'cerrar_pestana', 'minimizar', 'maximizar', 'que_hay', 'volumen', 'subir_volumen', 'bajar_volumen', 'silenciar', 'activar_sonido', 'pausa', 'siguiente', 'anterior', 'escritorio', 'bloquear', 'descansar', 'despertar', 'pagina'], description: 'descansar = apagar la pantalla del PhoneBox (celular del escritorio), despertar = prenderla, pagina = mostrar ahí "que" (home, aria, claude, macros, pc, discord, obs); buscar = "que" dentro de la página "en"; ir = pasar a algo ya abierto; que_hay = qué tiene abierto' },
     que: { type: 'string', description: 'Programa, página, ventana o pestaña, o lo que hay que buscar. Vacío = lo que está al frente' },
     en: { type: 'string', enum: ['youtube', 'google', 'maps', 'spotify', 'mercado libre', 'netflix'], description: 'Solo para buscar' },
     valor: { type: 'number', description: 'Solo para volumen: 0 a 100' } }, required: ['accion'] } };
@@ -562,6 +562,7 @@ const RE_MANEJA = new RegExp(HOLA + '(?:abre|[áa]breme|abrir|cierra|ci[eé]rram
 const RE_PIDE = new RegExp(HOLA + '(?:pon(?:me|le)?|busca(?:me)?|b[uú]scame|reproduce|mu[eé]stra(?:me)?|ve a|cambia a|pasa a|siguiente|anterior)(?=[\\s,.!?]|$)', 'i');
 /** Órdenes para los aparatos que no necesitan IA. null = que la conteste Aria como siempre. Desde el PhoneBox, sin decir dónde, es para el PC. */
 export function paraAparato(t: string, soy: Soy): { pc?: string; app?: string; prender?: boolean } | null {
+  if (U.ordenPhoneBox(t)) return { pc: t };
   t = U.directa(t);
   if (RE_PRENDER.test(t)) return { prender: true };
   const enPC = RE_EN_PC.test(t), enCel = RE_EN_CEL.test(t);
@@ -679,14 +680,19 @@ async function transcribir(D: Datos, wav: string): Promise<{ texto?: string; err
   for (const t of (D.tarjetas || []) as Record<string, unknown>[]) [t.nombre, t.banco, ...String(t.alias || '').split(',')].forEach((x) => x && String(x).trim() && palabras.add(String(x).trim()));
   for (const d of (D.deudas || []) as Record<string, unknown>[]) if (d.persona) palabras.add(String(d.persona));
   const system = `Transcribes lo que Juan, un joven de Bogotá (Colombia), le dice en voz a su asistente Aria. Escribe exactamente lo que dice, en español de Colombia, con puntuación normal.
-Palabras que usa seguido (escríbelas así cuando las diga): ${[...palabras].slice(0, 80).join(', ')}.
-Las cifras de plata escríbelas en número ("25 mil", "1.200.000"). Las horas como "a las 5", "11 y media".
-Responde SOLO con el texto dicho, sin comillas ni comentarios. Si no se entiende nada o es silencio, responde vacío.`;
+${U.reglasDictado([...palabras])}`;
   const x = await conGemini(system, [], [{ role: 'user', content: [{ type: 'audio', source: { type: 'base64', media_type: 'audio/wav', data: wav } }, { type: 'text', text: 'Transcribe esta nota de voz.' }] }]);
   const r = x as { ok: boolean; error?: string; datos?: { content?: Bloque[] } };
   if (!r.ok) return { error: r.error || 'No pude entender el audio' };
   const t = (r.datos?.content || []).filter((b) => b.type === 'text').map((b) => b.text).join(' ').replace(/^["“]|["”]$/g, '').trim();
-  return { texto: t };
+  if (t && !/^\[?nada\]?\.?$/i.test(t)) {
+    // si escribió más de lo que se alcanza a decir en ese tiempo, se lo inventó: mejor que Juan repita
+    let ms = Infinity;
+    try { const b = Uint8Array.from(atob(wav), (x) => x.charCodeAt(0)); ms = U.msDeVoz(new Int16Array(b.buffer, 44, (b.length - 44) >> 1), 16000); } catch { /* no es el WAV de siempre */ }
+    if (!U.dudoso(t, ms)) return { texto: t };
+    console.log('dictado dudoso', ms, t.length);
+  }
+  return { error: 'No te oí bien. ¿Me lo repites?' };
 }
 
 // ---------- servidor ----------

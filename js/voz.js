@@ -115,7 +115,7 @@ function escucharIA({ mic, alAviso, alFinal, alError, alTerminar } = {}) {
       const wav = await aWav(new Blob(trozos, { type: rec.mimeType || 'audio/webm' }));
       const texto = String((await transcriptor(wav)) || '').trim();
       if (activo === yo) activo = null;
-      if (texto) alFinal?.(texto); else alError?.('no-speech');
+      if (texto) alFinal?.(texto); else alError?.('no-entendi');
     } catch (e) {
       iaFallo = Date.now();
       alError?.('ia:' + (e.message || e));
@@ -157,6 +157,7 @@ export function mensajeError(code) {
     'not-allowed': 'Dale permiso al micrófono en el navegador',
     'service-not-allowed': 'Dale permiso al micrófono en el navegador',
     'no-speech': 'No te escuché, intenta otra vez',
+    'no-entendi': 'No te oí bien. ¿Me lo repites?',
     'audio-capture': 'No encontré micrófono',
     'network': 'El dictado necesita internet',
     'no-disponible': 'Este navegador no tiene dictado; usa el micrófono del teclado',

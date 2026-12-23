@@ -63,3 +63,57 @@ export function directa(t) {
   const v = m && VERBOS[m[2].toLowerCase()];
   return v ? (m[1] + v + m[3]).replace(/[\s?!]+$/, '') : s;
 }
+
+// ---------- el PhoneBox: "a descansar" (apaga la pantalla), "despierta" y sus páginas ----------
+// Lo hace el programa del PC (pc/PhoneBox.cs), que es el que está conectado a ese celular.
+const BOX = '(?:(?:ph|f)on(?:e|o)?[\\s-]?(?:box|vox|bos)|motorola)';
+const DEL_BOX = `(?:\\s+(?:(?:en|de)\\s+(?:el\\s+)?|del\\s+|al\\s+)${BOX})?`;
+const AHORRO = '(?:modo\\s+)?(?:de\\s+)?(?:ahorro(?:\\s+de\\s+(?:bateria|energia))?|descanso)';
+const DESCANSAR = new RegExp('^(?:' + [
+  `(?:(?:ve|vete|ponte|pon|manda|deja)\\s+)?(?:(?:el\\s+|al\\s+)?${BOX}\\s+)?a\\s+(?:descansar|dormir)${DEL_BOX}`,
+  '(?:ya\\s+)?puedes\\s+descansar', '(?:ya\\s+)?descansa(?:\\s+ya)?', 'duermete', 'modo\\s+descanso', 'ahorra\\s+(?:bateria|energia)',
+  `apaga(?:le)?\\s+(?:la\\s+pantalla${DEL_BOX}|el\\s+${BOX})`,
+  `(?:activa|pon|ponle|prende|enciende)\\s+(?:el\\s+)?(?:modo\\s+)?(?:de\\s+)?ahorro\\s+de\\s+(?:bateria|energia)${DEL_BOX}`,
+  `(?:pon|deja)\\s+(?:el\\s+)?${BOX}\\s+en\\s+${AHORRO}`,
+].join('|') + ')$');
+const DESPERTAR = new RegExp('^(?:' + [
+  `(?:ya\\s+)?despierta(?:te)?(?:\\s+(?:el\\s+|al\\s+)?${BOX})?`, `(?:prende|enciende)\\s+(?:la\\s+pantalla${DEL_BOX}|el\\s+${BOX})`, `quita(?:le)?\\s+(?:el\\s+)?${AHORRO}${DEL_BOX}`,
+].join('|') + ')$');
+const PAG_BOX = { inicio: 'home', principal: 'home', aria: 'aria', claude: 'claude', macros: 'macros', atajos: 'macros', botones: 'macros', pc: 'pc', computador: 'pc', discord: 'discord', obs: 'obs' };
+const RE_PAG_BOX = new RegExp(`^(?:abre|pon|ponme|muestra|muestrame|ve\\s+a|pasa\\s+a|cambia\\s+a)\\s+(?:(?:la\\s+)?pagina\\s+)?(?:del?\\s+)?(?:el\\s+|la\\s+|los\\s+|las\\s+)?([a-z]+)\\s+en\\s+(?:el\\s+)?${BOX}$`);
+/** Frase → { accion: 'descansar' | 'despertar' | 'pagina', que? }, o null si no es para el PhoneBox. */
+export function ordenPhoneBox(frase) {
+  const n = sinTildes(directa(frase)).replace(/[¿?¡!.,]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^(?:(?:oye|hola|hey) )?(?:aria )?/, '').replace(/^(?:por favor|porfa) | (?:por favor|porfa)$/g, '');
+  if (DESCANSAR.test(n)) return { accion: 'descansar' };
+  if (DESPERTAR.test(n)) return { accion: 'despertar' };
+  const p = PAG_BOX[n.match(RE_PAG_BOX)?.[1]];
+  return p ? { accion: 'pagina', que: p } : null;
+}
+
+/** Reglas para que la IA pase la voz a texto sin inventar. La lista de palabras la tentaba: con mal audio armaba frases con ellas. */
+export const reglasDictado = (palabras) => `Regla principal: escribe SOLO lo que de verdad se oye. Nunca completes, adivines ni inventes. Si el audio es ruido o silencio, o no distingues con claridad la mayor parte de lo que dice, responde exactamente [nada]. Es mucho mejor [nada] que una frase inventada: con lo que escribas se anota plata y se manejan aparatos.
+Casi siempre son órdenes cortas ("abre Discord en el PC", "a descansar", "¿qué tengo hoy?"), pero puede decir cualquier cosa.
+Solo para la ortografía, si oyes con claridad uno de estos nombres se escribe así (que estén en la lista no quiere decir que los haya dicho): ${palabras.slice(0, 80).join(', ')}, Discord, YouTube, WhatsApp, Spotify, PhoneBox.
+Las cifras van en número ("25 mil", "1.200.000") y las horas como "a las 5", "11 y media".
+Responde con el texto dicho y nada más, sin comillas ni comentarios.`;
+
+// ---------- ¿la IA escribió lo que se dijo o se lo inventó? ----------
+/** Cuánto habló de verdad, en ms: pedazos de 50 ms por encima del ruido del cuarto (las pausas cortas cuentan). `pcm` en 16 bits. */
+export function msDeVoz(pcm, hz) {
+  const n = Math.round(hz / 20), f = [];
+  for (let i = 0; i + n <= pcm.length; i += n) { let s = 0; for (let k = i; k < i + n; k++) s += pcm[k] * pcm[k]; f.push(Math.sqrt(s / n)); }
+  if (!f.length) return 0;
+  const piso = [...f].sort((a, b) => a - b)[Math.floor(f.length * 0.15)];
+  const voz = f.map((v) => v > Math.max(60, piso * 1.6));
+  let total = 0;
+  for (let i = 0; i < voz.length;) {
+    if (!voz[i]) { i++; continue; }
+    let fin = i; // sigue mientras el silencio no pase de 300 ms
+    for (let k = i; k < voz.length && k - fin <= 6; k++) if (voz[k]) fin = k;
+    if (fin - i >= 2) total += fin - i + 1; // más corto que eso es un golpe, no una palabra
+    i = fin + 1;
+  }
+  return total * 50;
+}
+/** true = ese texto no cabe en lo que duró la voz: hablando rápido salen unas 18 letras por segundo. */
+export const dudoso = (texto, ms) => ms < 150 || (String(texto).length > 12 && String(texto).length / (ms / 1000) > 22);

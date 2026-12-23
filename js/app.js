@@ -1,7 +1,7 @@
 import * as Rp from './reportes.js';
 import * as S from './store.js';
 import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO, COLORES_TARJETA, categoria } from './store.js';
-import { plata, plataCorta, hoy, nombreMes, fechaBonita, fechaRelativa, moverPeriodo, diasEntre, diasMes, esc, sum, periodoDe, sinTildes, mesCorto, uid, sumarDias } from './util.js';
+import { plata, plataCorta, hoy, nombreMes, fechaBonita, fechaRelativa, moverPeriodo, diasEntre, diasMes, esc, sum, periodoDe, sinTildes, mesCorto, uid, sumarDias, dudoso, msDeVoz, reglasDictado } from './util.js';
 import * as N from './nomina.js';
 import { guardarArchivo, borrarArchivo, borrarArchivos, abrirArchivo } from './archivos.js';
 import * as F from './finanzas.js';
@@ -2280,11 +2280,14 @@ ponerTranscriptor(async (wav) => {
   for (const t of D.tarjetas || []) [t.nombre, t.banco, ...String(t.alias || '').split(',')].forEach((x) => x && x.trim() && palabras.add(x.trim()));
   for (const d of D.deudas || []) if (d.persona) palabras.add(d.persona);
   const system = `Transcribes notas de voz de Juan, un joven de Bogotá (Colombia), para su asistente Aria. Escribe exactamente lo que dice, en español de Colombia, con puntuación normal.
-Palabras que usa seguido (escríbelas así cuando las diga): ${[...palabras].slice(0, 80).join(', ')}.
-Las cifras de plata escríbelas en número ("25 mil", "1.200.000"). Las horas como "a las 5", "11 y media".
-Responde SOLO con el texto dicho, sin comillas ni comentarios. Si no se entiende nada o es silencio, responde vacío.`;
+${reglasDictado([...palabras])}`;
   const r = await Nube.aria({ proveedor: 'gemini', system, tools: [], messages: [{ role: 'user', content: [{ type: 'audio', source: { type: 'base64', media_type: 'audio/wav', data: wav } }, { type: 'text', text: 'Transcribe esta nota de voz.' }] }] }, { tiempo: 30000 });
-  return r.content.filter((b) => b.type === 'text').map((b) => b.text).join(' ').replace(/^["“]|["”]$/g, '').trim();
+  const t = r.content.filter((b) => b.type === 'text').map((b) => b.text).join(' ').replace(/^["“]|["”]$/g, '').trim();
+  if (/^\[?nada\]?\.?$/i.test(t)) return '';
+  // si escribió más de lo que se alcanza a decir en ese tiempo, se lo inventó: mejor que Juan repita
+  const b = Uint8Array.from(atob(wav), (x) => x.charCodeAt(0));
+  if (t && dudoso(t, msDeVoz(new Int16Array(b.buffer, 44, (b.length - 44) >> 1), 16000))) { console.warn('dictado dudoso', t.length); return ''; }
+  return t;
 });
 
 function burbujaAria(it, k) {
@@ -2428,7 +2431,11 @@ function ariaEscuchar({ alParcial, alAviso, alFin, alTerminar, boton, mic }) {
     alParcial: (t) => { alParcial?.(t); ariaPulso = Math.min(0.6, ariaPulso + 0.15); },
     alAviso: (t) => { alAviso?.(t); ariaPulso = Math.min(0.6, ariaPulso + 0.15); },
     alFinal: (t) => alFin(t),
-    alError: (c) => { if (c !== 'no-speech' && c !== 'aborted') toast(mensajeError(c)); },
+    alError: (c) => {
+      if (c === 'no-speech' || c === 'aborted') return;
+      toast(mensajeError(c));
+      if (c === 'no-entendi' && enWidgetPC) A.hablar(mensajeError(c), { alEmpezar: () => ariaPoner('hablando'), alTerminar: () => ariaPoner('reposo') }); // ahí no se ve la pantalla
+    },
     alTerminar: () => { boton?.classList.remove('on'); if (ariaEstado === 'escuchando') ariaPoner('reposo'); alTerminar?.(); },
   });
 }
