@@ -44,6 +44,13 @@ static class Win
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] public static extern IntPtr SetWindowLongPtr(IntPtr h, int i, IntPtr v);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint f);
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr d, int x, int y, int cx, int cy, uint f);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+    public static bool EsEscritorio(IntPtr h) { var c = new StringBuilder(64); GetClassName(h, c, 64); string t = c.ToString(); return t == "Progman" || t == "WorkerW"; }
+    public static IntPtr En(Point p) { return GetAncestor(WindowFromPoint(p), 2); }
     [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int n);
     [StructLayout(LayoutKind.Sequential)] public struct WINDOWPOS { public IntPtr hwnd, despues; public int x, y, cx, cy, flags; }
 }
@@ -61,6 +68,8 @@ class Ventana : Form
     readonly WebView2 web = new WebView2();
     readonly NotifyIcon bandeja = new NotifyIcon();
     readonly System.Windows.Forms.Timer reloj = new System.Windows.Forms.Timer();
+    readonly System.Windows.Forms.Timer capa = new System.Windows.Forms.Timer();
+    bool arriba; // solo mientras se muestra el escritorio (Win+D)
     bool cerrando, lista, hablarAlAbrir;
     volatile string ultimo;
 
@@ -70,6 +79,7 @@ class Ventana : Form
         Text = TITULO;
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
+        Opacity = 0.93; // deja ver un poco el fondo de pantalla
         StartPosition = FormStartPosition.Manual;
         BackColor = Color.FromArgb(12, 7, 4);
         Padding = new Padding(BORDE);
@@ -91,6 +101,9 @@ class Ventana : Form
 
         reloj.Interval = 60000; // PhoneBox olvida lo que se le mandó si se reinicia
         reloj.Tick += delegate { AlPanel(); };
+        capa.Interval = 300;
+        capa.Tick += delegate { Capa(); };
+        capa.Start();
         Load += async delegate { await Arrancar(); };
         ResizeEnd += delegate { Guardar(); };
     }
@@ -199,6 +212,20 @@ class Ventana : Form
         });
     }
 
+    // "Mostrar el escritorio" pone el fondo por encima de todas las ventanas: el widget sube con él, y al
+    // pasar a otra app vuelve detrás.
+    void Capa()
+    {
+        IntPtr f = Win.GetForegroundWindow();
+        bool quiere = arriba;
+        if (Win.EsEscritorio(f)) { if (!arriba && Win.EsEscritorio(Win.En(new Point(Left + Width / 2, Top + Height / 2)))) quiere = true; }
+        else if (f != Handle && f != IntPtr.Zero) quiere = false;
+        if (quiere == arriba) return;
+        arriba = quiere;
+        if (!arriba) Win.SetWindowPos(Handle, new IntPtr(-2), 0, 0, 0, 0, 0x13); // deja de ser "siempre visible"
+        Win.SetWindowPos(Handle, new IntPtr(arriba ? -1 : 1), 0, 0, 0, 0, 0x13); // sin mover, sin tamaño, sin activar
+    }
+
     // ---- sitio y tamaño ----
     static Rectangle DeEntrada()
     {
@@ -225,10 +252,10 @@ class Ventana : Form
     protected override void WndProc(ref Message m)
     {
         if (m.Msg == WM_HABLAR) { Hablar(); return; }
-        if (m.Msg == 0x46) // WM_WINDOWPOSCHANGING: siempre detrás de las demás ventanas
+        if (m.Msg == 0x46) // WM_WINDOWPOSCHANGING: detrás de las demás ventanas
         {
             var p = (Win.WINDOWPOS)Marshal.PtrToStructure(m.LParam, typeof(Win.WINDOWPOS));
-            p.despues = new IntPtr(1); p.flags &= ~0x4; // HWND_BOTTOM, sin SWP_NOZORDER
+            p.despues = new IntPtr(arriba ? -1 : 1); p.flags &= ~0x4; // HWND_TOPMOST o HWND_BOTTOM, sin SWP_NOZORDER
             Marshal.StructureToPtr(p, m.LParam, false);
         }
         if (m.Msg == 0x82 && !cerrando) // WM_NCDESTROY sin haberla cerrado: el explorador se reinició
