@@ -4,7 +4,7 @@ import * as S from './store.js';
 import * as F from './finanzas.js';
 import * as T from './tiempo.js';
 import { interpretar, numerosEnPalabras, leerMonto } from './parser.js';
-import { plata, hoy, sumarDias, fechaBonita, sinTildes, directa, ordenPhoneBox } from './util.js';
+import { plata, hoy, sumarDias, fechaBonita, sinTildes, directa, ordenCasa } from './util.js';
 import * as Sa from './salud.js';
 import * as Rs from './resumen.js';
 import * as Dm from './domicilios.js';
@@ -289,7 +289,7 @@ export async function responder(textoOriginal, EJECUTAR) {
   // y desde cualquier lado: "abre YouTube en el PC", "abre WhatsApp en el celular", "prende el PC"
   const nd = directa(n);
   if (RE_PRENDER.test(nd)) { const r = await EJECUTAR.prender_pc(); di(r.texto || r.error); return out; }
-  const box = ordenPhoneBox(orig); // "a descansar", "despierta el PhoneBox": desde cualquier aparato
+  const box = ordenCasa(orig); // "a descansar", "despierta el PhoneBox", "apaga el PC": desde cualquier aparato
   if (box) { const r = await EJECUTAR.controlar_pc(box); di(r.texto || r.error); return out; }
   const enCel = appCelular(nd);
   if (enCel) { const r = await EJECUTAR.abrir_en_celular({ app: enCel }); di(r.texto || r.error); return out; }

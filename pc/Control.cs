@@ -1,6 +1,6 @@
 // Lo único que Aria puede hacer en el PC. Es una lista cerrada: abrir programas instalados y páginas https, cambiar
 // de ventana o pestaña, cerrarlas (como tocar la X: el programa pregunta si hay algo sin guardar), volumen, música y
-// bloquear; y en el PhoneBox, prender o apagar la pantalla y cambiar de pagina. No corre comandos, no borra archivos y no escribe con el teclado.
+// bloquear; y en el PhoneBox, prender o apagar la pantalla y cambiar de pagina; y apagar el PC si Juan lo dice con todas las letras. No corre comandos, no borra archivos y no escribe con el teclado.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -11,6 +11,22 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Automation;
+
+// "Apaga el PC": espera por si Juan se arrepiente y apaga como el boton de Windows, sin forzar: si algun programa
+// tiene algo sin guardar, Windows pregunta. (shutdown con /t mayor que 0 forzaria el cierre; por eso la espera es de aqui.)
+static class Apagado
+{
+    static int turno; static bool iba;
+    public static Action<string> Avisar = delegate { };
+    public static Action Ya = delegate { Process.Start(new ProcessStartInfo(Environment.SystemDirectory + @"\shutdown.exe", "/s /t 0") { UseShellExecute = false, CreateNoWindow = true }); };
+    public static void En(int segundos)
+    {
+        int mio = Interlocked.Increment(ref turno); iba = true;
+        Avisar("En " + segundos + " segundos apago el PC. Toca aquí para cancelar.");
+        new Thread(delegate() { Thread.Sleep(segundos * 1000); if (mio == turno && iba) { iba = false; Ya(); } }) { IsBackground = true }.Start();
+    }
+    public static bool Cancelar() { bool x = iba; iba = false; Interlocked.Increment(ref turno); return x; }
+}
 
 static class Control
 {
@@ -75,6 +91,8 @@ static class Control
             case "descansar": return Dijo(PhoneBox.Descansar());
             case "despertar": return Dijo(PhoneBox.Despertar());
             case "pagina": return Dijo(PhoneBox.Pagina(Txt(o, "que")));
+            case "apagar": Apagado.En(20); return Bien();
+            case "no_apagar": return new { ok = true, iba = Apagado.Cancelar() };
             case "red": return Red();
             case "volumen":
             {

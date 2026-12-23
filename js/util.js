@@ -56,7 +56,7 @@ export const sinTildes = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ
 export const sum = (arr, f = (x) => x) => arr.reduce((a, x) => a + (Number(f(x)) || 0), 0);
 
 // "¿Puedes abrirme YouTube?" → "abre YouTube": así una orden sencilla no tiene que pasar por la IA
-const VERBOS = { abrir: 'abre', abras: 'abre', cerrar: 'cierra', cierres: 'cierra', subir: 'sube', subas: 'sube', bajar: 'baja', bajes: 'baja', poner: 'pon', pongas: 'pon', buscar: 'busca', busques: 'busca', pausar: 'pausa', pauses: 'pausa', silenciar: 'silencia', minimizar: 'minimiza', maximizar: 'maximiza', bloquear: 'bloquea', prender: 'prende', prendas: 'prende', encender: 'enciende', mostrar: 'muestra', reproducir: 'reproduce' };
+const VERBOS = { abrir: 'abre', abras: 'abre', cerrar: 'cierra', cierres: 'cierra', subir: 'sube', subas: 'sube', bajar: 'baja', bajes: 'baja', poner: 'pon', pongas: 'pon', buscar: 'busca', busques: 'busca', pausar: 'pausa', pauses: 'pausa', silenciar: 'silencia', minimizar: 'minimiza', maximizar: 'maximiza', bloquear: 'bloquea', prender: 'prende', apagar: 'apaga', apagues: 'apaga', prendas: 'prende', encender: 'enciende', mostrar: 'muestra', reproducir: 'reproduce' };
 export function directa(t) {
   const s = String(t).trim().replace(/^[¿¡\s]*(?:pues|bueno)[\s,]+/i, '');
   const m = s.match(/^[¿¡\s]*((?:(?:oye|hola|hey)[\s,]+)?(?:aria\b[\s,.]*)?)[¿¡\s]*(?:por favor[\s,]+)?(?:me\s+)?(?:puedes|podr[ií]as|quiero que|necesito que)\s+(?:por favor\s+)?(?:me\s+)?([a-z]+?)(?:me|le|la|lo)?(?=[\s?!.,]|$)(.*)$/i);
@@ -81,9 +81,10 @@ const DESPERTAR = new RegExp('^(?:' + [
 ].join('|') + ')$');
 const PAG_BOX = { inicio: 'home', principal: 'home', aria: 'aria', claude: 'claude', macros: 'macros', atajos: 'macros', botones: 'macros', pc: 'pc', computador: 'pc', discord: 'discord', obs: 'obs' };
 const RE_PAG_BOX = new RegExp(`^(?:abre|pon|ponme|muestra|muestrame|ve\\s+a|pasa\\s+a|cambia\\s+a)\\s+(?:(?:la\\s+)?pagina\\s+)?(?:del?\\s+)?(?:el\\s+|la\\s+|los\\s+|las\\s+)?([a-z]+)\\s+en\\s+(?:el\\s+)?${BOX}$`);
+const pelada = (t) => sinTildes(directa(t)).replace(/[¿?¡!.,]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^(?:(?:oye|hola|hey) )?(?:aria )?/, '').replace(/^(?:por favor|porfa) | (?:por favor|porfa)$/g, '');
 /** Frase → { accion: 'descansar' | 'despertar' | 'pagina', que? }, o null si no es para el PhoneBox. */
 export function ordenPhoneBox(frase) {
-  const n = sinTildes(directa(frase)).replace(/[¿?¡!.,]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^(?:(?:oye|hola|hey) )?(?:aria )?/, '').replace(/^(?:por favor|porfa) | (?:por favor|porfa)$/g, '');
+  const n = pelada(frase);
   if (DESCANSAR.test(n)) return { accion: 'descansar' };
   if (DESPERTAR.test(n)) return { accion: 'despertar' };
   const p = PAG_BOX[n.match(RE_PAG_BOX)?.[1]];
@@ -96,6 +97,15 @@ Casi siempre son órdenes cortas ("abre Discord en el PC", "a descansar", "¿qu�
 Solo para la ortografía, si oyes con claridad uno de estos nombres se escribe así (que estén en la lista no quiere decir que los haya dicho): ${palabras.slice(0, 80).join(', ')}, Discord, YouTube, WhatsApp, Spotify, PhoneBox.
 Las cifras van en número ("25 mil", "1.200.000") y las horas como "a las 5", "11 y media".
 Responde con el texto dicho y nada más, sin comillas ni comentarios.`;
+
+// Apagar el PC: solo con la frase completa, nunca porque la IA lo suponga. pc/Control.cs espera 20 segundos y no fuerza nada.
+const PC = '(?:el |mi )?(?:pc|computador|compu|computadora)';
+const APAGAR = new RegExp(`^apaga(?:me)? ${PC}(?: ya| ahora| de una)?$`), NO_APAGAR = new RegExp(`^(?:no (?:lo )?apagues(?: ${PC})?|no apagar|cancela el apagado|dejalo prendido|deja ${PC} prendido)$`);
+/** Todo lo que se le puede pedir al PC o al PhoneBox desde cualquier aparato sin decir "en el PC". */
+export function ordenCasa(frase) {
+  const n = pelada(frase);
+  return NO_APAGAR.test(n) ? { accion: 'no_apagar' } : APAGAR.test(n) ? { accion: 'apagar' } : ordenPhoneBox(frase);
+}
 
 // ---------- ¿la IA escribió lo que se dijo o se lo inventó? ----------
 /** Cuánto habló de verdad, en ms: pedazos de 50 ms por encima del ruido del cuarto (las pausas cortas cuentan). `pcm` en 16 bits. */

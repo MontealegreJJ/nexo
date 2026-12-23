@@ -99,6 +99,8 @@ class Ventana : Form
         menu.Items.Add("Ver u ocultar la ventana", null, delegate { Ver(!seVe); });
         menu.Items.Add("Cerrar Aria", null, delegate { cerrando = true; Close(); });
         bandeja.Icon = Icon; bandeja.Text = "Aria"; bandeja.ContextMenuStrip = menu; bandeja.Visible = true;
+        Apagado.Avisar = delegate(string t) { try { BeginInvoke(new Action(delegate { bandeja.ShowBalloonTip(20000, "Aria", t, ToolTipIcon.Warning); })); } catch { } };
+        bandeja.BalloonTipClicked += delegate { Apagado.Cancelar(); };
         bandeja.DoubleClick += delegate { Hablar(); };
 
         reloj.Interval = 60000; // PhoneBox olvida lo que se le mandó si se reinicia

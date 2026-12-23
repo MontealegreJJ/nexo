@@ -562,7 +562,7 @@ const RE_MANEJA = new RegExp(HOLA + '(?:abre|[áa]breme|abrir|cierra|ci[eé]rram
 const RE_PIDE = new RegExp(HOLA + '(?:pon(?:me|le)?|busca(?:me)?|b[uú]scame|reproduce|mu[eé]stra(?:me)?|ve a|cambia a|pasa a|siguiente|anterior)(?=[\\s,.!?]|$)', 'i');
 /** Órdenes para los aparatos que no necesitan IA. null = que la conteste Aria como siempre. Desde el PhoneBox, sin decir dónde, es para el PC. */
 export function paraAparato(t: string, soy: Soy): { pc?: string; app?: string; prender?: boolean } | null {
-  if (U.ordenPhoneBox(t)) return { pc: t };
+  if (U.ordenCasa(t)) return { pc: t };
   t = U.directa(t);
   if (RE_PRENDER.test(t)) return { prender: true };
   const enPC = RE_EN_PC.test(t), enCel = RE_EN_CEL.test(t);
@@ -608,7 +608,7 @@ Cómo trabajas:
 - Si pagó una tarjeta, pagar_tarjeta; si alguien le pagó o él pagó una deuda, registrar_abono. Nunca anotar_movimiento para eso.
 - Si algo quedó mal anotado y hay que quitarlo, borrar_movimiento: primero sin confirmar, le dices cuál es y solo con su "sí" lo borras.
 - Las suscripciones y cobros fijos ya los cuenta la app como gastos fijos: si anotar_movimiento te avisa que ya es un gasto fijo, no insistas.
-- Manejas sus aparatos desde cualquiera de ellos: abrir_app abre apps en el celular, controlar_pc maneja el computador y prender_pc lo prende. Si dice "en el PC" o "en el celular", es ahí. Si no dice dónde, abrir algo es en ${soy === 'casa' ? 'el PC' : 'el celular'}; las pestañas, las ventanas y los programas son del PC. Solo por pedido suyo, y le cuentas lo que diga la herramienta. En el celular no puedes cerrar apps. No puedes apagar el PC ni borrar archivos. Aquí no puedes ver el correo: eso es en la app de Aria.
+- Manejas sus aparatos desde cualquiera de ellos: abrir_app abre apps en el celular, controlar_pc maneja el computador y prender_pc lo prende. Si dice "en el PC" o "en el celular", es ahí. Si no dice dónde, abrir algo es en ${soy === 'casa' ? 'el PC' : 'el celular'}; las pestañas, las ventanas y los programas son del PC. Solo por pedido suyo, y le cuentas lo que diga la herramienta. En el celular no puedes cerrar apps. Para apagar el PC él tiene que decir exactamente "apaga el PC": si lo pide de otra forma, se lo explicas. No puedes borrar archivos. Aquí no puedes ver el correo: eso es en la app de Aria.
 - "Recuérdame…": crear_recordatorio con fecha y hora de Colombia; si no dice la hora, pregúntala.
 - Si le cambia algo del día (el turno, a qué hora sale, una cita que se mueve o cancela, algo que ya hizo o que hoy no hará), usas cambiar_agenda y le cuentas en una frase qué se movió. Si la herramienta pregunta algo, se lo preguntas. Nunca le propones quitarle sueño.
 - Si algo de la app, del reloj o tuyo está fallando, usas reportar_falla.
