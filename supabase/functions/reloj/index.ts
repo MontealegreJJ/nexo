@@ -448,12 +448,26 @@ const EJECUTAR: Record<string, (c: Ctx, i: any) => Promise<Salida>> = {
   },
 };
 
+// ---------- qué recuerdos ve la IA (igual que recientes y alCaso de js/memoria.js: si cambia allá, cambia aquí) ----------
+const VACIAS = new Set('que como cual cuando donde para pero porque esta este esto estas estos tengo tiene tienes hace hago hacer hola aria bien mucho poco todo toda todos todas algo nada vida ahora hoy ayer manana dime puedes quiero sobre entre desde hasta tambien solo cosa cosas favor gracias'.split(' '));
+const claves = (t: unknown) => new Set(sinTildes(String(t)).toLowerCase().replace(/[^a-z0-9ñ ]+/g, ' ').split(' ').filter((w) => w.length >= 4 && !VACIAS.has(w)));
+const recientes = (D: Datos, n = 60) => lista(D, 'memoria').filter((m) => m.origen === 'auto').sort((a, b) => (Number(b.creado) || 0) - (Number(a.creado) || 0)).slice(0, n);
+function alCaso(D: Datos, texto: string, max = 20) {
+  const q = claves(texto), ya = new Set(recientes(D).map((m) => m.id));
+  if (!q.size) return [];
+  return lista(D, 'memoria').filter((m) => m.origen === 'auto' && !ya.has(m.id))
+    .map((m) => ({ m, n: [...claves(m.texto)].filter((w) => q.has(w)).length }))
+    .filter((x) => x.n > 0)
+    .sort((a, b) => b.n - a.n || (Number(b.m.creado) || 0) - (Number(a.m.creado) || 0))
+    .slice(0, max).map((x) => x.m);
+}
+
 // ---------- quién es Aria en el reloj ----------
 function sistema(D: Datos, resumen?: Record<string, unknown> | null) {
   const nombre = D.ajustes?.nombre || 'Juan';
   const lineas = (xs: Record<string, unknown>[]) => xs.map((m) => `- ${m.texto}`).join('\n');
   const mem = lineas(lista(D, 'memoria').filter((m) => m.origen !== 'auto'));
-  const aprendido = lineas(lista(D, 'memoria').filter((m) => m.origen === 'auto'));
+  const aprendido = lineas(recientes(D));
   const habitos = (Array.isArray(resumen?.costumbres) ? resumen.costumbres as string[] : []).map((t) => `- ${t}`).join('\n');
   const extra = String(D.ajustes?.aria?.personalidad || '').trim();
   return `Eres Aria, la asistente personal de ${nombre}. Ahora te habla desde su reloj (Galaxy Watch): tu respuesta se lee en una pantalla pequeña y redonda y se dice en voz alta, muchas veces mientras va en la moto.
@@ -484,7 +498,7 @@ Cómo trabajas:
 ${mem ? `\nLo que sabes de ${nombre}:\n${mem}\n` : ''}${aprendido ? `\nLo que has aprendido de ${nombre} en sus conversaciones (si choca con lo que dice ahora, gana lo que dice):\n${aprendido}\n` : ''}${habitos ? `\nCostumbres que has notado (úsalas con tacto, sin recitarlas):\n${habitos}\n` : ''}${extra ? `\nCómo quiere ${nombre} que seas (esto manda si choca):\n${extra}\n` : ''}`;
 }
 
-function contexto(c: Ctx) {
+function contexto(c: Ctx, texto = '') {
   const d = co(), f = hoy();
   const p = [`Ahora: ${fechaBonita(f)} de ${d.getUTCFullYear()}, ${hora12(d.toISOString().slice(11, 16))} (Bogotá). Te habla desde el reloj.`];
   const t = lista(c.D, 'turnos').find((x) => x.fecha === f && !/desc/i.test(String(x.tipo)));
@@ -499,6 +513,8 @@ function contexto(c: Ctx) {
     if (urg.length) p.push(`Recomendación urgente (díselo si viene al caso): ${urg[0].texto}`);
     p.push(`Sus tarjetas (lo que la app dice que debe cada una): ${(D.tarjetas as Item[]).map((t) => `${t.nombre} ${plata(calc(() => F.estadoTarjeta(D, t).usado) as number)}`).join(', ')}.`);
   } catch (e) { console.error('contexto', e); p.push(`Sus tarjetas: ${nomTarjetas(c.D)}.`); }
+  const viejos = alCaso(c.D, texto);
+  if (viejos.length) p.push(`Recuerdos tuyos de él que vienen al caso:\n${viejos.map((m) => `- ${m.texto}`).join('\n')}`);
   return p.join('\n');
 }
 
@@ -589,7 +605,7 @@ Deno.serve(async (req) => {
 
   const claveTope = `aria-${user}-${dia}`;
   const mensajes: Msg[] = recortar(chat?.mensajes || []);
-  mensajes.push({ role: 'user', content: [{ type: 'text', text: texto }, { type: 'text', text: `<contexto>\n${contexto(c)}\n</contexto>` }] });
+  mensajes.push({ role: 'user', content: [{ type: 'text', text: texto }, { type: 'text', text: `<contexto>\n${contexto(c, texto)}\n</contexto>` }] });
   const vista = [...c.vista, { de: 'yo', texto }];
   const dichos: string[] = [], acciones: { titulo: string; detalle: string }[] = [];
   const system = sistema(c.D, c.resumen as Record<string, unknown> | null);
