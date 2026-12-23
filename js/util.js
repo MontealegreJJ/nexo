@@ -125,5 +125,6 @@ export function msDeVoz(pcm, hz) {
   }
   return total * 50;
 }
-/** true = ese texto no cabe en lo que duró la voz: hablando rápido salen unas 18 letras por segundo. */
-export const dudoso = (texto, ms) => ms < 150 || (String(texto).length > 12 && String(texto).length / (ms / 1000) > 22);
+/** true = no hubo voz, o el texto ni de lejos cabe en lo que duró (hablando rápido salen unas 18 letras por segundo). Con la
+ *  voz bajita se mide de menos, por eso se le regala segundo y medio: lo principal son las reglas del dictado, esto es un respaldo. */
+export const dudoso = (texto, ms) => ms < 150 || String(texto).length / 22 > ms / 1000 + 1.5;
