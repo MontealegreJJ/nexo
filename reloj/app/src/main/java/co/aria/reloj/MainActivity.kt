@@ -116,7 +116,6 @@ class MainActivity : Activity() {
             }
         }
         empezar(intent)
-        principal.postDelayed({ if (!ocupado && !isDestroyed) traerTema() }, 1500)
     }
 
     /** El color de la app: se pregunta al abrir y llega también con cada respuesta. */
@@ -157,6 +156,7 @@ class MainActivity : Activity() {
         super.onResume()
         orbe.reanudar()
         if (!ocupado) orbe.modo = OrbeView.Modo.REPOSO
+        traerTema() // cada vez que miras a Aria, por si cambiaste el color en la app
     }
 
     override fun onDestroy() {
@@ -230,7 +230,7 @@ class MainActivity : Activity() {
         vibrar(longArrayOf(0, 60, 80, 60))
         modoHablar()
         tu.text = ""
-        mostrar("Listo, jefe. Ya puedes hablarme desde el reloj.", null, decir = true)
+        mostrar("Listo. Ya puedes hablarme desde el reloj.", null, decir = true)
     }
 
     // ---------- hablar ----------
@@ -272,7 +272,7 @@ class MainActivity : Activity() {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-CO")
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Dime, jefe")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Dime")
         }
         // la pantalla de dictado del reloj (Google o Samsung); si no hay, se escucha aquí mismo
         if (intent.resolveActivity(packageManager) != null) {

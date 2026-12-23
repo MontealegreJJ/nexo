@@ -4,7 +4,7 @@ import * as S from './store.js';
 import * as F from './finanzas.js';
 import * as T from './tiempo.js';
 import { interpretar, numerosEnPalabras, leerMonto } from './parser.js';
-import { plata, hoy, sumarDias, fechaBonita, sinTildes } from './util.js';
+import { plata, hoy, sumarDias, fechaBonita, sinTildes, directa } from './util.js';
 import * as Sa from './salud.js';
 import * as Rs from './resumen.js';
 import * as Dm from './domicilios.js';
@@ -127,7 +127,7 @@ function diaTexto(fecha) {
   const conHorario = (D.turnos || []).some((x) => T.lunesDe(x.fecha) === T.lunesDe(fecha));
   const cuando = esHoy ? 'hoy' : fecha === sumarDias(hoy(), 1) ? 'mañana' : `el ${DIAS_TXT[new Date(fecha + 'T12:00').getDay()]}`;
   const partes = [];
-  partes.push(turno ? `Jefe, ${cuando} tienes Domino's de ${T.rango(turno.ia, turno.ib)}` : conHorario ? `${cap(cuando)} no trabajas en Domino's` : `Aún no tengo tu horario de Domino's para ${cuando}`);
+  partes.push(turno ? `${cap(cuando)} tienes Domino's de ${T.rango(turno.ia, turno.ib)}` : conHorario ? `${cap(cuando)} no trabajas en Domino's` : `Aún no tengo tu horario de Domino's para ${cuando}`);
   if (otros.length) partes.push(`${turno ? 'Antes y después' : 'En el plan'}: ${otros.slice(0, 5).join(', ')}`);
   const recs = (D.recordatorios || []).filter((r) => !r.hecho && r.fecha === fecha && !(esHoy && T.hm(r.hora) < t));
   if (recs.length) partes.push(`Te recuerdo: ${recs.map((r) => `${r.texto} a las ${T.hora12(T.hm(r.hora))}`).join('; ')}`);
@@ -287,10 +287,11 @@ export async function responder(textoOriginal, EJECUTAR) {
 
   // en el PC: "abre YouTube", "cierra esa pestaña", "sube el volumen"
   // y desde cualquier lado: "abre YouTube en el PC", "abre WhatsApp en el celular", "prende el PC"
-  if (RE_PRENDER.test(n)) { const r = await EJECUTAR.prender_pc(); di(r.texto || r.error); return out; }
-  const enCel = appCelular(n);
+  const nd = directa(n);
+  if (RE_PRENDER.test(nd)) { const r = await EJECUTAR.prender_pc(); di(r.texto || r.error); return out; }
+  const enCel = appCelular(nd);
   if (enCel) { const r = await EJECUTAR.abrir_en_celular({ app: enCel }); di(r.texto || r.error); return out; }
-  const opc = aparato(n) !== 'celular' && (enWidgetPC || aparato(n) === 'pc') && ordenPC(n);
+  const opc = aparato(n) !== 'celular' && (enWidgetPC || aparato(n) === 'pc') && ordenPC(nd);
   if (opc) {
     const r = await EJECUTAR.controlar_pc(opc);
     if (!r.noHay || !/\b(domicilios|semana|tarjetas?|deudas?|movimientos|ajustes|salud|correo)\b/.test(n)) { di(r.texto || r.error); return out; }
@@ -560,7 +561,7 @@ export async function responder(textoOriginal, EJECUTAR) {
   // plata: preguntas
   if (/\b(plata|dinero|cuanto me queda|como voy|saldo|disponible|cuanto tengo|presupuesto|me deben|deudas?|tarjetas?)\b/.test(n)) { di(plataTexto()); return out; }
 
-  if (/\b(gracias|grax|listo|perfecto|vale)\b/.test(n) && n.split(' ').length <= 4) { di('¡Con gusto, jefe!'); return out; }
+  if (/\b(gracias|grax|listo|perfecto|vale)\b/.test(n) && n.split(' ').length <= 4) { di('¡Con gusto!'); return out; }
   if (/\b(hola|buenas|buenos dias|buenas tardes|buenas noches|hey|que mas|quiubo|aria)\b/.test(n) && n.split(' ').length <= 5) { di(saludoCorto()); return out; }
 
   if (recPerdido) {
@@ -574,5 +575,5 @@ export async function responder(textoOriginal, EJECUTAR) {
 
 function saludoCorto() {
   const h = new Date().getHours();
-  return h < 5 ? '¿Todavía despierto, jefe? Acuérdate de dormir. ¿Qué necesitas?' : h < 12 ? '¡Buenos días, jefe! ¿Qué necesitas?' : h < 19 ? '¡Buenas tardes! ¿En qué te ayudo?' : '¡Buenas noches! ¿Qué hacemos?';
+  return h < 5 ? '¿Todavía despierto? Acuérdate de dormir. ¿Qué necesitas?' : h < 12 ? '¡Buenos días! ¿Qué necesitas?' : h < 19 ? '¡Buenas tardes! ¿En qué te ayudo?' : '¡Buenas noches! ¿Qué hacemos?';
 }

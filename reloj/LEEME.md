@@ -22,7 +22,7 @@ Primero `git pull` en `J:\Escritorio\ARIA`.
    - `adb pair IP:PUERTO_DE_VINCULAR` → el código de vinculación lo escribe **Juan** cuando adb lo pida (Claude no escribe códigos).
    - `adb connect IP:PUERTO` (el puerto que sale en la pantalla principal de Depuración inalámbrica, distinto al de vincular).
    - `adb devices` y luego `adb -s IP:PUERTO install -r app\build\outputs\apk\debug\app-debug.apk`.
-6. **Vincular con la cuenta:** abrir Aria en el reloj → sale un código → en el celular, Aria → Ajustes → **Aria en el reloj** → escribirlo → Vincular. El reloj dice "Listo, jefe".
+6. **Vincular con la cuenta:** abrir Aria en el reloj → sale un código → en el celular, Aria → Ajustes → **Aria en el reloj** → escribirlo → Vincular. El reloj dice "Listo".
 7. **Accesos rápidos** (opcionales, en el reloj): agregar el mosaico **Hablar con Aria** (deslizar a los mosaicos → + ); y Ajustes → Funciones avanzadas → Personalizar botones → **Pulsar dos veces** el botón de inicio → Aria.
 8. Al terminar, se puede apagar la Depuración ADB en el reloj.
 

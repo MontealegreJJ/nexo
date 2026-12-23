@@ -37,7 +37,7 @@ class CharlaTest {
     }
 
     @Test fun ultimaReciente() {
-        assertEquals("Aria: Listo, jefe.", textoUltima("Listo, jefe.", 0, 3_600_000))
+        assertEquals("Aria: Listo, anotado.", textoUltima("Listo, anotado.", 0, 3_600_000))
     }
 
     @Test fun ultimaVieja() {

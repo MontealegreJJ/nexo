@@ -6,7 +6,7 @@ import * as Nube from './nube.js';
 import * as S from './store.js';
 
 // La versión que se ve en el pie de Ajustes y que va en cada reporte. Subirla en cada publicación.
-export const VERSION_APP = 59;
+export const VERSION_APP = 60;
 
 const LLAVE_ERR = 'nexo.errores';
 const LLAVE_REP = 'nexo.reportes';

@@ -25,7 +25,7 @@ object Api {
     fun nombre(ctx: Context) = if (esCasa(ctx)) "PhoneBox" else "Widget del celular"
 
     /** Espera (hasta 25 s) a que otro aparato le mande algo a este. Bloquea. */
-    fun esperarOrden(ctx: Context): Respuesta = post(ctx, URL_RELOJ, JSONObject().put("accion", "esperar").put("soy", soy(ctx)), 45_000)
+    fun esperarOrden(ctx: Context): Respuesta = post(ctx, URL_RELOJ, JSONObject().put("accion", "esperar").put("tema", Tema.tiene(ctx)).put("soy", soy(ctx)), 45_000)
 
     fun ordenHecha(ctx: Context, id: Long, problema: String?): Respuesta =
         post(ctx, URL_RELOJ, JSONObject().put("accion", "hecho").put("id", id).apply { if (problema != null) put("error", problema) }, 15_000)

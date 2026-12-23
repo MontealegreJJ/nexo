@@ -27,6 +27,9 @@ object Tema {
         return leerColor(j?.optString(clave), siNo)
     }
 
+    /** El color que tiene puesto, para que el servidor avise apenas cambie. */
+    fun tiene(ctx: Context): String = Api.prefs(ctx).getString("tema", null)?.let { try { JSONObject(it).optString("p1") } catch (e: Exception) { null } } ?: ""
+
     fun p1(ctx: Context) = color(ctx, "p1", DORADO)
     fun p2(ctx: Context) = color(ctx, "p2", NARANJA)
     fun claro(ctx: Context) = color(ctx, "claro", 0xFFFFF3C4.toInt())

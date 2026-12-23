@@ -255,7 +255,7 @@ if (!S.get().ajustes.deseosIniciales) {
   ].filter((d) => !ya.has(d.id) && !(S.get().borrados || {})[d.id]).forEach((d) => S.guardarDeseo(d));
   S.guardarAjustes({ deseosIniciales: true });
 }
-S.alCambiar(() => { if (['aria', 'chat'].includes(ruta().r)) return; if (ruta().r === 'tablero') { pintarTablero(); return; } if (!document.querySelector('.hoja-fondo:not(.saliendo)')) render(); else render.pendiente = true; });
+S.alCambiar(() => { ponerTema(S.get().ajustes.tema); if (['aria', 'chat'].includes(ruta().r)) return; if (ruta().r === 'tablero') { pintarTablero(); return; } if (!document.querySelector('.hoja-fondo:not(.saliendo)')) render(); else render.pendiente = true; });
 
 const sinMovimiento = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const vibrar = (ms = 12) => { try { if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(ms); } catch {} };
@@ -2084,7 +2084,7 @@ Nube.alEstado(() => {
   conCuenta = ahora;
 });
 
-const FRASE_PRUEBA = 'Buenas noches, jefe. Mañana trabajas de siete a diez de la noche, y se ve lluvia desde las tres de la tarde. Yo que tú, llevaría el impermeable.';
+const FRASE_PRUEBA = 'Buenas noches. Mañana trabajas de siete a diez de la noche, y se ve lluvia desde las tres de la tarde. Yo que tú, llevaría el impermeable.';
 montar.ajustes = () => {
   montarColores();
   montarRelojAria();
@@ -2095,7 +2095,7 @@ montar.ajustes = () => {
     const llenar = () => { const g = A.vozGuardada(); vs.innerHTML = '<option value="">Automática (la más natural)</option>' + A.voces().map((v) => `<option value="${esc(v.name)}" ${v.name === g ? 'selected' : ''}>${esc(v.name)} · ${esc(v.lang)}</option>`).join(''); };
     llenar();
     if (window.speechSynthesis && !A.voces().length) speechSynthesis.addEventListener('voiceschanged', llenar, { once: true });
-    vs.onchange = () => { A.elegirVozNombre(vs.value); A.hablar('Hola, jefe. Así sonaré de ahora en adelante.', { soloCelular: true }); };
+    vs.onchange = () => { A.elegirVozNombre(vs.value); A.hablar('Hola. Así sonaré de ahora en adelante.', { soloCelular: true }); };
     $('#aria-voz-probar').onclick = () => A.hablar(FRASE_PRUEBA, { soloCelular: true });
   }
   // saldo de Gemini, Claude y ElevenLabs
@@ -2419,11 +2419,12 @@ function ariaSalir() { clearInterval(ariaReloj); A.callar(); cancelar(); if (ari
 function ariaMicApagar() { $('#dock-mic')?.classList.remove('on'); }
 
 // Escuchar con el micrófono; lo que vas diciendo se ve mientras hablas
-function ariaEscuchar({ alParcial, alAviso, alFin, alTerminar, boton }) {
+function ariaEscuchar({ alParcial, alAviso, alFin, alTerminar, boton, mic }) {
   if (ariaEstado === 'escuchando') { detener(); return; }
   A.callar();
   boton?.classList.add('on'); ariaPoner('escuchando');
   escuchar({
+    mic,
     alParcial: (t) => { alParcial?.(t); ariaPulso = Math.min(0.6, ariaPulso + 0.15); },
     alAviso: (t) => { alAviso?.(t); ariaPulso = Math.min(0.6, ariaPulso + 0.15); },
     alFinal: (t) => alFin(t),
@@ -2431,11 +2432,12 @@ function ariaEscuchar({ alParcial, alAviso, alFin, alTerminar, boton }) {
     alTerminar: () => { boton?.classList.remove('on'); if (ariaEstado === 'escuchando') ariaPoner('reposo'); alTerminar?.(); },
   });
 }
-function ariaEscucharOrbe() {
+function ariaEscucharOrbe(mic) {
   if (!vozDisponible) { location.hash = '#chat'; toast('Este navegador no deja usar el micrófono: escríbele'); return; }
   const sub = $('#aria-sub');
   if (ruta().r === 'inicio') scrollTo({ top: 0, behavior: sinMovimiento ? 'auto' : 'smooth' }); // para que veas lo que te contesta
   ariaEscuchar({
+    mic,
     boton: $('#dock-mic'),
     alParcial: (t) => { if (sub) { sub.innerHTML = `<div class="msg yo">${esc(t)}</div>`; $('#aria-sug')?.setAttribute('hidden', ''); } },
     alAviso: (t) => { if (sub) { sub.innerHTML = `<div class="msg aviso-voz">${esc(t)}</div>`; $('#aria-sug')?.setAttribute('hidden', ''); } },
@@ -2725,10 +2727,10 @@ function avisarPanel() {
 if (enWidgetPC) {
   Nube.alEstado(() => Nube.atenderOrdenes('pc', atenderPC)); // lo que Juan le pide al PC desde el reloj o el celular
   document.documentElement.classList.add('widget-pc');
-  window.ariaHablar = () => {
+  window.ariaHablar = (mic) => { // mic: parte del nombre del micrófono (el del celular del PhoneBox)
     if (ruta().r !== 'tablero') return;
     if (ariaEstado === 'hablando') { A.callar(); ariaPoner('reposo'); return; }
-    if (!ariaOcupada) ariaEscucharOrbe();
+    if (!ariaOcupada) ariaEscucharOrbe(mic);
   };
   // para entrar a la cuenta el widget deja abrir Ajustes; al entrar vuelve solo
   let entro = null;

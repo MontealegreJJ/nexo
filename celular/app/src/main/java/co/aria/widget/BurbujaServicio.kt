@@ -26,6 +26,7 @@ import kotlin.math.abs
 /**
  * El orbe flotante: queda encima de cualquier app. Tocarlo abre [BurbujaActivity] ya escuchando, se arrastra a donde
  * no estorbe (se pega al borde) y se quita soltándolo abajo, en "Quitar". Es una imagen quieta, para no gastar batería.
+ * En el celular del PhoneBox no se pone el orbe (ya está en su pantalla): el servicio solo espera los aplausos y las órdenes.
  */
 class BurbujaServicio : Service() {
     private var orbe: ImageView? = null
@@ -47,7 +48,7 @@ class BurbujaServicio : Service() {
             } else startForeground(1, aviso())
         } catch (e: Exception) { Log.w("Aria", "burbuja", e); stopSelf(); return START_NOT_STICKY }
         if (!puesta(this) || !Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY }
-        if (orbe == null) poner() else orbe?.setImageBitmap(imagen())
+        if (!Api.esCasa(this)) { if (orbe == null) poner() else orbe?.setImageBitmap(imagen()) }
         if (ordenes == null) ordenes = Ordenes(this).also { it.empezar() }
         if (Oido.puesto(this)) { if (oido == null) oido = Oido(this) { hablar(true) }.also { it.empezar() } }
         else { oido?.parar(); oido = null }
@@ -137,18 +138,19 @@ class BurbujaServicio : Service() {
             NotificationChannel("burbuja", "Burbuja de Aria", NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) })
         val abrir = PendingIntent.getActivity(this, 20, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val fuera = PendingIntent.getBroadcast(this, 21, Intent(this, BurbujaArranque::class.java).setAction(QUITAR), PendingIntent.FLAG_IMMUTABLE)
-        return Notification.Builder(this, "burbuja").setSmallIcon(R.drawable.ic_burbuja).setContentTitle("La burbuja de Aria está puesta")
-            .setContentText(if (Oido.puesto(this)) "Esperando dos aplausos. El audio no se guarda ni sale del celular." else null)
+        return Notification.Builder(this, "burbuja").setSmallIcon(R.drawable.ic_burbuja).setContentTitle(if (Api.esCasa(this)) "Aria espera dos aplausos" else "La burbuja de Aria está puesta")
+            .setContentText(if (Api.esCasa(this)) "El audio no se guarda ni sale del celular." else null)
             .setContentIntent(abrir).setOngoing(true)
             .addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_burbuja), "Quitar", fuera).build()).build()
     }
 
     companion object {
         const val QUITAR = "co.aria.widget.QUITAR_BURBUJA"
-        fun puesta(ctx: Context) = Api.prefs(ctx).getBoolean("burbuja", false)
+        private fun cual(ctx: Context) = if (Api.esCasa(ctx)) "aplausos" else "burbuja"
+        fun puesta(ctx: Context) = Api.prefs(ctx).getBoolean(cual(ctx), false)
 
-        fun prender(ctx: Context) { Api.prefs(ctx).edit().putBoolean("burbuja", true).apply(); arrancar(ctx) }
-        fun apagar(ctx: Context) { Api.prefs(ctx).edit().putBoolean("burbuja", false).apply(); ctx.stopService(Intent(ctx, BurbujaServicio::class.java)) }
+        fun prender(ctx: Context) { Api.prefs(ctx).edit().putBoolean(cual(ctx), true).apply(); arrancar(ctx) }
+        fun apagar(ctx: Context) { Api.prefs(ctx).edit().putBoolean(cual(ctx), false).apply(); ctx.stopService(Intent(ctx, BurbujaServicio::class.java)) }
 
         /** La vuelve a poner si estaba puesta (al prender el celular, al actualizar la app o al cambiar el color). */
         fun arrancar(ctx: Context) {
@@ -163,6 +165,6 @@ class BurbujaServicio : Service() {
 class BurbujaArranque : BroadcastReceiver() {
     override fun onReceive(ctx: Context, i: Intent) {
         if (i.action == BurbujaServicio.QUITAR) BurbujaServicio.apagar(ctx)
-        else if (i.action == Intent.ACTION_BOOT_COMPLETED || i.action == Intent.ACTION_MY_PACKAGE_REPLACED) { BurbujaServicio.arrancar(ctx); AriaWidget.pintar(ctx) }
+        else if (i.action == Intent.ACTION_BOOT_COMPLETED || i.action == Intent.ACTION_MY_PACKAGE_REPLACED) { BurbujaServicio.arrancar(ctx); AriaWidget.segunCelular(ctx); AriaWidget.pintar(ctx) }
     }
 }

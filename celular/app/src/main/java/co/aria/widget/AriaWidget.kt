@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.view.View
 import android.widget.RemoteViews
 
@@ -28,6 +29,13 @@ class AriaWidget : AppWidgetProvider() {
     }
 
     companion object {
+        /** En el celular del PhoneBox el widget sobra: se quita de la lista (y de la pantalla, si estaba puesto). */
+        fun segunCelular(ctx: Context) {
+            val quiero = if (Api.esCasa(ctx)) PackageManager.COMPONENT_ENABLED_STATE_DISABLED else PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+            val yo = ComponentName(ctx, AriaWidget::class.java)
+            if (ctx.packageManager.getComponentEnabledSetting(yo) != quiero) ctx.packageManager.setComponentEnabledSetting(yo, quiero, PackageManager.DONT_KILL_APP)
+        }
+
         const val REFRESCAR = "co.aria.widget.REFRESCAR"
         private const val LADO = 420 // píxeles de cada imagen del orbe
         private val CUADROS = intArrayOf(R.id.o1, R.id.o2, R.id.o3, R.id.o4)

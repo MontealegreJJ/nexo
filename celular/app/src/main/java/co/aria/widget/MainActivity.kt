@@ -62,7 +62,7 @@ class MainActivity : Activity() {
         super.onResume()
         if (Api.vinculado(this)) listo() else pedirCodigo()
         // volvió de los ajustes de Android con el permiso dado: se pone de una
-        if (pidiendoPermiso) { pidiendoPermiso = false; if (Settings.canDrawOverlays(this)) BurbujaServicio.prender(this) }
+        if (pidiendoPermiso) { pidiendoPermiso = false; if (Settings.canDrawOverlays(this)) { if (Api.esCasa(this)) tocarAplausos() else BurbujaServicio.prender(this) } }
         pintarBurbuja()
     }
 
@@ -74,20 +74,20 @@ class MainActivity : Activity() {
 
     // ---------- la burbuja sobre cualquier app ----------
     private fun pintarBurbuja() {
-        burbuja.visibility = if (Api.vinculado(this)) View.VISIBLE else View.GONE
+        burbuja.visibility = if (Api.vinculado(this) && !Api.esCasa(this)) View.VISIBLE else View.GONE
         burbuja.text = if (BurbujaServicio.puesta(this) && Settings.canDrawOverlays(this)) "Quitar la burbuja" else "Poner la burbuja en todas las apps"
-        aplausos.visibility = if (Api.esCasa(this) && Api.vinculado(this) && BurbujaServicio.puesta(this) && Settings.canDrawOverlays(this)) View.VISIBLE else View.GONE
-        aplausos.text = if (Oido.puesto(this) && Oido.permiso(this)) "Dejar de esperar aplausos" else "Que me escuche con dos aplausos"
+        aplausos.visibility = if (Api.esCasa(this) && Api.vinculado(this)) View.VISIBLE else View.GONE
+        aplausos.text = if (Oido.puesto(this) && Oido.permiso(this) && Settings.canDrawOverlays(this)) "Dejar de esperar aplausos" else "Que me escuche con dos aplausos"
     }
 
     // ---------- dos aplausos (solo el celular del PhoneBox, que siempre está cargando) ----------
     private fun tocarAplausos() {
+        if (!Settings.canDrawOverlays(this)) { pedirEncima(); return } // sin él, Android no deja que Aria aparezca sola
         if (!Oido.permiso(this)) { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 9); return }
         ponerAplausos(!Oido.puesto(this))
     }
     private fun ponerAplausos(si: Boolean) {
-        Api.prefs(this).edit().putBoolean("aplausos", si).apply()
-        BurbujaServicio.arrancar(this)
+        if (si) BurbujaServicio.prender(this) else BurbujaServicio.apagar(this)
         texto.text = if (si) "Listo. Aplaude dos veces y, después del pitido, háblame." else "Ya no espero aplausos."
         pintarBurbuja()
     }
@@ -96,13 +96,14 @@ class MainActivity : Activity() {
         if (codigo == 9) { if (Oido.permiso(this)) ponerAplausos(true) else texto.text = "Sin el permiso del micrófono no puedo oír los aplausos." }
     }
 
+    private fun pedirEncima() {
+        pidiendoPermiso = true
+        texto.text = "Prende el permiso de Aria Widget y vuelve aquí."
+        startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+    }
+
     private fun tocarBurbuja() {
-        if (!Settings.canDrawOverlays(this)) {
-            pidiendoPermiso = true
-            texto.text = "Prende el permiso de Aria Widget y vuelve aquí."
-            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-            return
-        }
+        if (!Settings.canDrawOverlays(this)) { pedirEncima(); return }
         if (BurbujaServicio.puesta(this)) BurbujaServicio.apagar(this) else BurbujaServicio.prender(this)
         pintarBurbuja()
     }
@@ -150,6 +151,7 @@ class MainActivity : Activity() {
 
     private fun listo() {
         revisando = false
+        AriaWidget.segunCelular(this)
         AriaWidget.pintar(this)
         Actualizar.programar(this)
         Actualizar.ahora(this)
@@ -157,12 +159,12 @@ class MainActivity : Activity() {
         pintarBurbuja()
         val manager = getSystemService(AppWidgetManager::class.java)
         val puestos = manager.getAppWidgetIds(ComponentName(this, AriaWidget::class.java)).isNotEmpty()
-        if (puestos) {
-            texto.text = "Listo, jefe. El widget ya está en tu pantalla de inicio."
+        if (puestos || Api.esCasa(this)) {
+            texto.text = if (Api.esCasa(this)) "Listo. Este celular ya está vinculado." else "Listo. El widget ya está en tu pantalla de inicio."
             boton.text = "Cerrar"
             boton.setOnClickListener { finish() }
         } else {
-            texto.text = "Listo, jefe. Ahora pon el widget en tu pantalla de inicio."
+            texto.text = "Listo. Ahora pon el widget en tu pantalla de inicio."
             boton.text = "Poner el widget"
             boton.setOnClickListener {
                 if (manager.isRequestPinAppWidgetSupported) manager.requestPinAppWidget(ComponentName(this, AriaWidget::class.java), null, null)

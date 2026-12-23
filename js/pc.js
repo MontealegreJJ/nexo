@@ -1,6 +1,6 @@
 // Aria maneja el PC: abrir y cerrar programas, páginas y pestañas, volumen y música. Solo funciona en el programa del
 // PC (pc/AriaWidget.cs), que es el que hace las cosas; aquí se entiende la orden y se escoge a qué se refiere.
-import { sinTildes } from './util.js';
+import { directa, sinTildes } from './util.js';
 
 const norm = (t) => sinTildes(String(t || '')).toLowerCase().replace(/[^a-z0-9ñ.+#]+/g, ' ').trim();
 
@@ -35,7 +35,7 @@ export function appCelular(n) {
 export const RE_PRENDER = /^(?:(?:oye|hola|hey)[\s,]+)?(?:aria[\s,]+)?(?:prende(?:me)?|enciende(?:me)?) (?:el|mi) (?:pc|computador|compu|computadora)(?:[\s,]+(?:por favor|porfa))?[\s.!]*$/;
 /** Lo que llega de otro aparato: { frase } dicha, o la orden ya armada. */
 export function atender(o, pc) {
-  const x = o.frase ? ordenPC(sinTildes(String(o.frase)).toLowerCase()) : o;
+  const x = o.frase ? ordenPC(sinTildes(directa(o.frase)).toLowerCase()) : o;
   return x ? hacer(x, pc) : { noEntendi: true };
 }
 

@@ -49,7 +49,23 @@ const CALLADO_MS = 1300;   // tanto silencio después de hablar = terminaste
 const SIN_VOZ_MS = 8000;   // si no dices nada en este tiempo, se apaga
 const MAXIMO_MS = 45000;
 
-function escucharIA({ alAviso, alFinal, alError, alTerminar } = {}) {
+// Al llamar a Aria con aplausos o desde el PhoneBox, Juan habla cerca del celular, aunque el micrófono principal del PC
+// sea el de los audífonos: se busca por nombre. Si no está, el principal.
+export async function pistaDe(mic, md = navigator.mediaDevices) {
+  const base = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
+  if (mic) {
+    const lista = async () => (await md.enumerateDevices().catch(() => [])).filter((d) => d.kind === 'audioinput');
+    const busca = (xs) => xs.find((d) => !['default', 'communications'].includes(d.deviceId) && d.label.toLowerCase().includes(mic.toLowerCase()));
+    let xs = await lista(), abierto = null;
+    if (xs.length && xs.every((d) => !d.label)) { abierto = await md.getUserMedia({ audio: base }); xs = await lista(); } // los nombres solo se ven con el micrófono ya permitido
+    const m = busca(xs);
+    if (m) try { const s = await md.getUserMedia({ audio: { ...base, deviceId: { exact: m.deviceId } } }); abierto?.getTracks().forEach((t) => t.stop()); return s; } catch { /* se desconectó: el principal */ }
+    if (abierto) return abierto;
+  }
+  return md.getUserMedia({ audio: base });
+}
+
+function escucharIA({ mic, alAviso, alFinal, alError, alTerminar } = {}) {
   detener();
   const ctl = { parar: () => {}, cancelado: false };
   const yo = { stop: () => ctl.parar(), abort: () => { ctl.cancelado = true; ctl.parar(); } };
@@ -58,7 +74,7 @@ function escucharIA({ alAviso, alFinal, alError, alTerminar } = {}) {
   (async () => {
     let stream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+      stream = await pistaDe(mic);
     } catch (e) {
       alError?.(e.name === 'NotAllowedError' || e.name === 'SecurityError' ? 'not-allowed' : 'audio-capture');
       terminar(); return;

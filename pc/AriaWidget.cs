@@ -168,10 +168,30 @@ class Ventana : Form
         t.Tick += delegate { t.Stop(); t.Dispose(); if (!cerrando) f(); };
         t.Start();
     }
-    void Hablar()
+    // Quien llama a Aria (aplausos, orbe del PhoneBox) esta cerca del celular: se le oye por ahi mientras este sonando
+    void Hablar() { Hablar(false); }
+    void Hablar(bool pitar)
     {
         if (!lista) { hablarAlAbrir = true; return; }
-        web.CoreWebView2.ExecuteScriptAsync("window.ariaHablar && window.ariaHablar()");
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            string mic = CelularVivo() ? "'CABLE Output'" : "";
+            if (pitar) MostrarAria();
+            if (pitar) { try { Console.Beep(880, 120); } catch { } Thread.Sleep(80); } // antes de grabar, para que no se oiga el pitido
+            try { BeginInvoke(new Action(delegate { if (!cerrando) web.CoreWebView2.ExecuteScriptAsync("window.ariaHablar && window.ariaHablar(" + mic + ")"); })); } catch { }
+        });
+    }
+    static void MostrarAria()
+    {
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            try { using (var w = new Rapido()) { w.Proxy = null; w.Encoding = System.Text.Encoding.UTF8; w.Headers["Content-Type"] = "application/json"; w.UploadString("http://127.0.0.1:8765/api/notify", "{\"title\":\"Aria\",\"text\":\"Te escucho\",\"seconds\":2,\"vibrate\":false,\"sound\":false,\"wake\":true,\"page\":\"aria\",\"countdown\":0}"); } } catch { }
+        });
+    }
+    class Rapido : WebClient { protected override WebRequest GetWebRequest(Uri u) { var r = base.GetWebRequest(u); r.Timeout = 1500; return r; } }
+    static bool CelularVivo()
+    {
+        try { using (var w = new Rapido()) { w.Proxy = null; return w.DownloadString("http://127.0.0.1:8765/api/phone-mic").Contains("\"state\":\"live\""); } } catch { return false; }
     }
 
     // Dos aplausos: un pitido corto para saber que ya se puede hablar
@@ -180,8 +200,7 @@ class Ventana : Form
     {
         if (cerrando || !lista || (DateTime.Now - aplaudio).TotalSeconds < 5) return;
         aplaudio = DateTime.Now;
-        ThreadPool.QueueUserWorkItem(delegate { try { Console.Beep(880, 120); } catch { } });
-        Hablar();
+        Hablar(true);
     }
 
     void Abrir(string uri)
@@ -251,9 +270,7 @@ class Ventana : Form
                 foreach (var a in Audio.Lista(Audio.ENTRADA)) if (Audio.Puntos(a.Value, true) == 2) hayCable = true;
                 if (hayCable)
                 {
-                    bool vivo = false;
-                    try { using (var w = new WebClient()) { w.Proxy = null; vivo = w.DownloadString("http://127.0.0.1:8765/api/phone-mic").Contains("\"state\":\"live\""); } } catch { }
-                    var m = Audio.Mejor(vivo);
+                    var m = Audio.Mejor(CelularVivo());
                     if (m.HasValue && m.Value.Key != antes) { Audio.Usar(m.Value.Key); antes = m.Value.Key; }
                 }
             }

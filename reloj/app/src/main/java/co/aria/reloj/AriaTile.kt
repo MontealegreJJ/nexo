@@ -7,6 +7,7 @@ import androidx.wear.protolayout.LayoutElementBuilders
 import androidx.wear.protolayout.ModifiersBuilders
 import androidx.wear.protolayout.ResourceBuilders
 import androidx.wear.protolayout.TimelineBuilders
+import androidx.wear.tiles.EventBuilders
 import androidx.wear.tiles.RequestBuilders
 import androidx.wear.tiles.TileBuilders
 import androidx.wear.tiles.TileService
@@ -69,11 +70,15 @@ class AriaTile : TileService() {
         )
     }
 
-    /** Pregunta el color cada media hora como mucho; si cambió, el mosaico se vuelve a pedir. */
-    private fun revisarTema() {
+    /** Al deslizar hasta el mosaico se pregunta el color de una (como mucho cada 20 s). */
+    @Suppress("DEPRECATION") @Deprecated("Deprecated in Java")
+    override fun onTileEnterEvent(requestParams: EventBuilders.TileEnterEvent) = revisarTema(20_000)
+
+    /** Pregunta el color si ya pasó [cada]; si cambió, el mosaico se vuelve a pedir. */
+    private fun revisarTema(cada: Long = CADA - 60_000) {
         val app = applicationContext
         val p = Api.prefs(app)
-        if (!Api.vinculado(app) || System.currentTimeMillis() - p.getLong("tema_t", 0) < CADA - 60_000) return
+        if (!Api.vinculado(app) || System.currentTimeMillis() - p.getLong("tema_t", 0) < cada) return
         p.edit().putLong("tema_t", System.currentTimeMillis()).apply()
         thread {
             val r = try { Api.pedir(app, JSONObject().put("accion", "hoy"), 15) } catch (e: Exception) { null }

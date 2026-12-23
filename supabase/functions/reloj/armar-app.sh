@@ -14,11 +14,11 @@ import { cajaHoy, cajaPorBolsillo, consejos, deudaPorPeriodo, estadoTarjeta, res
 import { puedoGastar, revisarGasto } from './gastos.js';
 import { ordenar, queSeMovio, juntar } from './agenda.js';
 import { registro, confirmar, resumen } from './moto.js';
-import { moverPeriodo } from './util.js';
+import { directa, moverPeriodo } from './util.js';
 export const F = { cajaHoy, cajaPorBolsillo, consejos, deudaPorPeriodo, estadoTarjeta, resumenMes, saldoDeuda, puedoGastar, revisarGasto };
 export const G = { ordenar, queSeMovio, juntar };
 export const M = { registro, confirmar, resumen };
-export const U = { moverPeriodo };
+export const U = { directa, moverPeriodo };
 export { categoria } from './store.js';
 JS
 "$DENO" bundle --quiet --minify --format esm --platform browser -o app.js "$E"

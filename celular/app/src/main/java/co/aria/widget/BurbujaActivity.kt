@@ -262,7 +262,7 @@ class BurbujaActivity : Activity() {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-CO")
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Dime, jefe")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Dime")
         }
         try { startActivityForResult(intent, PEDIR_VOZ) } catch (_: Exception) { estado.text = "Este celular no tiene dictado por voz" }
     }

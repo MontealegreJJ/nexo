@@ -13,14 +13,14 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-/** Trae el resumen de la nube, lo guarda y repinta el widget. Corre cada 30 min y cuando se pide. */
+/** Trae el resumen de la nube, lo guarda y repinta el widget. Corre cada 15 min (lo mínimo de Android) y cuando se pide. */
 class Actualizar(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
 
     override suspend fun doWork(): Result {
         val ctx = applicationContext
         if (Api.vinculado(ctx)) traer(ctx)
         AriaWidget.pintar(ctx)
-        return Result.success()   // sin reintentos: la próxima vuelta llega en 30 min
+        return Result.success()   // sin reintentos: la próxima vuelta llega en 15 min
     }
 
     companion object {
@@ -47,8 +47,8 @@ class Actualizar(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         fun programar(ctx: Context) {
             // Sin exigir internet: aunque no haya señal, el widget se repinta (el turno que ya pasó se quita,
             // "Datos de hace X h" avanza) y avisa "Sin conexión".
-            val pedido = PeriodicWorkRequestBuilder<Actualizar>(30, TimeUnit.MINUTES).build()
-            WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(PERIODICO, ExistingPeriodicWorkPolicy.KEEP, pedido)
+            val pedido = PeriodicWorkRequestBuilder<Actualizar>(15, TimeUnit.MINUTES).build()
+            WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(PERIODICO, ExistingPeriodicWorkPolicy.UPDATE, pedido)
         }
 
         fun ahora(ctx: Context) {

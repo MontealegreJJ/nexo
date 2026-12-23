@@ -44,6 +44,7 @@ class Ordenes(private val ctx: Context) {
             val r = try { Api.esperarOrden(ctx) } catch (e: Exception) { null }
             if (r == null || r.codigo != 200) { dormir(pausa(++fallas)); continue }
             fallas = 0
+            if (Tema.guardar(ctx, r.json.optJSONObject("tema"))) { AriaWidget.pintar(ctx); BurbujaServicio.repintar(ctx) } // cambió el color de la app
             val id = r.json.optLong("id")
             if (id == 0L) continue
             val problema = try { hacer(r.json) } catch (e: Exception) { Log.w("Aria", "orden", e); "No pude hacerlo en el celular." }

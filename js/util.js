@@ -54,3 +54,12 @@ export function fechaRelativa(s) {
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const sinTildes = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 export const sum = (arr, f = (x) => x) => arr.reduce((a, x) => a + (Number(f(x)) || 0), 0);
+
+// "¿Puedes abrirme YouTube?" → "abre YouTube": así una orden sencilla no tiene que pasar por la IA
+const VERBOS = { abrir: 'abre', abras: 'abre', cerrar: 'cierra', cierres: 'cierra', subir: 'sube', subas: 'sube', bajar: 'baja', bajes: 'baja', poner: 'pon', pongas: 'pon', buscar: 'busca', busques: 'busca', pausar: 'pausa', pauses: 'pausa', silenciar: 'silencia', minimizar: 'minimiza', maximizar: 'maximiza', bloquear: 'bloquea', prender: 'prende', prendas: 'prende', encender: 'enciende', mostrar: 'muestra', reproducir: 'reproduce' };
+export function directa(t) {
+  const s = String(t).trim().replace(/^[¿¡\s]*(?:pues|bueno)[\s,]+/i, '');
+  const m = s.match(/^[¿¡\s]*((?:(?:oye|hola|hey)[\s,]+)?(?:aria\b[\s,.]*)?)[¿¡\s]*(?:por favor[\s,]+)?(?:me\s+)?(?:puedes|podr[ií]as|quiero que|necesito que)\s+(?:por favor\s+)?(?:me\s+)?([a-z]+?)(?:me|le|la|lo)?(?=[\s?!.,]|$)(.*)$/i);
+  const v = m && VERBOS[m[2].toLowerCase()];
+  return v ? (m[1] + v + m[3]).replace(/[\s?!]+$/, '') : s;
+}

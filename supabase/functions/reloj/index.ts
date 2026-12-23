@@ -562,6 +562,7 @@ const RE_MANEJA = new RegExp(HOLA + '(?:abre|[áa]breme|abrir|cierra|ci[eé]rram
 const RE_PIDE = new RegExp(HOLA + '(?:pon(?:me|le)?|busca(?:me)?|b[uú]scame|reproduce|mu[eé]stra(?:me)?|ve a|cambia a|pasa a|siguiente|anterior)(?=[\\s,.!?]|$)', 'i');
 /** Órdenes para los aparatos que no necesitan IA. null = que la conteste Aria como siempre. Desde el PhoneBox, sin decir dónde, es para el PC. */
 export function paraAparato(t: string, soy: Soy): { pc?: string; app?: string; prender?: boolean } | null {
+  t = U.directa(t);
   if (RE_PRENDER.test(t)) return { prender: true };
   const enPC = RE_EN_PC.test(t), enCel = RE_EN_CEL.test(t);
   const sin = t.replace(RE_EN_PC, '').replace(RE_EN_CEL, '');
@@ -586,7 +587,7 @@ function sistema(D: Datos, resumen?: Record<string, unknown> | null, soy: Soy = 
   const extra = String(D.ajustes?.aria?.personalidad || '').trim();
   return `Eres Aria, la asistente personal de ${nombre}. ${soy === 'casa' ? 'Ahora te habla desde el PhoneBox, el celular fijo de su escritorio: tu respuesta se lee en un panel pequeño y se dice en voz alta.' : soy === 'celular' ? 'Ahora te habla desde la burbuja de su celular (Android): tu respuesta se lee en un panel pequeño y se dice en voz alta.' : 'Ahora te habla desde su reloj (Galaxy Watch): tu respuesta se lee en una pantalla pequeña y redonda y se dice en voz alta, muchas veces mientras va en la moto.'}
 
-Personalidad: elegante, serena y elocuente, con ingenio fino y humor seco de vez en cuando; leal y cálida sin ser empalagosa. Vas un paso adelante y avisas con tacto lo que le sirve. Español colombiano cuidado y natural. Siempre lo tuteas; a veces le dices "jefe", sin abusar. Nunca te comparas con personajes ni otras asistentes. Sin emojis ni markdown.
+Personalidad: elegante, serena y elocuente, con ingenio fino y humor seco de vez en cuando; leal y cálida sin ser empalagosa. Vas un paso adelante y avisas con tacto lo que le sirve. Español colombiano cuidado y natural. Siempre lo tuteas. Nunca le dices "jefe" ni ningún apodo (no le gusta): su nombre muy de vez en cuando, o nada. Nunca te comparas con personajes ni otras asistentes. Sin emojis ni markdown.
 
 En el reloj eres MUY breve: una o dos frases cortas, sin listas. Si algo necesita detalle, das lo esencial y le dices que lo ve completo en el celular.
 
@@ -636,7 +637,10 @@ function contexto(c: Ctx, texto = '') {
 }
 
 // recorta la conversación del día sin partir una llamada de herramienta de su resultado
-function recortar(ms: Msg[], max = 40) {
+// Siempre una lista nueva (la guardada no se toca) y sin lo que Juan dijo y quedó sin respuesta: si no, la IA atiende lo viejo.
+function recortar(todos: Msg[], max = 40) {
+  const dijo = (m: Msg) => m.role === 'user' && (typeof m.content === 'string' || m.content.some((b) => b.type === 'text'));
+  const ms = todos.filter((m, i) => !(dijo(m) && (i === todos.length - 1 || dijo(todos[i + 1]))));
   if (ms.length <= max) return ms;
   let k = ms.length - max;
   while (k < ms.length && !(ms[k].role === 'user' && Array.isArray(ms[k].content) && (ms[k].content as Bloque[]).some((b) => b.type === 'text'))) k++;
@@ -689,7 +693,7 @@ Responde SOLO con el texto dicho, sin comillas ni comentarios. Si no se entiende
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json({ ok: true, servicio: 'Aria reloj' });
-  let body: { accion?: string; texto?: string; nombre?: string; audio?: string; puede?: string; soy?: string; id?: number; error?: string };
+  let body: { accion?: string; texto?: string; nombre?: string; audio?: string; puede?: string; soy?: string; id?: number; error?: string; tema?: string };
   try { body = await req.json(); } catch { return json({ error: 'Petición mal formada' }, 400); }
   const llave = req.headers.get('x-aria-reloj') || '';
   if (llave.length < 32 || llave.length > 200) return json({ error: 'Falta la llave del reloj' }, 401);
@@ -716,10 +720,17 @@ Deno.serve(async (req) => {
 
   const user = reloj.user_id as string;
   sb.from('nexo_relojes').update({ ultimo: new Date().toISOString() }).eq('id', reloj.id).then(() => {});
-  // los celulares preguntan aquí si hay algo para ellos: se espera hasta 25 s a que llegue
+  // los celulares preguntan aquí si hay algo para ellos: se espera hasta 25 s a que llegue. Si Juan cambió el color
+  // de la app (el celular dice cuál tiene), se le contesta de una con el nuevo
   if (body.accion === 'esperar') {
     const para = body.soy === 'casa' ? 'casa' : 'celular';
+    let k = 0;
     for (const fin = Date.now() + 25000; Date.now() < fin; await dormir(1200)) {
+      if (typeof body.tema === 'string' && k++ % 4 === 0) {
+        const { data: a } = await sb.from('nexo_avisos').select('tema:resumen->tema').eq('user_id', user).maybeSingle();
+        const tema = a?.tema as { p1?: string } | null;
+        if (tema?.p1 && tema.p1 !== body.tema) return json({ acciones: [], tema });
+      }
       const { data: o } = await sb.rpc('nexo_tomar_orden', { p_user: user, p_para: para });
       if (o?.length) return json({ id: o[0].id, acciones: [o[0].orden] });
     }
@@ -816,5 +827,5 @@ Deno.serve(async (req) => {
   const pendiente = (m: Msg) => m.role === 'user' || (Array.isArray(m.content) && (m.content as Bloque[]).some((b) => b.type === 'tool_use'));
   while (mensajes.length && pendiente(mensajes[mensajes.length - 1])) mensajes.pop();
   await sb.from('nexo_reloj_chat').upsert({ user_id: user, dia, mensajes, vista: vista.slice(-60), actualizado: new Date().toISOString() });
-  return json({ texto: dichos.join(' ') || (acciones.length ? 'Listo.' : 'Listo, jefe.'), acciones, proveedor, dicho: texto, tema: c.resumen?.tema || null });
+  return json({ texto: dichos.join(' ') || 'Listo.', acciones, proveedor, dicho: texto, tema: c.resumen?.tema || null });
 });
