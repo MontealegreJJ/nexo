@@ -14,6 +14,7 @@ import * as A from './aria.js';
 import { revisarGasto } from './gastos.js';
 import { iniciarCosmos, PLANETAS } from './cosmos.js';
 import * as Tab from './tablero.js';
+import { pedir as pedirPC } from './pc.js';
 import { TEMAS, ponerTema, esColor, tono, alCambiarTema } from './temas.js';
 import * as Menu from './menu.js';
 import * as Dm from './domicilios.js';
@@ -2001,7 +2002,6 @@ function vAjustes() {
   ${vNube()}
   ${vAriaAjustes()}
   ${vAvisos()}
-  ${vWidgetPC()}
   ${vRelojAria()}
   ${vUbicacion()}
   <a class="card enlace fila" href="#reportes"><span>${ic('alerta')} <b>Reportes a Claude</b></span><span class="chico muted">${Rp.pendientes().length ? `${Rp.pendientes().length} en cola` : 'ver'} ›</span></a>
@@ -2034,11 +2034,6 @@ view.addEventListener('click', (e) => {
 
 // Aria en el reloj (app de Wear OS en /reloj): el reloj muestra un código de 6 números y aquí se escribe
 let relojesVinculados = null;
-function vWidgetPC() {
-  if (!matchMedia('(min-width: 1000px) and (pointer: fine)').matches) return '';
-  return `<section class="card"><h3>${ic('grafico')} Widget del PC</h3><p class="muted chico">Una ventana con tu plata, tus pagos, tu día y Aria, para dejarla en el escritorio. Queda del tamaño y en el sitio donde la pongas.</p><button class="btn" data-abrir-tablero>Abrir el widget</button></section>`;
-}
-document.addEventListener('click', (e) => { if (e.target.closest('[data-abrir-tablero]')) window.open('./#tablero', 'aria-tablero', 'popup,width=1000,height=720'); });
 function vRelojAria() {
   if (!Nube.configurada() || !Nube.estado.usuario) return '';
   const rs = relojesVinculados;
@@ -2734,6 +2729,14 @@ function vTablero() {
 }
 // El widget del PC le pasa lo que se ve a su programa, y este al panel de PhoneBox
 let panelT = 0;
+// La dirección de red de este PC, para que Aria lo pueda prender desde el celular (una vez, ya con todo sincronizado)
+async function guardarRedPC() {
+  if (!enWidgetPC || !Nube.estado.usuario) return;
+  const r = await pedirPC('red');
+  if (!r.mac || r.mac === S.get().ajustes.pc?.mac) return;
+  await Nube.sincronizar();
+  if (r.mac !== S.get().ajustes.pc?.mac) S.guardarAjustes({ pc: { mac: r.mac } });
+}
 function avisarPanel() {
   if (!enWidgetPC || ruta().r !== 'tablero') return;
   clearTimeout(panelT);
@@ -2776,6 +2779,7 @@ montar.tablero = () => {
     if (++n % 4 === 0) pintarTablero();                                  // cada minuto: lo que sigue
     if (n % 8 === 0) { Nube.sincronizar(); traerCorreo(); traerReportes(); } // cada 2 minutos: lo del celular
     if (n % 80 === 0) hudClima();
+    if (n === 2 || n % 240 === 0) guardarRedPC().catch(() => {});
     if (n % 240 === 0) navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => {}); // cada hora: versión nueva
   }, 15000);
 };

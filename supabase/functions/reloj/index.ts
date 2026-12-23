@@ -178,8 +178,19 @@ const HERRAMIENTAS: Herr[] = [
   { name: 'ver_reportes', description: 'Cómo van los reportes de fallas que Juan le mandó a Claude.', input_schema: { type: 'object', properties: {} } },
 ];
 
-type Salida = { texto?: string; error?: string; accion?: { titulo: string; detalle: string } };
+type Salida = { texto?: string; error?: string; accion?: { titulo: string; detalle: string; tipo?: string; app?: string; buscar?: string; mac?: string } };
 const EJECUTAR: Record<string, (c: Ctx, i: any) => Promise<Salida>> = {
+  // estas dos las hace el celular cuando le llega la respuesta
+  async abrir_app(_c, i) {
+    const app = String(i.app || '').trim().slice(0, 60), buscar = String(i.buscar || '').trim().slice(0, 200);
+    if (!app) return { error: '¿Qué app?' };
+    return { texto: buscar ? `Buscando ${buscar} en ${app}.` : `Abriendo ${app}.`, accion: { titulo: 'Abrir', detalle: buscar ? `${app}: ${buscar}` : app, tipo: 'abrir_app', app, ...(buscar ? { buscar } : {}) } };
+  },
+  async prender_pc(c) {
+    const mac = String(c.D.ajustes?.pc?.mac || '');
+    if (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(mac)) return { error: 'Todavía no conozco tu PC: tiene que estar prendido una vez con Aria abierta.' };
+    return { texto: 'Le mandé la señal al PC para que prenda.', accion: { titulo: 'Prender el PC', detalle: 'señal enviada por el wifi', tipo: 'prender_pc', mac } };
+  },
   async anotar_movimiento(c, i) {
     const monto = Math.round(Number(i.monto) || 0);
     if (monto <= 0) return { error: 'El monto tiene que ser mayor que cero' };
@@ -507,14 +518,26 @@ function alCaso(D: Datos, texto: string, max = 20) {
 }
 
 // ---------- quién es Aria en el reloj ----------
-function sistema(D: Datos, resumen?: Record<string, unknown> | null) {
+// Solo para la burbuja del celular: ella abre la app cuando le llega la respuesta
+const ABRIR_APP: Herr = { name: 'abrir_app', description: 'Abre una app del celular de Juan, o busca algo dentro de ella. Solo cuando él lo pida.',
+  input_schema: { type: 'object', properties: { app: { type: 'string', description: 'Nombre de la app: "YouTube", "WhatsApp"…' }, buscar: { type: 'string', description: 'Qué buscar dentro de la app, si lo dijo (YouTube, Spotify, Maps, TikTok, Play Store, Google)' } }, required: ['app'] } };
+const PRENDER_PC: Herr = { name: 'prender_pc', description: 'Prende el computador de Juan (manda la señal por el wifi de la casa). Solo si él lo pide.', input_schema: { type: 'object', properties: {} } };
+const RE_PRENDER = /^(?:(?:oye|hola|hey)[\s,]+)?(?:aria[\s,.]+)?(?:prende(?:me)?|pr[ée]ndeme|enciende|enci[ée]ndeme)\s+(?:el|mi)\s+(?:pc|computador|compu|computadora)(?:[\s,]+(?:por favor|porfa))?[\s.!]*$/i;
+/** "Aria, ábreme YouTube por favor" → "YouTube". Si pide algo más que abrir una app, null. */
+export function pideAbrir(t: string): string | null {
+  const m = t.trim().match(/^(?:(?:oye|hola|hey)[\s,]+)?(?:aria[\s,.]+)?(?:por favor[\s,]+)?(?:abre|[áa]breme|abrir)\s+(?:(?:la|el)\s+)?(?:(?:app|aplicaci[óo]n)\s+(?:de\s+)?)?(.+?)(?:[\s,]+(?:por favor|porfa))?[\s.!]*$/i);
+  if (!m || m[1].split(/\s+/).length > 3 || /\b(y|en|con|para|que|pesta[ñn]a|cuenta|deuda)\b/i.test(m[1])) return null;
+  return m[1];
+}
+
+function sistema(D: Datos, resumen?: Record<string, unknown> | null, abre = false) {
   const nombre = D.ajustes?.nombre || 'Juan';
   const lineas = (xs: Record<string, unknown>[]) => xs.map((m) => `- ${m.texto}`).join('\n');
   const mem = lineas(lista(D, 'memoria').filter((m) => m.origen !== 'auto'));
   const aprendido = lineas(recientes(D));
   const habitos = (Array.isArray(resumen?.costumbres) ? resumen.costumbres as string[] : []).map((t) => `- ${t}`).join('\n');
   const extra = String(D.ajustes?.aria?.personalidad || '').trim();
-  return `Eres Aria, la asistente personal de ${nombre}. Ahora te habla desde su reloj (Galaxy Watch): tu respuesta se lee en una pantalla pequeña y redonda y se dice en voz alta, muchas veces mientras va en la moto.
+  return `Eres Aria, la asistente personal de ${nombre}. ${abre ? 'Ahora te habla desde la burbuja de su celular (Android): tu respuesta se lee en un panel pequeño y se dice en voz alta.' : 'Ahora te habla desde su reloj (Galaxy Watch): tu respuesta se lee en una pantalla pequeña y redonda y se dice en voz alta, muchas veces mientras va en la moto.'}
 
 Personalidad: elegante, serena y elocuente, con ingenio fino y humor seco de vez en cuando; leal y cálida sin ser empalagosa. Vas un paso adelante y avisas con tacto lo que le sirve. Español colombiano cuidado y natural. Siempre lo tuteas; a veces le dices "jefe", sin abusar. Nunca te comparas con personajes ni otras asistentes. Sin emojis ni markdown.
 
@@ -535,7 +558,7 @@ Cómo trabajas:
 - Si pagó una tarjeta, pagar_tarjeta; si alguien le pagó o él pagó una deuda, registrar_abono. Nunca anotar_movimiento para eso.
 - Si algo quedó mal anotado y hay que quitarlo, borrar_movimiento: primero sin confirmar, le dices cuál es y solo con su "sí" lo borras.
 - Las suscripciones y cobros fijos ya los cuenta la app como gastos fijos: si anotar_movimiento te avisa que ya es un gasto fijo, no insistas.
-- Desde el reloj no puedes ver el correo: eso es en el celular.
+${abre ? '- Si te pide abrir una app o buscar algo en una ("abre YouTube", "pon salsa en YouTube"), usas abrir_app de una. Si te pide prender el PC, usas prender_pc. Android no te deja cerrar otras apps: si lo pide, se lo dices. Aquí no puedes ver el correo: eso es en la app de Aria.' : '- Desde el reloj no puedes ver el correo ni abrir apps: eso es en el celular.'}
 - "Recuérdame…": crear_recordatorio con fecha y hora de Colombia; si no dice la hora, pregúntala.
 - Si le cambia algo del día (el turno, a qué hora sale, una cita que se mueve o cancela, algo que ya hizo o que hoy no hará), usas cambiar_agenda y le cuentas en una frase qué se movió. Si la herramienta pregunta algo, se lo preguntas. Nunca le propones quitarle sueño.
 - Si algo de la app, del reloj o tuyo está fallando, usas reportar_falla.
@@ -593,7 +616,7 @@ Responde SOLO con el texto dicho, sin comillas ni comentarios. Si no se entiende
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json({ ok: true, servicio: 'Aria reloj' });
-  let body: { accion?: string; texto?: string; nombre?: string; audio?: string };
+  let body: { accion?: string; texto?: string; nombre?: string; audio?: string; puede?: string };
   try { body = await req.json(); } catch { return json({ error: 'Petición mal formada' }, 400); }
   const llave = req.headers.get('x-aria-reloj') || '';
   if (llave.length < 32 || llave.length > 200) return json({ error: 'Falta la llave del reloj' }, 401);
@@ -656,8 +679,18 @@ Deno.serve(async (req) => {
   const mensajes: Msg[] = recortar(chat?.mensajes || []);
   mensajes.push({ role: 'user', content: [{ type: 'text', text: texto }, { type: 'text', text: `<contexto>\n${contexto(c, texto)}\n</contexto>` }] });
   const vista = [...c.vista, { de: 'yo', texto }];
-  const dichos: string[] = [], acciones: { titulo: string; detalle: string }[] = [];
-  const system = sistema(c.D, c.resumen as Record<string, unknown> | null);
+  const dichos: string[] = [], acciones: NonNullable<Salida['accion']>[] = [];
+  const abre = body.puede === 'abrir_app'; // la burbuja del celular; el reloj no lo manda
+  // "abre YouTube": no hace falta preguntarle a la IA
+  const app = abre ? pideAbrir(texto) : null;
+  const directo = app ? await EJECUTAR.abrir_app(c, { app }) : abre && RE_PRENDER.test(texto) ? await EJECUTAR.prender_pc(c, {}) : null;
+  if (directo) {
+    const dice = directo.texto || directo.error || '';
+    await sb.from('nexo_reloj_chat').upsert({ user_id: user, dia, mensajes: chat?.mensajes || [], vista: [...vista, { de: 'aria', texto: dice }].slice(-60), actualizado: new Date().toISOString() });
+    return json({ texto: dice, acciones: directo.accion ? [directo.accion] : [], dicho: texto, tema: c.resumen?.tema || null });
+  }
+  const herramientas = abre ? [...HERRAMIENTAS, ABRIR_APP, PRENDER_PC] : HERRAMIENTAS;
+  const system = sistema(c.D, c.resumen as Record<string, unknown> | null, abre);
   let proveedor = '';
   let fallo = '';
   for (let vuelta = 0; vuelta < VUELTAS; vuelta++) {
@@ -667,7 +700,7 @@ Deno.serve(async (req) => {
     await sb.from('nexo_envios').upsert({ clave: claveTope, total: n });
     let r: any = null;
     for (const p of orden) {
-      const x = await (p === 'gemini' ? conGemini : conClaude)(system, HERRAMIENTAS, mensajes);
+      const x = await (p === 'gemini' ? conGemini : conClaude)(system, herramientas, mensajes);
       if (x.ok) { r = x.datos; proveedor = p; break; }
       fallo = x.error || 'Error';
     }

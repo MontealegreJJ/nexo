@@ -278,6 +278,7 @@ class BurbujaActivity : Activity() {
             val r = try { pedir(app) } catch (e: Exception) { null }
             val res = leerRespuesta(r?.codigo ?: 0, r?.json)
             val entendido = leerDicho(r?.json)
+            val sinSenal = leerPrender(r?.json)?.let { !Prender.mandar(it) } == true
             if (res is Resultado.Bien) { Api.guardarUltima(app, res.texto) }
             if (Tema.guardar(app, r?.json?.optJSONObject("tema"))) { AriaWidget.pintar(app); BurbujaServicio.repintar(app) }
             principal.post {
@@ -287,7 +288,13 @@ class BurbujaActivity : Activity() {
                 if (entendido != null) { tu.visibility = View.VISIBLE; tu.text = "“$entendido”" }
                 orbe.modo = OrbeView.Modo.REPOSO
                 when (res) {
-                    is Resultado.Bien -> { mostrar(res.texto, res.hechos); decir(res.texto) }
+                    is Resultado.Bien -> {
+                        val pedido = leerPedido(r?.json)
+                        val problema = pedido?.let { Abrir.hacer(this, it) }
+                        if (pedido != null && problema == null) { finish(); return@post } // ya se abrió: la burbuja se quita
+                        val texto = problema ?: if (sinSenal) "No pude mandar la señal. Revisa que el celular esté en el wifi de la casa." else res.texto
+                        mostrar(texto, if (problema == null && !sinSenal) res.hechos else emptyList()); decir(texto)
+                    }
                     is Resultado.Desvinculado -> { Api.ponerVinculado(this, false); mostrar("Vincula el widget primero: abre Aria Widget y escribe el código en la app.", emptyList()); cerrarLuego() }
                     is Resultado.Fallo -> { mostrar(res.mensaje, res.hechos); cerrarLuego() }
                 }

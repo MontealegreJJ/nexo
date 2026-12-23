@@ -9,6 +9,8 @@ import * as Sa from './salud.js';
 import * as Rs from './resumen.js';
 import * as Dm from './domicilios.js';
 import * as U from './ubicacion.js';
+import { ordenPC } from './pc.js';
+import { enWidgetPC } from './voz.js';
 import { categoria } from './store.js';
 
 const DIAS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
@@ -281,6 +283,13 @@ export async function responder(textoOriginal, EJECUTAR) {
     if (c) { recPendiente = { ...p, fecha: c.fecha, t: Date.now() }; di(`¿A qué hora ${c.fecha === sumarDias(hoy(), 1) ? 'mañana' : 'el ' + fechaBonita(c.fecha, { dia: true })}? Dime solo la hora, por ejemplo "9" o "9 de la noche".`); return out; }
     recPerdido = p;
   } else if (recPendiente && RE_RECORDAR.test(n)) recPendiente = null;
+
+  // en el PC: "abre YouTube", "cierra esa pestaña", "sube el volumen"
+  const opc = enWidgetPC && ordenPC(n);
+  if (opc) {
+    const r = await EJECUTAR.controlar_pc(opc);
+    if (!r.noHay || !/\b(domicilios|semana|tarjetas?|deudas?|movimientos|ajustes|salud|correo)\b/.test(n)) { di(r.texto || r.error); return out; }
+  }
 
   // fallas de la app: van a Claude para que las arregle ("Aria, está fallando el botón de anotar")
   if (RE_VER_REPORTES.test(n)) { await usar('ver_reportes', {}, (r) => r.texto.split('\n').slice(0, 3).join(' ')); return out; }

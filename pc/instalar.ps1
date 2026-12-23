@@ -1,4 +1,4 @@
-# Compila e instala el widget de Aria en C:\Users\<usuario>\AriaWidget. No descarga nada: usa el csc.exe de Windows
+# Compila e instala Aria para el PC en C:\Users\<usuario>\AriaWidget. No descarga nada: usa el csc.exe de Windows
 # y las DLL de WebView2 (firmadas por Microsoft) que ya trae el complemento de Teams.
 $ErrorActionPreference = 'Stop'
 $dest = Join-Path $env:USERPROFILE 'AriaWidget'
@@ -18,6 +18,6 @@ if (-not (Test-Path "$dest\WebView2Loader.dll")) {
   }
 }
 Copy-Item "$aqui\..\herramientas\aria.ico" $dest -Force
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 "/out:$exe" "/win32icon:$dest\aria.ico" "/r:$dest\Microsoft.Web.WebView2.Core.dll" "/r:$dest\Microsoft.Web.WebView2.WinForms.dll" /r:System.Windows.Forms.dll /r:System.Drawing.dll "$aqui\AriaWidget.cs"
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 "/out:$exe" "/win32icon:$dest\aria.ico" "/r:$dest\Microsoft.Web.WebView2.Core.dll" "/r:$dest\Microsoft.Web.WebView2.WinForms.dll" "/r:$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationClient.dll" "/r:$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationTypes.dll" "/r:$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll" /r:System.Web.Extensions.dll /r:Microsoft.CSharp.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll "$aqui\AriaWidget.cs" "$aqui\Control.cs" "$aqui\Audio.cs"
 if ($LASTEXITCODE) { throw 'No compilo' }
 "Listo: $exe"

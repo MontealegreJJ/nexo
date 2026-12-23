@@ -16,6 +16,9 @@ object Api {
     private const val URL_RELOJ = "https://dbrdygqbuwprosvalicd.supabase.co/functions/v1/reloj"
     const val URL_APP = "https://montealegrejj.github.io/nexo/"
 
+    /** Lo que este aparato sabe hacer además de hablar (el reloj no lo manda). */
+    private const val PUEDE = "abrir_app"
+
     class Respuesta(val codigo: Int, val json: JSONObject)
 
     fun prefs(ctx: Context) = ctx.getSharedPreferences("aria", Context.MODE_PRIVATE)
@@ -38,11 +41,11 @@ object Api {
 
     /** Le habla a Aria (la misma de la función del reloj, con la llave de este celular). Bloquea. */
     fun hablar(ctx: Context, texto: String): Respuesta =
-        post(ctx, URL_RELOJ, JSONObject().put("accion", "hablar").put("texto", texto), 90_000)
+        post(ctx, URL_RELOJ, JSONObject().put("accion", "hablar").put("texto", texto).put("puede", PUEDE), 90_000)
 
     /** Lo mismo pero con la voz grabada (WAV en base64): la función se la pasa a Gemini para entenderla. */
     fun hablarAudio(ctx: Context, wavBase64: String): Respuesta =
-        post(ctx, URL_RELOJ, JSONObject().put("accion", "hablar").put("audio", wavBase64), 90_000)
+        post(ctx, URL_RELOJ, JSONObject().put("accion", "hablar").put("audio", wavBase64).put("puede", PUEDE), 90_000)
 
     /** La última respuesta de Aria, para mostrarla en el widget. */
     fun guardarUltima(ctx: Context, texto: String) =
