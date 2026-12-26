@@ -203,9 +203,10 @@ const EJECUTAR: Record<string, (c: Ctx, i: any) => Promise<Salida>> = {
     const mac = String(c.D.ajustes?.pc?.mac || '');
     if (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(mac)) return { error: 'Todavía no conozco tu PC: tiene que estar prendido una vez con Aria abierta.' };
     const orden = { tipo: 'prender_pc', mac }, texto = 'Le mandé la señal al PC para que prenda.', accion = { titulo: 'Prender el PC', detalle: 'señal enviada por el wifi' };
-    if (c.soy === 'celular') await sb.from('nexo_ordenes').insert({ user_id: c.user, para: 'casa', orden }); // por si no está en la casa
-    if (c.soy !== 'reloj') return { texto, accion: { ...accion, ...orden } };
+    const propia = { texto, accion: { ...accion, ...orden } }; // con el tipo y la dirección, la señal la manda el que preguntó
+    if (c.soy === 'casa') return propia;
     let r = await mandar(c.user, 'casa', orden);
+    if (c.soy === 'celular') return r.nadie || r.error ? propia : { texto, accion }; // si el PhoneBox ya la mandó, el celular no intenta: puede estar en la calle
     if (r.nadie) r = await mandar(c.user, 'celular', orden);
     return r.nadie ? { error: 'Ningún celular me contestó para mandarle la señal al PC. Desbloquea el tuyo, con la burbuja de Aria puesta, y dímelo otra vez.' } : r.error ? { error: r.error } : { texto, accion };
   },
