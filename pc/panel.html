@@ -35,7 +35,7 @@ function rgb(x,y){var m=/^#([0-9a-f]{6})$/i.exec(x||'');if(m){var n=parseInt(m[1
 function css(c,a){return'rgba('+c[0]+','+c[1]+','+c[2]+','+a+')'}
 function pon(){
   var viva=d&&Date.now()-visto<200000;
-  if(!viva){$('estado').textContent='Sin conexión';$('nota').textContent='Toca para abrir Aria en el PC';est='reposo';return}
+  if(!viva){$('estado').textContent='Sin el PC';$('nota').textContent='Aplaude dos veces y dime “prende el PC”';est='reposo';return}
   est=LEMA[d.estado]?d.estado:'reposo';
   $('estado').textContent=LEMA[est];
   $('nota').textContent=!d.entro?'Entra a tu cuenta en el widget del PC':est==='hablando'?'Toca para callarla':'Toca y háblale';

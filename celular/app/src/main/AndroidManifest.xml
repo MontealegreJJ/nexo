@@ -48,6 +48,15 @@
             android:taskAffinity="co.aria.widget.burbuja"
             android:theme="@style/Burbuja" />
 
+        <!-- se abre un instante para que Android le dé el micrófono al servicio (ver Microfono.kt) -->
+        <activity
+            android:name=".MicrofonoActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="co.aria.widget.microfono"
+            android:theme="@style/Invisible" />
+
         <receiver
             android:name=".AriaWidget"
             android:exported="false"

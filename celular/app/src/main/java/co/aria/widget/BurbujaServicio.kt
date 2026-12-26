@@ -33,6 +33,7 @@ class BurbujaServicio : Service() {
     private var quitar: TextView? = null
     private var ordenes: Ordenes? = null
     private var oido: Oido? = null
+    private var conMicrofono = false
     private lateinit var ventanas: WindowManager
     private lateinit var lugar: WindowManager.LayoutParams
 
@@ -50,8 +51,10 @@ class BurbujaServicio : Service() {
         if (!puesta(this) || !Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY }
         if (!Api.esCasa(this)) { if (orbe == null) poner() else orbe?.setImageBitmap(imagen()) }
         if (ordenes == null) ordenes = Ordenes(this).also { it.empezar() }
-        if (Oido.puesto(this)) { if (oido == null) oido = Oido(this) { hablar(true) }.also { it.empezar() } }
+        if (Oido.puesto(this)) { if (oido == null) oido = Oido(this, { MicrofonoActivity.pedir(this) }) { hablar(true) }.also { it.empezar() } }
         else { oido?.parar(); oido = null }
+        if (intent?.getBooleanExtra(DESDE_PANTALLA, false) == true) conMicrofono = true
+        else if (!conMicrofono && Oido.puesto(this) && Oido.permiso(this)) MicrofonoActivity.pedir(this)
         return START_STICKY
     }
 
@@ -146,6 +149,7 @@ class BurbujaServicio : Service() {
 
     companion object {
         const val QUITAR = "co.aria.widget.QUITAR_BURBUJA"
+        private const val DESDE_PANTALLA = "desde_pantalla"
         private fun cual(ctx: Context) = if (Api.esCasa(ctx)) "aplausos" else "burbuja"
         fun puesta(ctx: Context) = Api.prefs(ctx).getBoolean(cual(ctx), false)
 
@@ -153,9 +157,9 @@ class BurbujaServicio : Service() {
         fun apagar(ctx: Context) { Api.prefs(ctx).edit().putBoolean(cual(ctx), false).apply(); ctx.stopService(Intent(ctx, BurbujaServicio::class.java)) }
 
         /** La vuelve a poner si estaba puesta (al prender el celular, al actualizar la app o al cambiar el color). */
-        fun arrancar(ctx: Context) {
+        fun arrancar(ctx: Context, desdePantalla: Boolean = false) {
             if (!puesta(ctx) || !Settings.canDrawOverlays(ctx)) return
-            try { ctx.startForegroundService(Intent(ctx, BurbujaServicio::class.java)) } catch (e: Exception) { Log.w("Aria", "burbuja", e) }
+            try { ctx.startForegroundService(Intent(ctx, BurbujaServicio::class.java).putExtra(DESDE_PANTALLA, desdePantalla)) } catch (e: Exception) { Log.w("Aria", "burbuja", e) }
         }
         fun repintar(ctx: Context) = arrancar(ctx)
     }
