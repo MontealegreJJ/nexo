@@ -93,7 +93,7 @@ export function ordenPhoneBox(frase) {
 
 /** Reglas para que la IA pase la voz a texto sin inventar. La lista de palabras la tentaba: con mal audio armaba frases con ellas. */
 export const reglasDictado = (palabras) => `Regla principal: escribe SOLO lo que de verdad se oye. Nunca completes, adivines ni inventes. Si el audio es ruido o silencio, o no distingues con claridad la mayor parte de lo que dice, responde exactamente [nada]. Es mucho mejor [nada] que una frase inventada: con lo que escribas se anota plata y se manejan aparatos.
-Casi siempre son órdenes cortas ("abre Discord en el PC", "a descansar", "¿qué tengo hoy?"), pero puede decir cualquier cosa.
+Casi siempre son frases cortas, pero puede decir cualquier cosa.
 Solo para la ortografía, si oyes con claridad uno de estos nombres se escribe así (que estén en la lista no quiere decir que los haya dicho): ${palabras.slice(0, 80).join(', ')}, Discord, YouTube, WhatsApp, Spotify, PhoneBox.
 Las cifras van en número ("25 mil", "1.200.000") y las horas como "a las 5", "11 y media".
 Responde con el texto dicho y nada más, sin comillas ni comentarios.`;

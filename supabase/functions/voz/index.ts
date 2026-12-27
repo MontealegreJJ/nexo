@@ -3,6 +3,7 @@
 // Recibe { texto, voz? } y devuelve el audio (mp3), o { listar: true } y devuelve las voces de la cuenta,
 // o { uso: true } y devuelve los caracteres usados y el límite del mes.
 // Secretos: ELEVENLABS_API_KEY. Opcionales: ELEVENLABS_VOZ (id de la voz por defecto) y ELEVENLABS_MODELO.
+// Sin ELEVENLABS_MODELO usa Flash v2.5: por la API gasta la mitad de créditos y contesta más rápido.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 function llaveServicio() {
@@ -103,13 +104,14 @@ Deno.serve(async (req) => {
 
     const voz = body.voz || Deno.env.get('ELEVENLABS_VOZ') || await elegirPorDefecto(clave);
     if (!voz) return json({ error: 'La cuenta de ElevenLabs no tiene voces' }, 500);
-    const modelo = Deno.env.get('ELEVENLABS_MODELO');
+    const modelo = Deno.env.get('ELEVENLABS_MODELO') || 'eleven_flash_v2_5';
     const r = await fetch(`${API}/text-to-speech/${encodeURIComponent(voz)}?output_format=mp3_44100_128`, {
       method: 'POST',
       headers: { 'xi-api-key': clave, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
-      body: JSON.stringify({ text: texto, ...(modelo ? { model_id: modelo } : {}) }),
+      body: JSON.stringify({ text: texto, model_id: modelo }),
     });
     if (!r.ok) { const e = await errorDe(r); return json(e.cuerpo, e.status); }
+    console.log('voz', modelo, 'letras', texto.length, 'créditos', r.headers.get('character-cost') || '?'); // sin el texto: es privado
     // octet-stream para que la app lo reciba como archivo (blob) y no como texto
     return new Response(await r.arrayBuffer(), { headers: { ...cors, 'Content-Type': 'application/octet-stream' } });
   } catch (e) {

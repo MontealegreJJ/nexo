@@ -57,25 +57,29 @@ const ARRANQUE_MS = 600;
  *  Es la misma idea de Detector en celular/…/Voz.kt.
  *  Al abrirse, el micrófono suena duro mientras se ajusta: ese arranque no es voz (cortaba antes de que Juan empezara a hablar).
  *  Con muy poquita voz espera más, por si fue un ruido y apenas va a hablar. */
-export function cortador({ callado: max = CALLADO_MS, sinVoz = SIN_VOZ_MS, maximo = MAXIMO_MS } = {}) {
+export function cortador({ callado: max = CALLADO_MS, sinVoz = SIN_VOZ_MS, maximo = MAXIMO_MS, crudo = false } = {}) { // crudo: el micrófono viene sin el supresor de ruido de Chrome
   // [veces el ruido, mínimo, máximo (más que eso ya es voz, no el cuarto), cuánto de su propia voz: por debajo ya se calló]
   const pista = ([veces, minimo, tope, suya]) => {
-    const x = []; let ruido = Infinity;
+    const x = []; let ruido = Infinity, alAbrir = Infinity;
     const parte = (v, p) => [...v].sort((a, b) => a - b)[Math.floor(v.length * p)];
     const base = () => Math.min(tope, Math.max(minimo, ruido * veces));
-    return { x, entra(v) { x.push(v); if (x.length >= 3) ruido = Math.min(ruido, parte(x.slice(-40), 0.15)); }, base, con: (voz) => Math.max(base(), parte(x.filter((_, i) => voz[i]), 0.75) * suya) };
+    const antes = []; // el ruido que se conocía 300 ms después de cada pedazo
+    return { x, abre(v) { alAbrir = Math.min(alAbrir, v); }, entra(v) { x.push(v); if (x.length >= 3) ruido = Math.min(ruido, parte(x.slice(-40), 0.15)); antes.push(Math.min(ruido, alAbrir)); }, base, con: (voz) => Math.max(base(), parte(x.filter((_, i) => voz[i]), 0.75) * suya), deEntonces: (i) => Math.min(tope, Math.max(minimo, antes[Math.min(antes.length - 1, i + 6)] * veces)) };
   };
   const total = pista([2, 0.012, 0.06, 0.3]), agudos = pista([3.2, 0.004, 0.03, 0.45]);
-  const voces = (a, b) => total.x.map((v, i) => v > a || agudos.x[i] > b);
+  // Chrome va bajando el ruido del cuarto en los primeros segundos: comparado con el ruido de después, ese comienzo parecía voz
+  // (el 27 dic cortó antes de que Juan hablara y la IA se inventó una frase). Los primeros 3 s se comparan también con su propio momento.
+  const baja = crudo ? 0 : 60;
+  const voces = (a, b) => total.x.map((v, i) => v > (i < baja ? Math.max(a, total.deEntonces(i)) : a) || agudos.x[i] > (i < baja ? Math.max(b, agudos.deEntonces(i)) : b));
   let t = 0;
   return (rms, agudo = 0) => {
     t += 50;
-    if (t <= ARRANQUE_MS) return 'espera';
+    if (t <= ARRANQUE_MS) { if (t > 300) { total.abre(rms); agudos.abre(agudo); } return 'espera'; }
     total.entra(rms); agudos.entra(agudo);
     const voz = voces(total.base(), agudos.base()), dicho = voz.filter(Boolean).length;
     let seguidos = 0, racha = 0, fin = 0;
     for (const v of voz) { seguidos = v ? seguidos + 1 : 0; racha = Math.max(racha, seguidos); }
-    const hablo = racha >= 3;
+    const hablo = racha >= 4;
     if (hablo) { seguidos = 0; voces(total.con(voz), agudos.con(voz)).forEach((v, i) => { seguidos = v ? seguidos + 1 : 0; if (seguidos >= 2) fin = i + 1; }); }
     const callado = (voz.length - fin) * 50;
     return (hablo && callado >= (dicho < 6 ? max + 1200 : max)) || (!hablo && t > sinVoz) || t > maximo ? 'corta' : hablo ? 'habla' : 'espera';
@@ -95,12 +99,14 @@ export function reforzar(pcm) {
 export async function pistaDe(mic, md = navigator.mediaDevices) {
   const base = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
   if (mic) {
+    // el micrófono del PhoneBox va sin los arreglos de Chrome: a Juan se le oye de lejos y el supresor se come la voz bajita
+    const crudo = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 };
     const lista = async () => (await md.enumerateDevices().catch(() => [])).filter((d) => d.kind === 'audioinput');
     const busca = (xs) => xs.find((d) => !['default', 'communications'].includes(d.deviceId) && d.label.toLowerCase().includes(mic.toLowerCase()));
     let xs = await lista(), abierto = null;
     if (xs.length && xs.every((d) => !d.label)) { abierto = await md.getUserMedia({ audio: base }); xs = await lista(); } // los nombres solo se ven con el micrófono ya permitido
     const m = busca(xs);
-    if (m) try { const s = await md.getUserMedia({ audio: { ...base, deviceId: { exact: m.deviceId } } }); abierto?.getTracks().forEach((t) => t.stop()); return s; } catch { /* se desconectó: el principal */ }
+    if (m) try { const s = await md.getUserMedia({ audio: { ...crudo, deviceId: { exact: m.deviceId } } }); abierto?.getTracks().forEach((t) => t.stop()); return s; } catch { /* se desconectó: el principal */ }
     if (abierto) return abierto;
   }
   return md.getUserMedia({ audio: base });
@@ -132,7 +138,7 @@ function escucharIA({ mic, alAviso, alFinal, alError, alTerminar } = {}) {
     rec.ondataavailable = (e) => { if (e.data.size) trozos.push(e.data); };
     const parado = new Promise((ok) => { rec.onstop = ok; });
     let listo = false, hablo = false, mira = 0;
-    const corte = cortador();
+    const corte = cortador({ crudo: stream.getAudioTracks()[0]?.getSettings?.().noiseSuppression === false });
     ctl.parar = () => { if (listo) return; listo = true; clearInterval(mira); try { rec.stop(); } catch { /* ya paró */ } };
     rec.start(250);
     alAviso?.('Te escucho…');
