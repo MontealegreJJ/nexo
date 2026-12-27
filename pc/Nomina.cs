@@ -110,14 +110,16 @@ class NominaAlsea : Form
     // Un paso cada vez. Despues de cada toque espera a que la pagina cambie antes de insistir.
     const string PASO = @"function (talentum, anio, mes, periodo) {
   var W = window, ya = Date.now(), cuerpo = document.body;
-  if (!cuerpo || document.readyState !== 'complete' || W.__espera > ya) return { e: 'espera' };
+  if (!cuerpo || document.readyState !== 'complete' || (W.__espera > ya && !(talentum && W.__entrando))) return { e: 'espera' };
   var ver = function (x) { return x && x.offsetParent !== null; }, txt = function (x) { return (x.innerText || x.value || '').replace(/\s+/g, ' ').trim(); };
   var toca = function (x, e, s) { W.__espera = Date.now() + s * 1000; x.click(); return { e: e }; };
   if (talentum) {
     var m = [].slice.call(document.images).filter(function (i) { return /mis datos/i.test(i.alt) && ver(i); })[0];
-    if (m) return toca(m, 'menu', 20);
+    if (m) { W.__entrando = false; return toca(m, 'menu', 20); } // el menu sale en la misma pagina del boton
+    if (W.__espera > ya) return { e: 'espera' };
     var b = [].slice.call(document.querySelectorAll('button,a,input[type=button]')).filter(function (x) { return /^login/i.test(txt(x)) && ver(x); })[0];
-    return b ? toca(b, 'boton de entrar', 30) : { e: 'espera' };
+    if (!b) return { e: 'espera' };
+    W.__entrando = true; return toca(b, 'boton de entrar', 30);
   }
   if (/comprobante de n/i.test(document.title) || (/neto a pagar/i.test(cuerpo.innerText) && /comprobante de n/i.test(cuerpo.innerText))) return { e: 'listo', texto: cuerpo.innerText };
   if (/cerrar/i.test(location.pathname)) { W.__espera = ya + 10000; return { e: 'sesion cerrada' }; }
@@ -125,7 +127,18 @@ class NominaAlsea : Form
   if (W.__pedido) return { e: 'falta', d: 'no abrio el comprobante' };
   var ss = [].slice.call(document.querySelectorAll('select')), i = -1;
   ss.some(function (s, k) { var si = [].slice.call(s.options).some(function (o) { return /^20\d\d$/.test(o.text.trim()); }); if (si) i = k; return si; });
-  if (i < 0 || !ss[i + 2]) return { e: 'reportes sin listas', d: ss.length };
+  var l = [].slice.call(document.querySelectorAll('label')).filter(function (x) { return /^desprendible/i.test(txt(x)); })[0], ch = l && (document.getElementById(l.htmlFor) || l.querySelector('input'));
+  if (i < 0 || !ss[i + 2]) {
+    // las listas salen por partes: primero el contrato, luego la casilla
+    var FE = /\d\d\/\d\d\/\d{4}/, r = ss.filter(function (s) { return [].slice.call(s.options).some(function (o) { return FE.test(o.text); }); })[0];
+    if (r && !(r.selectedIndex >= 0 && FE.test(r.options[r.selectedIndex].text))) {
+      var op = [].slice.call(r.options).filter(function (o) { return FE.test(o.text); }).pop();
+      W.__espera = ya + 5000; r.value = op.value; r.dispatchEvent(new Event('change', { bubbles: true })); return { e: 'escoge contrato' };
+    }
+    if (ch && !ch.checked) return toca(ch, 'marca la casilla', 5);
+    // solo la forma de la pagina (sin valores), para saber que falta
+    return { e: 'reportes sin listas', d: ss.map(function (s) { return s.id + ':' + s.options.length + '/' + s.selectedIndex; }).join(' ') + ' | ' + [].slice.call(document.querySelectorAll('input[type=checkbox],input[type=radio]')).filter(ver).map(function (x) { return x.id + (x.checked ? '+' : ''); }).slice(0, 12).join(' ') + ' | ' + [].slice.call(document.querySelectorAll('button,input[type=submit]')).filter(ver).map(txt).filter(Boolean).slice(0, 10).join(',') };
+  }
   var MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][mes - 1];
   var quiero = [String(anio), MES, String(periodo)], nombre = ['anio', 'mes', 'periodo'];
   for (var k = 0; k < 3; k++) {
@@ -133,7 +146,6 @@ class NominaAlsea : Form
     if (!o) return { e: 'falta', d: nombre[k] };
     if (!o.selected) { W.__espera = ya + 4000; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return { e: 'escoge ' + nombre[k] }; }
   }
-  var l = [].slice.call(document.querySelectorAll('label')).filter(function (x) { return /^desprendible/i.test(txt(x)); })[0], ch = l && (document.getElementById(l.htmlFor) || l.querySelector('input'));
   if (!ch) return { e: 'reportes sin casilla' };
   if (!ch.checked) return toca(ch, 'marca la casilla', 4);
   var g = [].slice.call(document.querySelectorAll('a,button,input[type=submit]')).filter(function (x) { return /^generar reporte/i.test(txt(x)); })[0];

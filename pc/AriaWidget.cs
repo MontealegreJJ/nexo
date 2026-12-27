@@ -22,7 +22,7 @@ static class Programa
     [STAThread]
     static void Main(string[] args)
     {
-        bool hablar = Array.IndexOf(args, "--hablar") >= 0;
+        bool hablar = Array.IndexOf(args, "--hablar") >= 0, nomina = Array.IndexOf(args, "--nomina") >= 0;
         bool primera;
         using (var m = new Mutex(true, "AriaWidgetPC", out primera))
         {
@@ -30,6 +30,7 @@ static class Programa
             {
                 IntPtr h = Win.FindWindow(null, Ventana.TITULO);
                 if (h != IntPtr.Zero && hablar) Win.PostMessage(h, Ventana.WM_HABLAR, IntPtr.Zero, IntPtr.Zero);
+                if (h != IntPtr.Zero && nomina) Win.PostMessage(h, Ventana.WM_NOMINA, IntPtr.Zero, IntPtr.Zero);
                 return;
             }
             Win.SetProcessDPIAware();
@@ -49,7 +50,7 @@ static class Win
 class Ventana : Form
 {
     public const string TITULO = "Aria widget del PC";
-    public const int WM_HABLAR = 0x8001; // WM_APP + 1
+    public const int WM_HABLAR = 0x8001, WM_NOMINA = 0x8002; // WM_APP + 1 y + 2
     const string BASE = "https://montealegrejj.github.io/nexo/";
     const string PANEL = "http://127.0.0.1:8765/api/push/aria"; // PhoneBox, solo en este PC
 
@@ -399,6 +400,7 @@ class Ventana : Form
     protected override void WndProc(ref Message m)
     {
         if (m.Msg == WM_HABLAR) { Hablar(false, true); return; }
+        if (m.Msg == WM_NOMINA) { TraerNomina(true); return; } // AriaWidget.exe --nomina
         base.WndProc(ref m);
     }
     protected override void OnFormClosing(FormClosingEventArgs e)
