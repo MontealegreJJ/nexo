@@ -3512,8 +3512,9 @@ async function traerExtractos() {
 }
 // Solo en el programa del PC: la copia de los datos en su disco. Cada 6 horas, siempre con lo recién sincronizado; la del mismo día se reemplaza.
 let copiando = false;
+const ABRIO = Date.now();
 async function copiaDelPC() {
-  if (copiando || !Nube.estado.usuario || !S.tieneDatos() || Date.now() - Nube.ultimaVez() > 1800000) return;
+  if (copiando || Nube.estado.ocupado || !Nube.estado.usuario || !S.tieneDatos() || Nube.ultimaVez() < Math.max(ABRIO, Date.now() - 1800000)) return; // que ya haya bajado lo de la nube desde que abrió
   const u = Number(localStorage.getItem('nexo.copia')) || 0;
   if (Date.now() - u < 6 * 3600000 && iso(new Date(u)) === hoy()) return;
   copiando = true;
