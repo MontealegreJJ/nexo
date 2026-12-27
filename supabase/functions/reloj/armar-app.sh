@@ -13,17 +13,17 @@ trap 'rm -f "$E" "$E2"' EXIT
 cat > "$E2" <<'JS'
 import { directa, dudoso, moverPeriodo, msDeVoz, ordenCasa, paraDecir, partirVoz, reglasDictado } from './util.js';
 import { novedades, sellar, vivos } from './charla.js';
+import { registro, confirmar, resumen } from './moto.js';
 export const U = { directa, dudoso, moverPeriodo, msDeVoz, ordenCasa, paraDecir, partirVoz, reglasDictado, novedades, sellar, vivos };
+export const M = { registro, confirmar, resumen }; // va aquí porque app.js ya no tiene espacio
 JS
 cat > "$E" <<'JS'
 import { cajaHoy, cajaPorBolsillo, consejoDeseo, consejos, deudaPorPeriodo, estadoTarjeta, resumenMes, saldoDeuda } from './finanzas.js';
 import { puedoGastar, revisarGasto } from './gastos.js';
 import { ordenar, queSeMovio, juntar } from './agenda.js';
-import { registro, confirmar, resumen } from './moto.js';
 import { BREVE, HABLA, resumen as saber, sugerencia, verCorreo, verDeseos, verDia, verPlata, costoAria } from './saber.js';
 export const F = { cajaHoy, cajaPorBolsillo, consejoDeseo, consejos, deudaPorPeriodo, estadoTarjeta, resumenMes, saldoDeuda, puedoGastar, revisarGasto };
 export const G = { ordenar, queSeMovio, juntar };
-export const M = { registro, confirmar, resumen };
 export const X = { BREVE, HABLA, resumen: saber, sugerencia, verCorreo, verDeseos, verDia, verPlata, costoAria };
 export { categoria } from './store.js';
 JS

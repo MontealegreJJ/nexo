@@ -14,8 +14,8 @@
 // Acciones (POST JSON): { accion: 'pedir_codigo' } · { accion: 'estado' } · { accion: 'hoy' } ·
 // { accion: 'hablar', texto } · { accion: 'voz', texto, parte } (mp3, ver voz.ts). Secretos: los mismos de "aria" (GEMINI_API_KEY y/o ANTHROPIC_API_KEY).
 import { enHoraCO } from './shim.ts';
-import { F, G, M, X } from './app.js';
-import { U } from './texto.js';
+import { F, G, X } from './app.js';
+import { M, U } from './texto.js';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { buscarInternet } from './buscar.ts';
 import { darVoz, oir, vozDe } from './voz.ts';

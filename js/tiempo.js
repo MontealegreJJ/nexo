@@ -5,7 +5,7 @@ import { avisosProximos } from './finanzas.js';
 import { sugerencia } from './agenda.js';
 import { avisosMoto } from './moto.js';
 import { avisosNomina } from './nomina.js';
-import { avisosHoras } from './horas.js';
+import { avisosHoras, festivo } from './horas.js';
 
 const DIA = 1440;
 const dos = (n) => String(n).padStart(2, '0');
@@ -42,6 +42,7 @@ export const AJUSTES_TIEMPO = {
   relajar: 20,           // minutos entre llegar a la casa y dormir
   preparar: 30,          // levantarse y arrancar
   traslado: 30,          // ir o volver del trabajo
+  trasladoU: 60,         // ir o volver de la universidad
   picapVentana: '06:00-10:00',
   ejercicioHora: 'manana', // 'manana' (después de Picap) o 'tarde'
   ejercicioMin: 60,
@@ -82,6 +83,12 @@ function ventanas(txt) {
     .map(([a, b]) => [hm(a), hm(b)]).filter(([a, b]) => a != null && b != null && b > a);
 }
 
+// ¿Esta cita o clase toca ese día? Las clases (e.clase) no van en festivos.
+export function tocaEse(e, f) {
+  if (!e.semanal) return f === e.fecha;
+  return f >= e.fecha && (!e.hasta || f <= e.hasta) && aFecha(f).getDay() === aFecha(e.fecha).getDay() && !e.saltos?.includes(f) && !(e.clase && festivo(f));
+}
+
 // ---- el planeador ----
 // desde: primer día en el que se reparte (antes solo se muestra lo fijo y lo que hiciste)
 export function planear(D, lunes, { desde = hoy() } = {}) {
@@ -114,14 +121,25 @@ export function planear(D, lunes, { desde = hoy() } = {}) {
     if (hm(e.ini) == null || hm(e.fin) == null) continue;
     for (let i = -1; i <= 7; i++) {
       const f = sumarDias(lunes, i);
-      const toca = e.semanal ? f >= e.fecha && (!e.hasta || f <= e.hasta) && aFecha(f).getDay() === aFecha(e.fecha).getDay() : f === e.fecha;
-      if (!toca || e.saltos?.includes(f)) continue;
+      if (!tocaEse(e, f)) continue;
       const a = i * DIA + hm(e.ini);
       let b = i * DIA + hm(e.fin);
       if (b <= a) b += DIA;
-      poner({ tipo: 'evento', a, b, titulo: e.titulo || 'Evento', ref: e.id, fijo: true });
+      poner({ tipo: 'evento', a, b, titulo: e.titulo || 'Evento', ref: e.id, fijo: true, clase: !!e.clase, lleva: e.lleva || '' });
     }
   }
+  // el viaje a la universidad: antes de la primera clase del día y después de la última. Entre clases sigue allá.
+  const campus = [], tu = Number(A.trasladoU) || 0;
+  for (let i = -1; i <= 7; i++) {
+    const cs = bloques.filter((x) => x.clase && diaDe(x) === i);
+    if (!cs.length) continue;
+    const a = Math.min(...cs.map((x) => x.a)), b = Math.max(...cs.map((x) => x.b));
+    campus.push([a, b]);
+    if (!tu) continue;
+    if (!choca(a - tu, a)) poner({ tipo: 'traslado', a: a - tu, b: a, titulo: 'Ir a la universidad', fijo: true });
+    if (!choca(b, b + tu)) poner({ tipo: 'traslado', a: b, b: b + tu, titulo: 'Volver de la universidad', fijo: true });
+  }
+  const EN_LA_U = ['estudio', 'tarea']; // lo único que se puede hacer entre dos clases
   // 3. lo que ya hiciste (y lo que te saltaste ese día)
   const saltos = new Set();
   for (const h of D.hechos || []) {
@@ -176,6 +194,7 @@ export function planear(D, lunes, { desde = hoy() } = {}) {
   const colocar = (i, d, vents, minimo, tipo, extra = {}) => {
     for (const [wa, wb] of vents) {
       for (const [ga, gb] of huecos(i, wa, wb)) {
+        if (!EN_LA_U.includes(tipo) && campus.some(([ca, cb]) => ga < cb && gb > ca)) continue;
         const a = Math.ceil(ga / 5) * 5;
         if (gb - a >= minimo) return poner({ tipo, a, b: Math.min(gb, a + d), titulo: TIPOS[tipo].nombre, ...extra });
       }
@@ -354,7 +373,8 @@ export function avisosTiempo(D, dias = 10) {
     const punto = (t) => (/\.$/.test(t) ? t : t + '.');
     let idea = '';
     if (k === 1) { try { const s = sugerencia(D, D.ajustes?.sugerenciasNo || []); if (s) idea = ` ${s.texto}`; } catch { /* el aviso sale igual */ } }
-    const texto = (conHorario ? '' : "Aún no pones el horario de Domino's de esa semana. ") + (cosas.length ? punto(cosas.join(' · ')) : 'Nada más planeado.') + dormir + (idea && dormir ? '.' : '') + idea;
+    const lleva = [...new Set(d.bloques.filter((x) => de(x) && x.lleva).map((x) => x.lleva))].join(' y ');
+    const texto = (lleva ? `Lleva ${lleva}. ` : '') + (conHorario ? '' : "Aún no pones el horario de Domino's de esa semana. ") + (cosas.length ? punto(cosas.join(' · ')) : 'Nada más planeado.') + dormir + (idea && dormir ? '.' : '') + idea;
     if (turnos.length || cosas.length) add(sumarDias(f, -1), 'noche', `dia-${f}`, titulo, texto);
   }
   // la mañana del día: citas y clases que no son de todas las semanas
@@ -366,6 +386,14 @@ export function avisosTiempo(D, dias = 10) {
       if (e?.semanal) continue;
       add(f, 'manana', `evento-${x.ref}-${f}`, `Hoy: ${x.titulo}`, `A las ${hora12(x.ra)}${e?.nota ? '. ' + e.nota : ''}`);
     }
+  }
+  // lo que hay que llevar a clase: 15 minutos antes de salir (los avisos de la mañana salen a las 7 y ya estaría en clase)
+  for (let k = 0; k <= dias; k++) {
+    const f = sumarDias(h, k), xs = (porFecha[f]?.bloques || []).filter((x) => x.tipo === 'evento' && !x.antes), con = xs.filter((x) => x.lleva);
+    if (!con.length) continue;
+    const viaje = xs.some((x) => x.clase) ? ajustesTiempo(D).trasladoU : 0, m = Math.max(0, Math.min(...xs.map((x) => x.ra)) - viaje - 15);
+    out.push({ id: `lleva-${f}`, fecha: f, turno: 'hora', hora: `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`,
+      titulo: `Hoy lleva ${[...new Set(con.map((x) => x.lleva))].join(' y ')}`, texto: con.map((x) => `${x.titulo} a las ${hora12(x.ra)}`).join(' · '), url: '#semana' });
   }
   for (const t of D.tareas || []) {
     if (t.hecha || !t.entrega) continue;

@@ -1,7 +1,7 @@
 import * as Rp from './reportes.js';
 import * as S from './store.js';
 import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO, COLORES_TARJETA, categoria } from './store.js';
-import { plata, plataCorta, hoy, nombreMes, fechaBonita, fechaRelativa, moverPeriodo, diasEntre, diasMes, esc, sum, periodoDe, sinTildes, mesCorto, uid, sumarDias, dudoso, msDeVoz, reglasDictado } from './util.js';
+import { iso, plata, plataCorta, hoy, nombreMes, fechaBonita, fechaRelativa, moverPeriodo, diasEntre, diasMes, esc, sum, periodoDe, sinTildes, mesCorto, uid, sumarDias, dudoso, msDeVoz, reglasDictado } from './util.js';
 import * as N from './nomina.js';
 import * as H from './horas.js';
 import { guardarArchivo, borrarArchivo, borrarArchivos, abrirArchivo } from './archivos.js';
@@ -16,7 +16,7 @@ import { APARATOS } from './charla.js';
 import { revisarGasto } from './gastos.js';
 import { iniciarCosmos, PLANETAS } from './cosmos.js';
 import * as Tab from './tablero.js';
-import { pedir as pedirPC, atender as atenderPC, clavesPdf, alAgregarClave, faltaClave, pdfDescargados, alLeerNomina, nominaFalta } from './pc.js';
+import { pedir as pedirPC, atender as atenderPC, clavesPdf, alAgregarClave, faltaClave, guardarCopia, pdfDescargados, alLeerNomina, nominaFalta } from './pc.js';
 import { TEMAS, ponerTema, esColor, tono, alCambiarTema } from './temas.js';
 import * as Menu from './menu.js';
 import * as Dm from './domicilios.js';
@@ -368,7 +368,7 @@ function formulario({ titulo, campos, valores = {}, guardar, borrar, textoGuarda
       case 'select': input = `<select id="${id}" name="${c.k}">${c.opciones.map(([o, l]) => `<option value="${esc(o)}" ${String(o) === String(val) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`; break;
       case 'plata': input = `<input id="${id}" name="${c.k}" inputmode="decimal" autocomplete="off" placeholder="${c.ph || '$0'}" value="${val ? plata(val) : ''}">`; break;
       case 'numero': input = `<input id="${id}" name="${c.k}" type="number" inputmode="decimal" step="${c.step || 'any'}" ${c.min !== undefined ? `min="${c.min}"` : ''} ${c.max !== undefined ? `max="${c.max}"` : ''} placeholder="${c.ph || ''}" value="${esc(val)}">`; break;
-      case 'fecha': input = `<input id="${id}" name="${c.k}" type="date" value="${esc(val || hoy())}">`; break;
+      case 'fecha': input = `<input id="${id}" name="${c.k}" type="date" value="${esc(val || (c.vacia ? '' : hoy()))}">`; break;
       case 'hora': input = `<input id="${id}" name="${c.k}" type="time" step="300" value="${esc(val)}">`; break;
       case 'check': return `<label class="check"><input type="checkbox" name="${c.k}" ${val ? 'checked' : ''}> <span>${c.label}</span></label>${ayuda}`;
       case 'color': return `<div class="campo"><label>${c.label}</label><div class="chips colores">${COLORES_TARJETA.map((col) => `<button type="button" class="chip color ${col === val ? 'on' : ''}" data-color="${col}" style="--c:${col}"></button>`).join('')}<input type="hidden" name="${c.k}" value="${esc(val || COLORES_TARJETA[0])}"></div></div>`;
@@ -1666,6 +1666,7 @@ function vSemana() {
     const nombre = ['tarea', 'evento', 'turno', 'comida', 'traslado'].includes(x.tipo) ? x.titulo : T.TIPOS[x.tipo]?.nombre || x.titulo;
     let det = T.duracion(x.rb - x.ra);
     if (x.tipo === 'turno') det = T.rango(x.ra, x.rb) + (x.extra ? ' · saliste más tarde' : '');
+    if (x.lleva) det += ` · lleva ${esc(x.lleva)}`;
     if (x.tipo === 'tarea' && tarea) det += ` · entrega ${fechaRelativa(tarea.entrega)}`;
     if (x.hecho) det += ' · hecho';
     else if (paso) det += ' · ¿lo hiciste?';
@@ -1879,6 +1880,8 @@ function hojaBloque(x) {
       <div class="campo"><label for="hb-fin">Salí a las</label><input type="time" step="300" id="hb-fin" value="${esc(t?.finReal || t?.fin || '')}"></div>`;
     acciones = '<button class="btn primario" data-acc="salida">Guardar hora de salida</button><button class="btn" data-acc="horario">Cambiar el horario</button><button class="btn peligro" data-acc="borrar-turno">Quitar este turno</button>';
   } else if (x.tipo === 'evento') {
+    const e = D.eventos.find((y) => y.id === x.ref);
+    cuerpo = [e?.nota, x.lleva && `Lleva ${x.lleva}.`].filter(Boolean).map((t) => `<p class="muted chico">${esc(t)}</p>`).join('');
     acciones = '<button class="btn primario" data-acc="evento">Editar</button>';
   } else if (x.tipo === 'sueno') {
     const A = T.ajustesTiempo(D);
@@ -1963,7 +1966,10 @@ function formEvento(e = null) {
       { k: 'ini', label: 'Desde', tipo: 'hora' },
       { k: 'fin', label: 'Hasta', tipo: 'hora' },
       { k: 'nota', label: 'Nota', ph: 'Opcional' },
-      { k: 'semanal', label: 'Se repite cada semana ese día', tipo: 'check', ayuda: 'Para las clases del semestre.' },
+      { k: 'semanal', label: 'Se repite cada semana ese día', tipo: 'check' },
+      { k: 'clase', label: 'Es una clase de la universidad', tipo: 'check', ayuda: 'Cuenta el viaje y no sale en los festivos.' },
+      { k: 'lleva', label: 'Qué tienes que llevar', ph: 'bata, calculadora…', ayuda: 'Te lo recuerdo la noche antes y al salir.' },
+      { k: 'hasta', label: 'Último día (si se repite)', tipo: 'fecha', vacia: true, ayuda: 'Por ejemplo, cuando acaba el semestre.' },
     ],
     valores: e || { fecha: diaVista || hoy(), ini: '14:00', fin: '16:00' },
     borrar: e ? () => S.borrarEvento(e.id) : null,
@@ -1996,6 +2002,7 @@ function formAjustesSemana() {
       { k: 'sueno', label: 'Horas de sueño', tipo: 'numero', step: 0.5, min: 4, max: 10 },
       { k: 'dormir', label: 'Hora de dormir los días sin turno', tipo: 'hora', ayuda: 'La medianoche son las 12:00 a. m.' },
       { k: 'traslado', label: 'Minutos para ir o volver del trabajo', tipo: 'numero', step: 5, min: 0 },
+      { k: 'trasladoU', label: 'Minutos para ir o volver de la universidad', tipo: 'numero', step: 5, min: 0 },
       { k: 'relajar', label: 'Minutos entre llegar y dormir', tipo: 'numero', step: 5, min: 0 },
       { k: 'preparar', label: 'Minutos para levantarte y arrancar', tipo: 'numero', step: 5, min: 0 },
     ],
@@ -2003,7 +2010,7 @@ function formAjustesSemana() {
     guardar: (v) => {
       const metas = { picap: v.picap ?? 0, ejercicio: v.ejercicio ?? 0, estudio: v.estudio ?? 0, proyecto: v.proyecto ?? 0, juego: v.juego ?? 0 };
       const { picap, ejercicio, estudio, proyecto, juego, ...resto } = v;
-      for (const k of ['sueno', 'traslado', 'relajar', 'preparar', 'ejercicioMin']) if (resto[k] == null) delete resto[k];
+      for (const k of ['sueno', 'traslado', 'trasladoU', 'relajar', 'preparar', 'ejercicioMin']) if (resto[k] == null) delete resto[k];
       if (resto.dormir) { const m = T.horaDormir(resto.dormir) % 1440; resto.dormir = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; } // 12 del día → medianoche
       S.guardarAjustes({ tiempo: { ...(S.get().ajustes.tiempo || {}), ...resto, metas } });
       toast('Semana reacomodada');
@@ -2049,6 +2056,7 @@ function vAjustes() {
   <a class="card enlace fila" href="#reportes"><span>${ic('alerta')} <b>Reportes a Claude</b></span><span class="chico muted">${Rp.pendientes().length ? `${Rp.pendientes().length} en cola` : 'ver'} ›</span></a>
   <a class="card enlace fila" href="#correo"><span>${ic('enviar')} <b>Correo (Gmail)</b></span><span class="chico muted">${S.get().ajustes.correo ? 'encendido' : 'configurar'} ›</span></a>
   <section class="card"><h3>Respaldo</h3>
+    <p class="muted chico">Tu PC guarda solo una copia cada día en D:\\Copias de Aria (las últimas 30). Si algo se daña, cárgala aquí.</p>
     <p class="muted chico">En este dispositivo: ${n} movimientos, ${D.tarjetas.length} tarjetas. Los PDF y fotos de nómina se quedan en el dispositivo donde los subiste (los valores sí viajan).</p>
     <div class="botones"><button class="btn" id="exp">${ic('descargar')} Descargar respaldo</button><label class="btn">${ic('subir')} Cargar respaldo<input type="file" id="imp" accept="application/json,.json" hidden></label></div>
     <label class="btn ancho">${ic('subir')} Cargar mis datos (se suman, no borra nada)<input type="file" accept=".json,application/json" data-cargar-datos hidden></label>
@@ -3502,6 +3510,16 @@ async function traerExtractos() {
   const r = ruta().r;
   if (r === 'extracto' || r === 'correo' || (r === 'inicio' && cuantos() !== antes && !document.activeElement?.matches('input, textarea'))) render();
 }
+// Solo en el programa del PC: la copia de los datos en su disco. Cada 6 horas, siempre con lo recién sincronizado; la del mismo día se reemplaza.
+let copiando = false;
+async function copiaDelPC() {
+  if (copiando || !Nube.estado.usuario || !S.tieneDatos() || Date.now() - Nube.ultimaVez() > 1800000) return;
+  const u = Number(localStorage.getItem('nexo.copia')) || 0;
+  if (Date.now() - u < 6 * 3600000 && iso(new Date(u)) === hoy()) return;
+  copiando = true;
+  try { if (await guardarCopia(S.exportar())) localStorage.setItem('nexo.copia', String(Date.now())); } finally { copiando = false; }
+}
+if (enWidgetPC) Nube.alEstado(() => { copiaDelPC().catch((e) => console.error('copia', e)); }); // apenas termina de sincronizar
 // Solo en el programa del PC: abre los PDF que llegaron, los lee y los borra de la nube. Si la IA está apagada (modo juego), esperan.
 async function leerExtractos() {
   const porLeer = (extractos.filas || []).filter((f) => (f.estado === 'nuevo' || f.estado === 'clave') && !(extractos.tarde[f.id] > Date.now()));

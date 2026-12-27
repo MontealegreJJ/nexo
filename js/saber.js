@@ -111,7 +111,7 @@ export function verDia(D, f) {
   if (diasEntre(hoy(), f) < -1 || diasEntre(hoy(), f) > 13) return { error: 'Solo puedo ver desde ayer hasta 2 semanas adelante' };
   const d = T.planear(D, T.lunesDe(f), { desde: hoy() }).dias.find((x) => x.fecha === f);
   const conHorario = (D.turnos || []).some((t) => T.lunesDe(t.fecha) === T.lunesDe(f));
-  const bloques = (d?.bloques || []).filter((x) => x.tipo !== 'libre' && !x.antes).map((x) => `${T.rango(x.ia, x.ib)} ${nomBloque(x)}${x.hecho ? ' (hecho)' : ''}`);
+  const bloques = (d?.bloques || []).filter((x) => x.tipo !== 'libre' && !x.antes).map((x) => `${T.rango(x.ia, x.ib)} ${nomBloque(x)}${x.lleva ? ` (lleva ${x.lleva})` : ''}${x.hecho ? ' (hecho)' : ''}`);
   const recs = (D.recordatorios || []).filter((r) => !r.hecho && r.fecha === f).map((r) => `${T.hora12(T.hm(r.hora))} recordatorio: ${r.texto}`);
   const tareas = (D.tareas || []).filter((t) => !t.hecha && t.entrega && t.entrega >= f).sort((a, b) => a.entrega.localeCompare(b.entrega)).slice(0, 4).map((t) => `${t.titulo} (entrega ${fechaBonita(t.entrega, { dia: true })})`);
   return { texto: [

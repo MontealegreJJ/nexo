@@ -106,6 +106,10 @@ class Ventana : Form
         menu.Items.Add(solo);
         NominaAlsea.Registro = AnotarNomina;
         Claves.Cambio = delegate { MandarClaves(true); }; // hay una nueva: que intente otra vez los que no abrieron
+        var cop = new ToolStripMenuItem("Copias de mis datos…");
+        cop.Click += delegate { try { Directory.CreateDirectory(Copias.Carpeta()); Process.Start("explorer.exe", "\"" + Copias.Carpeta() + "\""); } catch (Exception ex) { Anotar(ex); } };
+        menu.Opening += delegate { try { var u = Copias.Ultima(Copias.Carpeta()); cop.Text = "Copias de mis datos (" + (u == null ? "todavía ninguna" : "última: " + u.Value.ToString("d MMM, h:mm tt", new System.Globalization.CultureInfo("es-CO"))) + ")…"; } catch { } };
+        menu.Items.Add(cop);
         menu.Items.Add("Abrir la app", null, delegate { AbrirApp(BASE); });
         menu.Items.Add("Recargar", null, delegate { if (web.CoreWebView2 != null) web.CoreWebView2.Navigate(BASE + "#tablero"); });
         menu.Items.Add("Ver u ocultar la ventana", null, delegate { Ver(!seVe); });
@@ -162,6 +166,7 @@ class Ventana : Form
                 if (t.StartsWith("{\"claves\":")) MandarClaves(false);
                 else if (t.StartsWith("{\"falta_clave\":")) FaltaClave();
                 else if (t.StartsWith("{\"descargas\":")) MandarDescargas(t);
+                else if (t.StartsWith("{\"copia\":")) GuardarCopia(t);
                 else if (t.StartsWith("{\"nomina_faltan\":")) FaltaNomina(t);
                 else if (t.StartsWith("{\"pc\":")) { if (t.Length < 200000) AlPC(t); } // los textos para la IA son largos
                 else if (t.Length <= 20000) { ultimo = t; AlPanel(); }
@@ -269,6 +274,30 @@ class Ventana : Form
     {
         if (cerrando || web.CoreWebView2 == null || !DeAria(web.CoreWebView2.Source)) return;
         web.CoreWebView2.PostWebMessageAsJson(json.Serialize(new { claves = Claves.Leer(), nueva = nueva }));
+    }
+    // La copia de cada dia (Copias.cs): la pagina manda sus datos y aqui se guardan en el disco
+    bool avisoCopia;
+    void GuardarCopia(string t)
+    {
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            bool ok = false;
+            try
+            {
+                Copias.Guardar(Convert.ToString(new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Deserialize<Dictionary<string, object>>(t)["copia"]), DateTime.Today, Copias.Carpeta());
+                ok = true;
+            }
+            catch (Exception ex) { Anotar(ex); }
+            try
+            {
+                BeginInvoke(new Action(delegate
+                {
+                    if (!ok && !avisoCopia) { avisoCopia = avisoListo = true; avisoClave = avisoNomina = false; bandeja.ShowBalloonTip(15000, "Aria", "No pude guardar la copia de tus datos en el disco.", ToolTipIcon.Warning); }
+                    if (!cerrando && web.CoreWebView2 != null && DeAria(web.CoreWebView2.Source)) web.CoreWebView2.PostWebMessageAsJson(ok ? "{\"copia\":true}" : "{\"copia\":false}");
+                }));
+            }
+            catch { }
+        });
     }
     // Los PDF recien descargados, por si uno es el desprendible: tampoco es una orden, solo lo pide esta pagina
     void MandarDescargas(string t)
