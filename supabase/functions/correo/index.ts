@@ -10,11 +10,10 @@
 // clave y manda su dirección en "cuenta". Cada cuenta tiene nombre, modo (botar | ensayo | avisar) y si es de Juan.
 // La primera cuenta toma el modo de la clave; las siguientes empiezan en "avisar" (no tocan nada hasta que Juan diga).
 // No usa sesión: el script manda el encabezado x-aria-clave. Por eso va con "Verify JWT" apagado.
-// Gemini gratis se queda sin cupo o se cuelga: cada intento tiene límite de tiempo y, si ninguno sirve, clasifica Claude Haiku
-// (centavos al mes; se suma al gasto que muestra la app).
-// Secretos: GEMINI_API_KEY, ANTHROPIC_API_KEY (respaldo), VAPID_PUBLIC y VAPID_PRIVATE (ya están). Opcional: GEMINI_MODELO, GEMINI_RESPALDO.
+// Solo Gemini gratis: Juan no quiere gastar los créditos de Claude en correos (27 dic). Cada intento tiene límite de tiempo y, si
+// ningún modelo tiene cupo, los correos esperan a la próxima vuelta del script.
+// Secretos: GEMINI_API_KEY, VAPID_PUBLIC y VAPID_PRIVATE (ya están). Opcional: GEMINI_MODELO, GEMINI_RESPALDO.
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import Anthropic from 'npm:@anthropic-ai/sdk';
 import { GoogleGenAI } from 'npm:@google/genai';
 import webpush from 'npm:web-push@3.6.7';
 
@@ -71,11 +70,13 @@ async function modelosGemini(ai: GoogleGenAI) {
     }
   } catch { /* sin lista, solo los fijos */ }
   hallados.sort((a, b) => (parseFloat(b.split('-')[1]) || 0) - (parseFloat(a.split('-')[1]) || 0));
-  modelos = [MODELO, ...fijo, ...hallados.filter((n) => !fijo.includes(n))].slice(0, 4);
+  // dos normales y dos Lite: cada modelo tiene su propio cupo gratis
+  const otros = hallados.filter((n) => !fijo.includes(n)), lite = otros.filter((n) => n.endsWith('-lite'));
+  modelos = [...new Set([MODELO, ...fijo, ...otros.filter((n) => !n.endsWith('-lite')).slice(0, 1), ...lite.slice(0, 2)])];
   return modelos;
 }
 
-async function clasificar(correos: Correo[], cuenta: string, cobrar: (u: Anthropic.Usage) => PromiseLike<unknown>): Promise<Clase[]> {
+async function clasificar(correos: Correo[], cuenta: string): Promise<Clase[]> {
   const ai = new GoogleGenAI({ apiKey: Deno.env.get('GEMINI_API_KEY')! });
   const texto = correos.map((c) => [
     `id: ${c.id}`, `cuenta: ${cuenta}`, `de: ${c.de}`, `asunto: ${c.asunto}`,
@@ -87,7 +88,7 @@ async function clasificar(correos: Correo[], cuenta: string, cobrar: (u: Anthrop
   let ultimo: unknown;
   const empezo = Date.now();
   for (const m of await modelosGemini(ai)) {
-    if (Date.now() - empezo > 45_000) break; // la función se corta a los 150 s: hay que dejarle tiempo a Claude
+    if (Date.now() - empezo > 90_000) break; // la función se corta a los 150 s
     try {
       const r = await conLimite(ai.models.generateContent({
         model: m,
@@ -97,15 +98,7 @@ async function clasificar(correos: Correo[], cuenta: string, cobrar: (u: Anthrop
       return leer(r.text || '');
     } catch (e) { ultimo = e; console.warn('gemini', m, String(e).slice(0, 120)); }
   }
-  if (!Deno.env.get('ANTHROPIC_API_KEY')) throw ultimo;
-  const claude = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY'), timeout: 60_000, maxRetries: 0 });
-  const r = await claude.messages.create({
-    model: 'claude-haiku-5-5', max_tokens: 12000, thinking: { type: 'adaptive' }, output_config: { effort: 'low' },
-    system: PROMPT, messages: [{ role: 'user', content: texto }],
-  } as Anthropic.MessageCreateParamsNonStreaming);
-  await cobrar(r.usage);
-  console.log('correo con Claude:', correos.length, 'correos');
-  return leer(r.content.map((b) => (b.type === 'text' ? b.text : '')).join(''));
+  throw ultimo;
 }
 
 async function avisar(uid: string, titulo: string, texto: string) {
@@ -165,11 +158,7 @@ Deno.serve(async (req) => {
 
   let clases: Clase[] = [];
   if (nuevos.length) {
-    try { clases = await clasificar(nuevos, `${nombre}${propia ? ' (de Juan)' : ' (NO es de Juan)'}`, async (u) => {
-      // millonésimas de dólar de Haiku: 0,1 por token que entra y 0,5 por token que sale
-      const { error } = await sb.rpc('nexo_sumar', { p_clave: `gasto-${uid}-${new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 7)}`, p_n: Math.round(u.input_tokens * 0.1 + u.output_tokens * 0.5) });
-      if (error) console.error('gasto', error.message);
-    }); }
+    try { clases = await clasificar(nuevos, `${nombre}${propia ? ' (de Juan)' : ' (NO es de Juan)'}`); }
     catch (e) { console.error('correo sin clasificar', String(e).slice(0, 300)); return json({ reintentar: true, error: 'La IA no respondió; se intenta en la próxima vuelta', recuperar, modo }, 200); }
   }
   const porId = new Map(clases.map((c) => [String(c.id), c]));
