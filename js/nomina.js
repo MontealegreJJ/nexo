@@ -1,6 +1,7 @@
 // Nómina: leer desprendibles (PDF), sueldo promedio, novedades y recordatorios.
 // El PDF se lee en el propio celular con pdf.js; el archivo no sale del dispositivo.
 import { iso, hoy, periodoDe, moverPeriodo, sum, sinTildes, fechaDia, diasEntre, sumarDias, aFecha } from './util.js';
+import { novedadHoras, revisar } from './horas.js';
 
 // ---------- leer el PDF ----------
 const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/';
@@ -513,7 +514,8 @@ export function sueldoMes(D, per) {
 
 // ¿Qué cambió en este desprendible frente a los anteriores?
 export function novedades(D, d) {
-  const out = [];
+  const out = [], hs = novedadHoras(D, d);
+  if (hs) out.push(hs);
   const A = ajustesNomina(D);
   const antes = (D.desprendibles || []).filter((x) => x.id !== d.id && x.fechaPago < d.fechaPago).sort((a, b) => b.fechaPago.localeCompare(a.fechaPago)).slice(0, 6);
   const f = (n) => '$' + Math.round(n).toLocaleString('es-CO');
@@ -575,7 +577,7 @@ export function deDescarga(D, lineas) {
 export function avisoDesprendible(D, d) {
   const n = novedades(D, d).filter((x) => x.nivel === 'amarillo'), dia = `${Number(d.fechaPago.slice(8))}/${Number(d.fechaPago.slice(5, 7))}`;
   return n.length ? { titulo: `Revisa tu pago del ${dia}`, texto: n.slice(0, 2).map((x) => x.texto).join(' ') + (n.length > 2 ? ` Y ${n.length - 2} más.` : '') }
-    : { titulo: `Ya leí tu desprendible del ${dia}`, texto: `Te llegaron $${Math.round(d.neto).toLocaleString('es-CO')} y todo se ve normal.` };
+    : { titulo: `Ya leí tu desprendible del ${dia}`, texto: `Te llegaron $${Math.round(d.neto).toLocaleString('es-CO')} y todo se ve normal.${revisar(D, d).estado === 'bien' ? ' Las horas nocturnas y dominicales están completas.' : ''}` };
 }
 /** Recordatorios para bajar el desprendible: el día de pago y, si sigue faltando, tres días después. */
 export function avisosNomina(D, dias = 35) {

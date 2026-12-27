@@ -4,6 +4,7 @@
 import { aFecha, iso, hoy, diasMes, fechaDia, periodo, periodoDe, sumarMeses, moverPeriodo, diasEntre, sum } from './util.js';
 import { categoria, BOLSILLOS } from './store.js';
 import { sueldoMes, pagosPendientes, novedades } from './nomina.js';
+import { porContestar } from './horas.js';
 
 export const tasaMensual = (ea) => Math.pow(1 + (Number(ea) || 0) / 100, 1 / 12) - 1;
 
@@ -196,6 +197,8 @@ export function alertas(D) {
   for (const p of pagosPendientes(D)) {
     out.push({ nivel: p.dias >= 3 ? 'amarillo' : 'info', ir: '#nomina', texto: p.dias === 0 ? 'Hoy es día de pago: descarga el desprendible en el PC y yo lo leo (o súbelo en Nómina).' : `Falta subir el desprendible del pago del ${Number(p.fecha.slice(8))}/${Number(p.fecha.slice(5, 7))} (hace ${p.dias} ${p.dias === 1 ? 'día' : 'días'}).` });
   }
+  const sin = (D.ajustes.nomina?.activo || (D.desprendibles || []).length) && porContestar(D);
+  if (sin) out.push({ nivel: 'info', ir: `#salida/${sin.id}`, texto: '¿Saliste a la hora en tu último turno? Si no, dime a qué hora, para revisar que te lo paguen.' });
   const ultimo = [...(D.desprendibles || [])].sort((a, b) => b.fechaPago.localeCompare(a.fechaPago))[0];
   if (ultimo && diasEntre(ultimo.fechaPago, h) <= 20 && !ultimo.revisado) {
     for (const n of novedades(D, ultimo).filter((n) => n.nivel === 'amarillo')) out.push({ ...n, ir: '#nomina' });

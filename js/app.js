@@ -3,6 +3,7 @@ import * as S from './store.js';
 import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO, COLORES_TARJETA, categoria } from './store.js';
 import { plata, plataCorta, hoy, nombreMes, fechaBonita, fechaRelativa, moverPeriodo, diasEntre, diasMes, esc, sum, periodoDe, sinTildes, mesCorto, uid, sumarDias, dudoso, msDeVoz, reglasDictado } from './util.js';
 import * as N from './nomina.js';
+import * as H from './horas.js';
 import { guardarArchivo, borrarArchivo, borrarArchivos, abrirArchivo } from './archivos.js';
 import * as F from './finanzas.js';
 import * as Nube from './nube.js';
@@ -52,7 +53,7 @@ function ruta() {
 // hacia un lado y la nueva entra por el otro (como deslizar); hacia Aria se acerca desde el orbe.
 ponerTema(S.get().ajustes.tema); // antes de dibujar nada, para que no se vea el dorado un momento
 const cosmos = iniciarCosmos($('#cosmos'));
-const GRUPO = { tarjeta: 'tarjetas', deuda: 'deudas', ajustes: 'plan', nomina: 'plan', resumen: 'semana', correo: 'inicio', extracto: 'inicio', reportes: 'plan' };
+const GRUPO = { tarjeta: 'tarjetas', deuda: 'deudas', ajustes: 'plan', nomina: 'plan', salida: 'plan', resumen: 'semana', correo: 'inicio', extracto: 'inicio', reportes: 'plan' };
 const ORDEN = ['inicio', 'semana', 'domicilios', 'moto', 'salud', 'movimientos', 'tarjetas', 'deudas', 'plan', 'chat'];
 const ANIMS = ['sale', 'sale-izq', 'sale-der', 'aterriza', 'entra', 'entra-der', 'entra-izq'];
 let salto = null; // dónde tocaste (para que Aria se abra desde el orbe)
@@ -126,7 +127,7 @@ function pintar(viaje) {
   const { r, id, q } = ruta();
   if (r === 'aria' && q.get('t')) { const t = q.get('t'); history.replaceState(null, '', '#aria'); render(); ariaEnviar(t); return; }
   if (r === 'nuevo' || r === 'voz') { history.replaceState(null, '', '#inicio'); render(); hojaMovimiento({ linea: q.get('t') || '', voz: r === 'voz' }); return; }
-  const vistas = { inicio: vInicio, movimientos: vMovimientos, tarjetas: vTarjetas, tarjeta: vTarjeta, deudas: vDeudas, deuda: vDeuda, plan: vPlan, ajustes: vAjustes, nomina: vNomina, semana: vSemana, aria: vAria, chat: vChat, domicilios: vDomicilios, moto: vMoto, salud: vSalud, resumen: vResumen, correo: vCorreo, extracto: vExtracto, reportes: vReportes, tablero: vTablero };
+  const vistas = { inicio: vInicio, movimientos: vMovimientos, tarjetas: vTarjetas, tarjeta: vTarjeta, deudas: vDeudas, deuda: vDeuda, plan: vPlan, ajustes: vAjustes, nomina: vNomina, salida: vSalida, semana: vSemana, aria: vAria, chat: vChat, domicilios: vDomicilios, moto: vMoto, salud: vSalud, resumen: vResumen, correo: vCorreo, extracto: vExtracto, reportes: vReportes, tablero: vTablero };
   const f = vistas[r] || vInicio;
   const nueva = r !== pintar.ultima || id !== pintar.ultimoId;
   const y = nueva ? 0 : window.scrollY;
@@ -1378,6 +1379,7 @@ function vNomina() {
   </section>
   ${nov.length ? `<section class="card"><h3>Novedades del último pago</h3><div class="alertas">${nov.map((n) => `<div class="alerta ${n.nivel}">${ic(n.nivel === 'info' ? 'info' : 'alerta')}<span>${esc(n.texto)}</span></div>`).join('')}</div>
     ${ultimo.revisado ? '' : `<button class="btn chico" data-nom-revisado="${ultimo.id}">${ic('check')} Ya lo revisé, quitar el aviso</button>`}</section>` : ''}
+  ${cardHoras(D)}
   ${E.conceptos.length ? `<section class="card"><h3>Así se arma tu sueldo</h3><p class="muted chico">Promedio por pago, con los desprendibles que traen el detalle</p>
     ${dev.slice(0, 10).map((c) => `<div class="concepto"><span>${esc(c.nombre)}</span><b>${plata(c.porPago)}</b></div>`).join('')}
     ${ded.length ? `<h3 class="sub">Descuentos</h3>${ded.slice(0, 10).map((c) => `<div class="concepto"><span>${esc(c.nombre)}</span><b>−${plata(c.porPago)}</b></div>`).join('')}` : ''}
@@ -1395,6 +1397,53 @@ function vNomina() {
     <div class="botones"><a class="btn" target="_blank" rel="noopener" href="${esc(N.enlaceGoogleCalendar(D, urlNomina()))}">${ic('plan')} Google Calendar</a><button class="btn" data-nom-ics>${ic('descargar')} Otro calendario</button></div>
   </section>`;
 }
+
+// Horas nocturnas, dominicales y festivas: lo que debe venir en el próximo pago y lo que va de esta quincena
+const enHoras = (n) => `${String(Math.round(n * 100) / 100).replace('.', ',')} h`;
+const horaTurno = (t) => T.rango(T.hm(t.iniReal || t.ini), T.hm(t.finReal || t.fin));
+function cardHoras(D) {
+  if (!(D.turnos || []).length) return '';
+  const h = hoy(), esta = H.quincenaDeFecha(h), antes = H.quincenaDeFecha(sumarDias(esta.desde, -1));
+  const yaPago = (q) => D.desprendibles.some((d) => H.quincenaDe(d.fechaPago).desde === q.desde);
+  const parte = (q, titulo) => {
+    const hasta = q.hasta < h ? q.hasta : sumarDias(h, -1), x = H.sumar(D, q.desde, hasta), v = H.valorDe(D, x, q.desde), ts = H.turnosEntre(D, q.desde, hasta);
+    return `<h3 class="sub">${titulo}</h3><p class="muted chico">Turnos ${H.nombreQuincena(q)}${q.hasta >= h ? ', hasta ayer' : ''}</p>
+      ${Object.keys(H.TIPOS_HORA).filter((k) => x[k] || k === 'noct').map((k) => `<div class="concepto"><span>Horas ${H.TIPOS_HORA[k]}</span><b>${enHoras(x[k])}</b></div>`).join('')}
+      ${v ? `<div class="concepto"><span>Deben pagarte por esos recargos</span><b>≈ ${plata(v)}</b></div>` : ''}
+      ${ts.length ? `<details><summary>Ver los ${ts.length} turnos y corregir horas</summary><div class="lista">${ts.map((t) => `<a class="item" href="#salida/${t.id}"><span class="txt"><b>${fechaBonita(t.fecha, { dia: true })}</b><small>${horaTurno(t)}${H.festivo(t.fecha) ? ' · festivo' : ''}${t.finReal || t.iniReal ? ' · hora real' : ''}</small></span></a>`).join('')}</div></details>` : ''}`;
+  };
+  const ultimo = [...D.desprendibles].sort((a, b) => b.fechaPago.localeCompare(a.fechaPago))[0], r = ultimo && H.revisar(D, ultimo);
+  return `<section class="card" id="card-horas"><h3>Tus horas nocturnas y dominicales</h3>
+    <p class="muted chico">Domino's paga estos recargos una quincena después. Cuando llegue el desprendible los comparo solo.</p>
+    ${yaPago(antes) ? '' : parte(antes, `Deben venir en el pago del ${fechaBonita(antes.pago)}`)}
+    ${parte(esta, `Van para el pago del ${fechaBonita(esta.pago)}`)}
+    ${r?.estado === 'sin_horario' ? `<p class="muted chico">El pago del ${fechaBonita(ultimo.fechaPago)} trae las horas ${H.nombreQuincena(r)}. No tengo tu horario completo de esos días, así que no las pude contar.</p>` : ''}
+  </section>`;
+}
+
+// "¿Saliste a las 11?": se llega desde el aviso, desde Inicio o desde Nómina
+function vSalida(id) {
+  const D = S.get(), t = D.turnos.find((x) => x.id === id) || H.porContestar(D), volver = `<a class="volver" href="#nomina">${ic('atras')} Nómina</a>`;
+  if (!t) return `${volver}<section class="card"><p class="muted">No tienes turnos por confirmar.</p></section>`;
+  const fin = T.hm(t.fin), op = [15, 30, 45, 60].map((n) => { const m = (fin + n) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; });
+  return `${volver}<h2 class="titulo">¿A qué hora saliste?</h2>
+  <section class="card" id="salida" data-id="${t.id}"><p><b>${fechaBonita(t.fecha, { dia: true })}</b> · turno de ${T.rango(T.hm(t.ini), T.hm(t.fin))}</p>
+    <button class="btn primario grande-btn" data-salio="${t.fin}">A la hora: ${T.hora12(fin)}</button>
+    <div class="botones">${op.map((o) => `<button class="btn" data-salio="${o}">${T.hora12(T.hm(o))}</button>`).join('')}</div>
+    <div class="dos"><div class="campo"><label for="sa-ini">Entré a las</label><input type="time" id="sa-ini" value="${esc(t.iniReal || t.ini)}"></div>
+    <div class="campo"><label for="sa-fin">Salí a las</label><input type="time" id="sa-fin" value="${esc(t.finReal || t.fin)}"></div></div>
+    <button class="btn" data-salio="">Guardar estas horas</button>
+  </section>`;
+}
+montar.salida = () => $$('[data-salio]').forEach((b) => (b.onclick = () => {
+  const t = S.get().turnos.find((x) => x.id === $('#salida').dataset.id), ini = $('#sa-ini').value, fin = b.dataset.salio || $('#sa-fin').value;
+  if (!t || !ini || !fin) { toast('Pon las dos horas'); return; }
+  const largo = (T.hm(fin) - T.hm(ini) + 1440) % 1440;
+  if (!largo || largo > 14 * 60) { toast('Esas horas no me cuadran: revísalas'); return; }
+  S.guardarTurno({ ...t, iniReal: ini !== t.ini ? ini : null, finReal: fin !== t.fin ? fin : null, salidaOk: true });
+  toast(`Anotado: saliste a las ${T.hora12(T.hm(fin))}`);
+  location.hash = '#nomina';
+}));
 
 montar.nomina = () => {
   const inp = $('#nom-archivo');
@@ -1779,7 +1828,7 @@ function hojaHorario(lunes) {
         const [ini, fin] = v.split('-');
         if (!ini || !fin) continue;
         const antes = actual[d.dataset.f];
-        lista.push({ fecha: d.dataset.f, ini, fin, ...(antes && antes.ini === ini && antes.fin === fin && antes.finReal ? { finReal: antes.finReal } : {}) });
+        lista.push({ fecha: d.dataset.f, ini, fin, ...(antes && antes.ini === ini && antes.fin === fin ? { finReal: antes.finReal || null, iniReal: antes.iniReal || null, salidaOk: !!antes.salidaOk } : {}) });
       }
       S.guardarTurnosSemana(fechas, lista);
       cerrarHoja();
@@ -1849,7 +1898,7 @@ function hojaBloque(x) {
       picap: () => { hecho(); cerrarHoja(); setTimeout(() => hojaMovimiento({ linea: 'picap ' }), 260); },
       saltar: () => { S.marcarHecho({ fecha: x.fecha, a: 0, b: 0, tipo: x.tipo, tareaId: x.tareaId || null, salto: true, titulo: x.titulo }); cerrarHoja(); toast('Listo, lo paso a otro día'); },
       deshacer: () => { S.quitarHecho(x.hecho); cerrarHoja(); },
-      salida: () => { const t = D.turnos.find((y) => y.id === x.ref); const v = hj.querySelector('#hb-fin').value; if (t) S.guardarTurno({ ...t, finReal: v && v !== t.fin ? v : null }); cerrarHoja(); toast('Hora de salida guardada'); },
+      salida: () => { const t = D.turnos.find((y) => y.id === x.ref); const v = hj.querySelector('#hb-fin').value; if (t) S.guardarTurno({ ...t, finReal: v && v !== t.fin ? v : null, salidaOk: true }); cerrarHoja(); toast('Hora de salida guardada'); },
       horario: () => { cerrarHoja(); setTimeout(() => hojaHorario(T.lunesDe(x.fecha)), 230); },
       'borrar-turno': () => { if (confirm('¿Quitar este turno?')) { S.borrarTurno(x.ref); cerrarHoja(); } },
       evento: () => { cerrarHoja(); setTimeout(() => formEvento(D.eventos.find((e) => e.id === x.ref)), 230); },

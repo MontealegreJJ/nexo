@@ -5,6 +5,7 @@ import { avisosProximos } from './finanzas.js';
 import { sugerencia } from './agenda.js';
 import { avisosMoto } from './moto.js';
 import { avisosNomina } from './nomina.js';
+import { avisosHoras } from './horas.js';
 
 const DIA = 1440;
 const dos = (n) => String(n).padStart(2, '0');
@@ -446,5 +447,5 @@ export function leerHorario(lineas, { nombre = 'MENDOZA' } = {}) {
 }
 
 export function avisosTodos(D) {
-  return [...avisosProximos(D), ...avisosTiempo(D), ...avisosMoto(D), ...avisosNomina(D), ...avisoDomingo()].sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.turno === b.turno ? 0 : a.turno === 'manana' ? -1 : 1));
+  return [...avisosProximos(D), ...avisosTiempo(D), ...avisosMoto(D), ...avisosNomina(D), ...avisosHoras(D), ...avisoDomingo()].sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.turno === b.turno ? 0 : a.turno === 'manana' ? -1 : 1));
 }
