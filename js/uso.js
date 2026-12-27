@@ -3,7 +3,7 @@
 import { esc } from './util.js';
 
 // ---- copia ----
-// x: { gastado, recarga, sinSaldo, usados, limite, hoy } (dólares, dólares, sí o no, y créditos del mes, del plan y de hoy)
+// x: { gastado, recarga, sinSaldo, usados, limite, hoy, renueva } (dólares, dólares, sí o no; créditos del mes, del plan y de hoy; segundos)
 export function estadoUso(x) {
   const nivel = (p) => (p <= 0 ? 'rojo' : p <= 0.2 ? 'amarillo' : '');
   const num = (n) => typeof n === 'number' && isFinite(n);
@@ -15,8 +15,11 @@ export function estadoUso(x) {
   if (num(x.usados) && x.limite > 0) {
     const queda = Math.max(0, x.limite - x.usados), p = queda / x.limite;
     r.voz = { queda, p, nivel: nivel(p) };
-    const cuota = Math.round(x.limite / 30), va = x.hoy || 0; // el plan es por mes: lo de un día es la treintava parte
-    r.hoy = { va, cuota, nivel: va >= cuota * 0.8 ? 'amarillo' : '' };
+    // lo de hoy: lo que quedaba al empezar el día, repartido entre los días que faltan para que se renueve (con hoy)
+    const seg = Date.now() / 1000, empezo = Math.floor((seg - 18000) / 86400) * 86400 + 18000; // medianoche en Colombia
+    const dias = x.renueva > seg ? Math.max(1, Math.ceil((x.renueva - empezo) / 86400)) : 30;
+    const va = x.hoy || 0, cuota = Math.round((queda + va) / dias);
+    r.hoy = { va, cuota, manana: dias > 1 ? Math.round(queda / (dias - 1)) : 0, nivel: va >= cuota * 0.8 ? 'amarillo' : '' };
   }
   return r;
 }
@@ -26,7 +29,7 @@ export function alertasUso(x) {
   const c = e.claude && paso(e.claude.p), v = e.voz && paso(e.voz.p);
   if (e.claude && c !== null) res.push({ id: `claude${c}`, titulo: c ? 'Te queda poco saldo de Claude' : 'Se acabó el saldo de Claude', texto: c ? `Quedan ${us(e.claude.queda)} de ${us(x.recarga)}.` : 'Aria sigue con Gemini, que es gratis, hasta que recargues.' });
   if (e.voz && v !== null) res.push({ id: `voz${v}`, titulo: v ? 'Te quedan pocos créditos de voz' : 'Se acabaron los créditos de voz', texto: v ? `Quedan ${n(e.voz.queda)} de ${n(x.limite)} de este mes.` : 'Aria sigue con la voz del celular hasta que se renueven.' });
-  else if (e.hoy && e.hoy.va >= e.hoy.cuota) res.push({ id: 'hoy', titulo: 'Ya usaste la voz de hoy', texto: `Van ${n(e.hoy.va)} créditos y lo ideal son ${n(e.hoy.cuota)} al día. Aria sigue hablando, pero a este ritmo el mes no alcanza.` });
+  else if (e.hoy && e.hoy.va > 0 && e.hoy.va >= e.hoy.cuota) res.push({ id: 'hoy', titulo: 'Ya usaste la voz de hoy', texto: `Van ${n(e.hoy.va)} créditos y hoy te tocaban ${n(e.hoy.cuota)}. Aria sigue hablando${e.hoy.manana ? `; si paras aquí, desde mañana te tocan ${n(e.hoy.manana)} al día` : ''}.` });
   return res;
 }
 // ---- fin de la copia ----
@@ -34,7 +37,7 @@ export function alertasUso(x) {
 /** De lo que contestan las funciones "aria" y "voz" a lo que piden las de arriba. */
 export function datosUso(saldo, recarga) {
   const ia = saldo?.ia || {}, vz = saldo?.voz || {};
-  return { gastado: ia.claude ? (ia.gasto?.total || 0) / 1e6 : null, recarga: Number(recarga) || 5, sinSaldo: !!ia.sinSaldo, usados: vz.usados, limite: vz.limite, hoy: vz.hoy };
+  return { gastado: ia.claude ? (ia.gasto?.total || 0) / 1e6 : null, recarga: Number(recarga) || 5, sinSaldo: !!ia.sinSaldo, usados: vz.usados, limite: vz.limite, hoy: vz.hoy, renueva: vz.renueva };
 }
 const mil = (n) => Math.round(n).toLocaleString('es-CO');
 export const dolar = (n) => 'US$' + (Number(n) || 0).toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });

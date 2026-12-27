@@ -2807,13 +2807,6 @@ window.addEventListener('storage', (e) => { // hablaste con Aria en la otra vent
 // Saldo de cada servicio. Google y Anthropic no dicen por API cuánto queda: se muestra lo usado hoy;
 // ElevenLabs sí dice cuántos caracteres quedan este mes (unos 1.000 caracteres = 1 minuto de voz).
 const dolares = (micro) => `US$${((micro || 0) / 1e6).toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: (micro || 0) < 1e5 ? 4 : 2 })}`;
-// ¿a este ritmo alcanzan los créditos de voz hasta que se renueven? (mes de 30 días; los primeros 3 no dicen nada)
-function ritmoVoz(usados, limite, renueva) {
-  const faltan = renueva ? (renueva * 1000 - Date.now()) / 864e5 : 0, van = 30 - faltan;
-  if (!(faltan > 0) || van < 3 || !usados) return '';
-  const dias = (limite - usados) / (usados / van);
-  return dias >= faltan ? ' Al ritmo que vas, te alcanzan.' : ` <b>Al ritmo que vas, se acaban en ${Math.max(1, Math.round(dias))} días.</b>`;
-}
 function vSaldo(r) {
   const l = Nube.usoLocal();
   const n = (x) => Number(x || 0).toLocaleString('es-CO');
@@ -2826,10 +2819,10 @@ function vSaldo(r) {
   let voz = '…', barraVoz = '';
   if (vz.error) voz = esc(vz.error);
   else if (vz.limite) {
-    const queda = Math.max(0, vz.limite - vz.usados);
+    const queda = Math.max(0, vz.limite - vz.usados), hv = Uso.estadoUso(Uso.datosUso(r)).hoy;
     const renueva = vz.renueva ? ` Se renueva el ${fechaBonita(new Date(vz.renueva * 1000 - 5 * 3600e3).toISOString().slice(0, 10))}.` : '';
     voz = queda < 200 ? `<b>Se acabó por este mes:</b> quedan ${n(queda)} de ${n(vz.limite)} caracteres y una frase gasta más de 100. Mientras tanto habla la voz del celular.${renueva}`
-      : `Quedan ${n(queda)} de ${n(vz.limite)} créditos (unos ${n(Math.round(queda / 20) / 10)} min de voz).${renueva} Hoy van ${n(vz.hoy)} de ${n(vz.limite / 30)}.${ritmoVoz(vz.usados, vz.limite, vz.renueva)}`;
+      : `Quedan ${n(queda)} de ${n(vz.limite)} créditos (unos ${n(Math.round(queda / 20) / 10)} min de voz).${renueva} Hoy van ${n(hv?.va)} de los ${n(hv?.cuota)} que te tocan hoy; lo que no gastes se reparte entre los otros días.`;
     barraVoz = barra(queda / vz.limite, queda / vz.limite < 0.15 ? 'var(--amarillo)' : '');
   }
   return `<div class="lista">

@@ -21,14 +21,14 @@ const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { sta
 
 type Aviso = { id?: string; fecha?: string; turno?: string; titulo: string; texto: string; url?: string };
 
-type Uso = { gastado: number; recarga: number; sinSaldo: boolean; usados: number; limite: number; hoy: number };
+type Uso = { gastado: number; recarga: number; sinSaldo: boolean; usados: number; limite: number; hoy: number; renueva: number };
 type Queda = { queda: number; p: number; nivel: string };
 // Copia de js/uso.js (si cambia allá, cambia aquí)
-// x: { gastado, recarga, sinSaldo, usados, limite, hoy } (dólares, dólares, sí o no, y créditos del mes, del plan y de hoy)
+// x: { gastado, recarga, sinSaldo, usados, limite, hoy, renueva } (dólares, dólares, sí o no; créditos del mes, del plan y de hoy; segundos)
 function estadoUso(x: Uso) {
   const nivel = (p: number) => (p <= 0 ? 'rojo' : p <= 0.2 ? 'amarillo' : '');
   const num = (n: unknown): n is number => typeof n === 'number' && isFinite(n);
-  const r: { claude: Queda | null; voz: Queda | null; hoy: { va: number; cuota: number; nivel: string } | null } = { claude: null, voz: null, hoy: null };
+  const r: { claude: Queda | null; voz: Queda | null; hoy: { va: number; cuota: number; manana: number; nivel: string } | null } = { claude: null, voz: null, hoy: null };
   if (num(x.gastado) && x.recarga > 0) {
     const queda = x.sinSaldo ? 0 : Math.max(0, x.recarga - x.gastado), p = queda / x.recarga;
     r.claude = { queda, p, nivel: nivel(p) };
@@ -36,8 +36,11 @@ function estadoUso(x: Uso) {
   if (num(x.usados) && x.limite > 0) {
     const queda = Math.max(0, x.limite - x.usados), p = queda / x.limite;
     r.voz = { queda, p, nivel: nivel(p) };
-    const cuota = Math.round(x.limite / 30), va = x.hoy || 0; // el plan es por mes: lo de un día es la treintava parte
-    r.hoy = { va, cuota, nivel: va >= cuota * 0.8 ? 'amarillo' : '' };
+    // lo de hoy: lo que quedaba al empezar el día, repartido entre los días que faltan para que se renueve (con hoy)
+    const seg = Date.now() / 1000, empezo = Math.floor((seg - 18000) / 86400) * 86400 + 18000; // medianoche en Colombia
+    const dias = x.renueva > seg ? Math.max(1, Math.ceil((x.renueva - empezo) / 86400)) : 30;
+    const va = x.hoy || 0, cuota = Math.round((queda + va) / dias);
+    r.hoy = { va, cuota, manana: dias > 1 ? Math.round(queda / (dias - 1)) : 0, nivel: va >= cuota * 0.8 ? 'amarillo' : '' };
   }
   return r;
 }
@@ -47,7 +50,7 @@ function alertasUso(x: Uso): Aviso[] {
   const c = e.claude && paso(e.claude.p), v = e.voz && paso(e.voz.p);
   if (e.claude && c !== null) res.push({ id: `claude${c}`, titulo: c ? 'Te queda poco saldo de Claude' : 'Se acabó el saldo de Claude', texto: c ? `Quedan ${us(e.claude.queda)} de ${us(x.recarga)}.` : 'Aria sigue con Gemini, que es gratis, hasta que recargues.' });
   if (e.voz && v !== null) res.push({ id: `voz${v}`, titulo: v ? 'Te quedan pocos créditos de voz' : 'Se acabaron los créditos de voz', texto: v ? `Quedan ${n(e.voz.queda)} de ${n(x.limite)} de este mes.` : 'Aria sigue con la voz del celular hasta que se renueven.' });
-  else if (e.hoy && e.hoy.va >= e.hoy.cuota) res.push({ id: 'hoy', titulo: 'Ya usaste la voz de hoy', texto: `Van ${n(e.hoy.va)} créditos y lo ideal son ${n(e.hoy.cuota)} al día. Aria sigue hablando, pero a este ritmo el mes no alcanza.` });
+  else if (e.hoy && e.hoy.va > 0 && e.hoy.va >= e.hoy.cuota) res.push({ id: 'hoy', titulo: 'Ya usaste la voz de hoy', texto: `Van ${n(e.hoy.va)} créditos y hoy te tocaban ${n(e.hoy.cuota)}. Aria sigue hablando${e.hoy.manana ? `; si paras aquí, desde mañana te tocan ${n(e.hoy.manana)} al día` : ''}.` });
   return res;
 }
 
@@ -62,7 +65,7 @@ async function avisarUso(user: string, hoy: string) {
   const sinSaldo = Date.now() / 1000 - de('sinsaldo-') < 3600;
   // si el mes de voz ya se renovó y no ha hablado, lo anotado es viejo
   const vieja = de('vozr-') > 0 && de('vozr-') < Date.now() / 1000;
-  const lista = alertasUso({ gastado: gastos.length || sinSaldo ? gastos.reduce((s, f) => s + (f.total || 0), 0) / 1e6 : NaN, recarga, sinSaldo, usados: vieja ? 0 : de('vozu-'), limite: de('vozl-'), hoy: de('vozc-') });
+  const lista = alertasUso({ gastado: gastos.length || sinSaldo ? gastos.reduce((s, f) => s + (f.total || 0), 0) / 1e6 : NaN, recarga, sinSaldo, usados: vieja ? 0 : de('vozu-'), limite: de('vozl-'), hoy: de('vozc-'), renueva: de('vozr-') });
   let n = 0;
   for (const a of lista) {
     const vez = a.id === 'hoy' ? hoy : a.id!.startsWith('claude') ? recarga : `${de('vozr-')}-${de('vozl-')}`;
