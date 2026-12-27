@@ -19,11 +19,11 @@ import { cajaHoy, cajaPorBolsillo, consejoDeseo, consejos, deudaPorPeriodo, esta
 import { puedoGastar, revisarGasto } from './gastos.js';
 import { ordenar, queSeMovio, juntar } from './agenda.js';
 import { registro, confirmar, resumen } from './moto.js';
-import { resumen as saber, sugerencia, verCorreo, verDeseos, verDia, verPlata, costoAria } from './saber.js';
+import { BREVE, HABLA, resumen as saber, sugerencia, verCorreo, verDeseos, verDia, verPlata, costoAria } from './saber.js';
 export const F = { cajaHoy, cajaPorBolsillo, consejoDeseo, consejos, deudaPorPeriodo, estadoTarjeta, resumenMes, saldoDeuda, puedoGastar, revisarGasto };
 export const G = { ordenar, queSeMovio, juntar };
 export const M = { registro, confirmar, resumen };
-export const X = { resumen: saber, sugerencia, verCorreo, verDeseos, verDia, verPlata, costoAria };
+export const X = { BREVE, HABLA, resumen: saber, sugerencia, verCorreo, verDeseos, verDia, verPlata, costoAria };
 export { categoria } from './store.js';
 JS
 "$DENO" bundle --quiet --minify --format esm --platform browser -o app.js "$E"
