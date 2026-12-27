@@ -7,6 +7,7 @@ import * as F from './finanzas.js';
 import * as T from './tiempo.js';
 import * as G from './gastos.js';
 import * as Mo from './moto.js';
+import * as Ap from './aparatos.js';
 
 const DIAS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 const f1 = (n) => Number(n).toFixed(1);
@@ -14,7 +15,7 @@ const cl = (n, a, b) => Math.min(b, Math.max(a, n));
 export const nombreBloque = (x) => (['tarea', 'evento', 'turno', 'comida', 'traslado'].includes(x.tipo) ? x.titulo : T.TIPOS[x.tipo]?.nombre || x.titulo);
 // En el celular los paneles van en tres pestañas; en el PC se ven todos a la vez.
 export const PESTANAS = [['hoy', 'Hoy', 'reloj'], ['plata', 'Plata', 'billetera'], ['yo', 'Yo y la moto', 'corazon']];
-const TAB = { dia: 'hoy', turnos: 'hoy', pagos: 'hoy', aria: 'hoy', sueno: 'yo', moto: 'yo', picap: 'yo' };
+const TAB = { dia: 'hoy', turnos: 'hoy', pagos: 'hoy', aria: 'hoy', sueno: 'yo', moto: 'yo', picap: 'yo', aparatos: 'yo' };
 const tab = (id) => `en-${TAB[id] || 'plata'}`;
 const pan = (id, titulo, ir, cuerpo, clase = '') => `<section class="card pan p-${id} ${tab(id)} ${clase}"><a class="pan-t" href="${ir}"><h3>${titulo}</h3><i>›</i></a>${cuerpo}</section>`;
 const nada = (t) => `<p class="muted chico">${t}</p>`;
@@ -117,6 +118,16 @@ function pMoto({ D }) {
   if (!K && !u) return pan('moto', 'Moto', '#moto', nada('Dile a Aria en cuántos kilómetros va.'), 'medio');
   return pan('moto', 'Moto', '#moto', `<div class="medidores uno"><div>${anillo(a.pct || 0, a.pct !== null ? pct(a.pct) : '—', a.nivel === 'rojo' ? 'var(--rojo)' : a.nivel === 'amarillo' ? 'var(--amarillo)' : undefined)}<small>aceite usado</small></div><div class="izq"><b>${K ? Mo.kmTxt(K.hoy) : ''}</b><small class="${u ? u.nivel : ''}">${u ? `${esc(u.nombre)}: ${esc(u.texto)}` : 'Al día'}</small></div></div>`, 'medio');
 }
+const ICONO = { reloj: 'reloj', celular: 'telefono', casa: 'mic', pc: 'grafico' };
+export function pAparatos({ aparatos }) {
+  const xs = Ap.estado(aparatos).filter((x) => x.estado !== 'nunca');
+  if (!xs.length) return '';
+  const corto = (m) => (m < 60 ? `${Math.max(1, Math.round(m))} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`);
+  const como = (x) => (x.estado === 'prendido' ? 'Prendido' : x.estado === 'apagado' ? `Se apagó hace ${corto(x.min)}` : `Sin señal hace ${corto(x.min)}`);
+  const donde = (x) => { const t = x.donde ? x.donde[0].toUpperCase() + x.donde.slice(1) + (x.desde >= 60 ? `, hace ${corto(x.desde)}` : '') : ''; return x.lat != null ? `<a href="https://www.google.com/maps?q=${Number(x.lat)},${Number(x.lon)}" target="_blank" rel="noopener">${esc(t || 'Ver en el mapa')}</a>` : esc(t); };
+  return `<section class="card pan p-aparatos ${tab('aparatos')}"><h3>Tus aparatos</h3><div class="aps">${xs.map((x) => `<div class="ap ${x.estado}">${ic(ICONO[x.id])}<div><b>${x.nombre}</b><small>${como(x)}</small>${x.donde || x.lat != null ? `<small class="ap-d">${donde(x)}</small>` : ''}</div>
+    ${x.bateria == null ? '' : `<span class="ap-b ${x.bateria <= 15 && !x.cargando ? 'rojo' : x.bateria <= 30 && !x.cargando ? 'amarillo' : ''}">${x.cargando ? ic('rayo') : ''}${x.bateria}%</span>`}</div>`).join('')}</div></section>`;
+}
 function pMes({ R }) {
   const xs = [['Ingresos', R.ingresos, 'var(--verde)'], ['Efectivo, Nequi y cuenta', R.directo], ['Gastos fijos', R.fijosDirectos], ['Tarjetas', R.pagoTarjetas]], max = Math.max(1, ...xs.map((x) => x[1]));
   return pan('mes', 'El mes', '#movimientos', `<div class="flujo">${xs.map(([n, v, c]) => `<div><span>${n}</span><b>${plata(v)}</b>${barra(v / max, c)}</div>`).join('')}</div>
@@ -145,7 +156,7 @@ export function html(X) {
       <a class="m-uso" id="m-uso" href="#ajustes" title="Lo que queda de Claude y de la voz">${X.uso || ''}</a>
       <div class="m-avisos" id="m-avisos">${X.avisos}</div>
       <nav class="m-tabs" id="m-tabs" aria-label="Qué ver">${PESTANAS.map(([k, n, i]) => `<button type="button" data-mtab="${k}" aria-pressed="${k === (X.tab || 'hoy')}">${ic(i)}<span>${n}</span></button>`).join('')}</nav>
-      <div class="m-tiles" id="m-tiles">${pTurnos(X)}${pSueno(X)}${pMoto(X)}</div>
+      <div class="m-tiles" id="m-tiles">${pTurnos(X)}${pSueno(X)}${pMoto(X)}${pAparatos(X)}</div>
     </section>
     <div class="m-col" id="m-der">${pDia(X)}${pTarjetas(X)}${pAria(X)}</div>
     <div class="m-mas" id="m-mas">${pMes(X)}${pPresupuesto(X, X.colorPct)}${pMetas(X)}${pDeudas(X)}${pPicap(X)}${X.ultimos ? pan('ultimos', 'Últimos movimientos', '#movimientos', `<div class="lista">${X.ultimos}</div>`) : ''}</div>

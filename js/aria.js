@@ -3,6 +3,7 @@
 // La conversación es una por día y solo crece (nunca se edita lo ya enviado): así Claude
 // conserva su razonamiento entre turnos y la caché sale barata.
 import { esSaludo } from './saludo.js';
+import * as Ap from './aparatos.js';
 import * as S from './store.js';
 import * as F from './finanzas.js';
 import * as T from './tiempo.js';
@@ -176,6 +177,8 @@ function contexto(texto = '', otros = '') {
   if (u && U.minutos(u) <= 180) partes.push(`Dónde está (GPS del celular): ${U.texto(u)}.`);
   const rev = Rp.porVer();
   if (rev.length) partes.push(`Reportes de fallas que Claude ya revisó y Juan no ha visto (cuéntaselo con tacto si viene al caso): ${rev.slice(0, 3).map((r) => `"${r.texto.slice(0, 80)}" → ${Rp.ESTADOS[r.estado]?.nombre}: ${(r.respuesta || '').slice(0, 160)}`).join('; ')}.`);
+  const aps = Ap.linea(Nube.aparatos());
+  if (aps) partes.push(aps);
   if (otros) partes.push(otros);
   partes.push(Sb.BREVE);
   return partes.join('\n');
@@ -506,6 +509,7 @@ export function cuadrarBolsillos(v) {
 
 // Cada herramienta devuelve { texto (para Claude), accion? (tarjeta que se muestra en el chat) }
 export const EJECUTAR = {
+  ver_aparatos: () => Nube.traerAparatos(),
   async controlar_pc(i) {
     if (enWidgetPC) return hacerPC(i);
     const r = await Nube.mandarOrden('pc', i);
@@ -912,7 +916,7 @@ async function unTurno(texto, { alPaso = () => {}, alEstado = () => {} } = {}) {
   const cer = cerebro();
   const dificil = cer === 'auto' && esDificil(texto);
   // básico, o automático con algo fácil: se intenta aquí mismo, gratis y al instante
-  if (cer === 'basico' || esRuta(texto) || ordenCasa(texto) || esSaludo(texto) || (cer === 'auto' && !dificil && !paraIA(texto))) {
+  if (cer === 'basico' || esRuta(texto) || ordenCasa(texto) || esSaludo(texto) || Ap.pregunta(texto) || (cer === 'auto' && !dificil && !paraIA(texto))) {
     alEstado('pensando');
     let items;
     try { items = await responder(texto, EJECUTAR); } catch (e) { items = [{ de: 'error', texto: 'Algo falló: ' + (e.message || e) }]; }

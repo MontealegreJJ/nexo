@@ -15,7 +15,8 @@ import { directa, dudoso, moverPeriodo, msDeVoz, ordenCasa, paraDecir, partirVoz
 import { novedades, sellar, vivos } from './charla.js';
 import { registro, confirmar, resumen } from './moto.js';
 import { BREVE, HABLA } from './habla.js';
-export const U = { BREVE, HABLA, directa, dudoso, moverPeriodo, msDeVoz, ordenCasa, paraDecir, partirVoz, reglasDictado, novedades, sellar, vivos };
+import { linea as aparatos, pregunta, responder } from './aparatos.js';
+export const U = { aparatos, pregunta, responder, BREVE, HABLA, directa, dudoso, moverPeriodo, msDeVoz, ordenCasa, paraDecir, partirVoz, reglasDictado, novedades, sellar, vivos };
 export const M = { registro, confirmar, resumen }; // va aquí porque app.js ya no tiene espacio
 JS
 cat > "$E" <<'JS'

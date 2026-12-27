@@ -50,6 +50,10 @@ object Api {
     /** POST a la función. Bloquea: llamarla fuera del hilo principal. */
     fun pedir(ctx: Context, cuerpo: JSONObject): Respuesta = post(ctx, URL_WIDGET, cuerpo, 30_000)
 
+    /** Cómo está este aparato (Aparato.kt). Bloquea. */
+    fun contarEstado(ctx: Context, j: JSONObject): Respuesta = post(ctx, URL_WIDGET, j, 15_000)
+    fun aparato(ctx: Context) = soy(ctx)
+
     /** Le habla a Aria (la misma de la función del reloj, con la llave de este celular). Bloquea. */
     fun hablar(ctx: Context, texto: String): Respuesta =
         post(ctx, URL_RELOJ, JSONObject().put("accion", "hablar").put("texto", texto).put("puede", PUEDE).put("soy", soy(ctx)), 90_000)

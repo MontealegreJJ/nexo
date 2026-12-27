@@ -5,6 +5,10 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- para que Aria sepa dónde está este aparato, solo si Juan da el permiso (Aparato.kt) -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <!-- solo si el reloj no trae la pantalla de dictado de Google: se escucha con SpeechRecognizer -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 

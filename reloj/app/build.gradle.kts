@@ -11,8 +11,8 @@ android {
         applicationId = "co.aria.reloj"
         minSdk = 30          // Wear OS 3 o más nuevo (el Galaxy Watch8 trae Wear OS 6)
         targetSdk = 34
-        versionCode = 6
-        versionName = "1.5"
+        versionCode = 7
+        versionName = "1.6"
     }
     buildTypes {
         release { isMinifyEnabled = false }
@@ -26,6 +26,7 @@ android {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
     implementation("androidx.wear.tiles:tiles:1.4.1")
     implementation("androidx.wear.protolayout:protolayout:1.2.1")
     implementation("com.google.guava:guava:33.3.1-android")

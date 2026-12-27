@@ -18,7 +18,7 @@ class Actualizar(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
 
     override suspend fun doWork(): Result {
         val ctx = applicationContext
-        if (Api.vinculado(ctx)) traer(ctx)
+        if (Api.vinculado(ctx)) { traer(ctx); withContext(Dispatchers.IO) { Aparato.contar(ctx, Api.aparato(ctx)) } }
         AriaWidget.pintar(ctx)
         return Result.success()   // sin reintentos: la próxima vuelta llega en 15 min
     }

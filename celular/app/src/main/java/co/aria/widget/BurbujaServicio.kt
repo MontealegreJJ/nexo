@@ -141,7 +141,7 @@ class BurbujaServicio : Service() {
             NotificationChannel("burbuja", "Burbuja de Aria", NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) })
         val abrir = PendingIntent.getActivity(this, 20, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val fuera = PendingIntent.getBroadcast(this, 21, Intent(this, BurbujaArranque::class.java).setAction(QUITAR), PendingIntent.FLAG_IMMUTABLE)
-        return Notification.Builder(this, "burbuja").setSmallIcon(R.drawable.ic_burbuja).setContentTitle(if (Api.esCasa(this)) "Aria espera dos aplausos" else "La burbuja de Aria está puesta")
+        return Notification.Builder(this, "burbuja").setSmallIcon(R.drawable.ic_burbuja).setContentTitle(if (Api.esCasa(this)) "Aria espera dos aplausos o que le digas “Hola Aria”" else "La burbuja de Aria está puesta")
             .setContentText(if (Api.esCasa(this)) "El audio no se guarda ni sale del celular." else null)
             .setContentIntent(abrir).setOngoing(true)
             .addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_burbuja), "Quitar", fuera).build()).build()

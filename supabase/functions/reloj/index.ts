@@ -797,8 +797,9 @@ Deno.serve(async (req) => {
   const pasos: string[] = []; let t0 = Date.now(); const marca = (n: string) => { pasos.push(`${n} ${Date.now() - t0}`); t0 = Date.now(); };
   let texto = String(body.texto || '').trim().slice(0, 1000);
   if (!texto && !audio) return json({ error: 'No te escuché' }, 400);
-  const [{ data: fila }, { data: av }] = await Promise.all([
+  const [{ data: fila }, { data: aps }, { data: av }] = await Promise.all([
     sb.from('nexo_datos').select('datos').eq('user_id', user).maybeSingle(),
+    sb.from('nexo_aparatos').select().eq('user_id', user),
     sb.from('nexo_avisos').select('resumen, actualizado').eq('user_id', user).maybeSingle(),
   ]);
   marca('datos');
@@ -827,12 +828,13 @@ Deno.serve(async (req) => {
   const otros = U.novedades(antes, chat?.vistos || []);
   const guardar = (m: Msg[] | null = null) => sb.rpc('nexo_charla_guardar', { p_user: user, p_dia: dia, p_items: nuevos, p_mensajes: m, p_vistos: m && [...(chat?.vistos || []), ...otros.ids, ...nuevos.map((x) => x.id)].slice(-400), p_corte: corte })
     .then(({ error }: { error: { message: string } | null }) => { if (error) console.error('charla', error.message); });
-  mensajes.push({ role: 'user', content: [{ type: 'text', text: texto }, { type: 'text', text: `<contexto>\n${contexto(c, texto, await uso)}\n${otros.texto && otros.texto + '\n'}${U.BREVE}\n</contexto>` }] });
+  mensajes.push({ role: 'user', content: [{ type: 'text', text: texto }, { type: 'text', text: `<contexto>\n${contexto(c, texto, await uso)}\n${U.aparatos(aps)}\n${otros.texto && otros.texto + '\n'}${U.BREVE}\n</contexto>` }] });
   const dichos: string[] = [], acciones: NonNullable<Salida['accion']>[] = [];
   // "abre YouTube", "cierra esa pestaña en el PC": no hace falta preguntarle a la IA
   const ap = paraAparato(texto, soy);
   let directo: (Salida & { noEntendi?: boolean }) | null = !ap ? null : ap.prender ? await EJECUTAR.prender_pc(c, {}) : ap.app ? await EJECUTAR.abrir_app(c, { app: ap.app }) : await aPC(user, { frase: ap.pc });
   if (directo?.noEntendi) directo = null;
+  if (!directo && U.pregunta(texto)) directo = { texto: U.responder(texto, aps)! };
   if (!directo && calc(() => X.tocaSaludo(texto))) directo = { texto: await saludar(c) };
   if (directo) {
     const dice = directo.texto || directo.error || '';

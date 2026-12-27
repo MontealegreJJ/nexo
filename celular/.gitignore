@@ -3,3 +3,6 @@ build/
 .gradle/
 .kotlin/
 .idea/
+
+# El modelo de voz de "Hola Aria" (40 MB, de alphacephei.com): se copia a mano, ver celular/LEEME.md
+app/src/main/assets/vosk-es/

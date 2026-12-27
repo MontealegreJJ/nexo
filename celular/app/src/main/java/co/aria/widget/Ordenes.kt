@@ -23,10 +23,13 @@ class Ordenes(private val ctx: Context, private val escuchar: () -> Unit) {
     @Volatile private var vive = true
     private val aviso = Object()
     private val casa = Api.esCasa(ctx)
-    private val pantalla = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) = despertar() }
+    private val pantalla = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) {
+        if (i.action == Intent.ACTION_SHUTDOWN) thread { Aparato.contar(ctx, Api.aparato(ctx), apagado = true) } // alcanza a despedirse
+        else despertar()
+    } }
 
     fun empezar() {
-        ctx.registerReceiver(pantalla, IntentFilter().apply { addAction(Intent.ACTION_USER_PRESENT); addAction(Intent.ACTION_SCREEN_ON) })
+        ctx.registerReceiver(pantalla, IntentFilter().apply { addAction(Intent.ACTION_USER_PRESENT); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SHUTDOWN) })
         thread(name = "ordenes", isDaemon = true) { correr() }
     }
 
@@ -41,6 +44,7 @@ class Ordenes(private val ctx: Context, private val escuchar: () -> Unit) {
         var fallas = 0
         while (vive) {
             if (!Api.vinculado(ctx) || !atento()) { dormir(60_000); continue }
+            Aparato.contar(ctx, Api.aparato(ctx), if (casa) 120_000 else 300_000)
             val r = try { Api.esperarOrden(ctx) } catch (e: Exception) { null }
             if (r == null || r.codigo != 200) { dormir(pausa(++fallas)); continue }
             fallas = 0

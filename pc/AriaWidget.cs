@@ -64,6 +64,7 @@ class Ventana : Form
     readonly Oido oido;
     static readonly string SIN_SALUDO = Path.Combine(Carpeta, "sin-saludo.txt"); // si existe, Juan lo apago
     readonly Presencia presencia = new Presencia();
+    static readonly string VOSK = Path.Combine(Carpeta, "vosk"), SIN_NOMBRE = Path.Combine(Carpeta, "sin-hola-aria.txt");
     static readonly string SIN_APLAUSOS = Path.Combine(Carpeta, "sin-aplausos.txt"); // si existe, Juan los apago
 
     public Ventana(bool hablar)
@@ -83,20 +84,26 @@ class Ventana : Form
 
         var menu = new ContextMenuStrip();
         menu.Items.Add("Hablarle a Aria", null, delegate { Hablar(); });
-        oido = new Oido("CABLE Output", delegate { try { BeginInvoke(new Action(Aplaudieron)); } catch { } }) { Puesto = !File.Exists(SIN_APLAUSOS) };
+        oido = new Oido("CABLE Output", delegate(bool nombre) { try { BeginInvoke(new Action(delegate { Llamaron(nombre); })); } catch { } }) { ConAplausos = !File.Exists(SIN_APLAUSOS), Vosk = VOSK, ConNombre = Palabra.Hay(VOSK) && !File.Exists(SIN_NOMBRE) };
         var notas = new Queue<string>(); // los ultimos golpes oidos (solo que tan fuertes fueron), para poder ajustarlo
         oido.Registro = delegate(string n)
         {
             notas.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff ") + n); if (notas.Count > 60) notas.Dequeue();
             try { File.WriteAllLines(Path.Combine(Carpeta, "aplausos.log"), notas); } catch { }
         };
-        var ap = new ToolStripMenuItem("Escuchar con dos aplausos") { Checked = oido.Puesto, CheckOnClick = true };
+        var ap = new ToolStripMenuItem("Escuchar con dos aplausos") { Checked = oido.ConAplausos, CheckOnClick = true };
         ap.CheckedChanged += delegate
         {
-            oido.Puesto = ap.Checked;
+            oido.ConAplausos = ap.Checked;
             try { if (ap.Checked) File.Delete(SIN_APLAUSOS); else File.WriteAllText(SIN_APLAUSOS, "apagado"); } catch { }
         };
         menu.Items.Add(ap);
+        if (Palabra.Hay(VOSK))
+        {
+            var no = new ToolStripMenuItem("Escuchar cuando diga “Hola Aria”") { Checked = oido.ConNombre, CheckOnClick = true };
+            no.CheckedChanged += delegate { oido.ConNombre = no.Checked; try { if (no.Checked) File.Delete(SIN_NOMBRE); else File.WriteAllText(SIN_NOMBRE, "apagado"); } catch { } };
+            menu.Items.Add(no);
+        }
         var ia = new ToolStripMenuItem("IA del PC (quítale el chulo para jugar)") { Checked = Ia.Puesta };
         ia.Click += delegate { bool si = !Ia.Puesta; ThreadPool.QueueUserWorkItem(delegate { try { Ia.Poner(si); } catch (Exception ex) { Anotar(ex); } }); };
         Ia.Cambio = delegate { try { BeginInvoke(new Action(delegate { ia.Checked = Ia.Puesta; bandeja.Text = Ia.Puesta ? "Aria" : "Aria · IA del PC apagada"; })); } catch { } };
@@ -233,11 +240,12 @@ class Ventana : Form
         try { using (var w = new Rapido()) { w.Proxy = null; return w.DownloadString("http://127.0.0.1:8765/api/phone-mic").Contains("\"state\":\"live\""); } } catch { return false; }
     }
 
-    // Dos aplausos: un pitido corto para saber que ya se puede hablar
+    // Dos aplausos o "Hola Aria": un pitido corto para saber que ya se puede hablar
     DateTime aplaudio = DateTime.MinValue;
-    void Aplaudieron()
+    void Llamaron(bool nombre)
     {
         if (cerrando || !lista || (DateTime.Now - aplaudio).TotalSeconds < 5) return;
+        if (nombre && (ultimo ?? "").Contains("\"estado\":\"escuchando\"")) return; // ya lo estaba oyendo: que no se calle
         aplaudio = DateTime.Now;
         Hablar(true, false);
     }

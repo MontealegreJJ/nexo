@@ -40,6 +40,8 @@ class MainActivity : Activity() {
         const val EXTRA_ESCUCHAR = "escuchar"
         private const val PEDIR_VOZ = 7
         private const val PEDIR_MICROFONO = 8
+        private const val PEDIR_LUGAR = 18
+        private const val PEDIR_SIEMPRE = 19
         private const val GRIS = 0xFF9CA3AF.toInt()
     }
 
@@ -157,7 +159,19 @@ class MainActivity : Activity() {
         super.onResume()
         orbe.reanudar()
         if (!ocupado) orbe.modo = OrbeView.Modo.REPOSO
+        contarEstado()
         traerTema() // cada vez que miras a Aria, por si cambiaste el color en la app
+    }
+
+    /** Carga y lugar de este reloj, para "¿dónde está mi reloj?". El permiso del lugar se pide una sola vez. */
+    private fun contarEstado() {
+        if (!Api.vinculado(this)) return
+        Contar.programar(this)
+        val app = applicationContext
+        Thread { Aparato.contar(app, "reloj", 300_000) }.start()
+        if (Aparato.puedeUbicar(this) || Api.prefs(this).getBoolean("pidio_lugar", false) || intent?.getBooleanExtra(EXTRA_ESCUCHAR, false) == true || ocupado) return
+        Api.prefs(this).edit().putBoolean("pidio_lugar", true).apply()
+        requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), PEDIR_LUGAR)
     }
 
     override fun onDestroy() {
@@ -322,6 +336,11 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == PEDIR_LUGAR && Aparato.puedeUbicar(this)) {
+            if (!Aparato.siempre(this)) requestPermissions(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), PEDIR_SIEMPRE)
+            val app = applicationContext
+            Thread { Aparato.contar(app, "reloj") }.start()
+        }
         if (requestCode == PEDIR_MICROFONO) {
             if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) escucharAqui()
             else aviso("Sin permiso del micrófono no te puedo escuchar")

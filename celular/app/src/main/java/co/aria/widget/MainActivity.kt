@@ -34,6 +34,8 @@ class MainActivity : Activity() {
     private lateinit var boton: Button
     private lateinit var burbuja: Button
     private lateinit var aplausos: Button
+    private lateinit var nombre: Button
+    private lateinit var donde: Button
     private var pidiendoPermiso = false
     private var revisando = false
 
@@ -46,6 +48,8 @@ class MainActivity : Activity() {
         boton = Button(this).apply { isAllCaps = false; textSize = 16f }
         burbuja = Button(this).apply { isAllCaps = false; textSize = 16f; visibility = View.GONE; setOnClickListener { tocarBurbuja() } }
         aplausos = Button(this).apply { isAllCaps = false; textSize = 16f; visibility = View.GONE; setOnClickListener { tocarAplausos() } }
+        nombre = Button(this).apply { isAllCaps = false; textSize = 16f; visibility = View.GONE; setOnClickListener { Api.prefs(this@MainActivity).edit().putBoolean("hola_aria", !Oido.conNombre(this@MainActivity)).apply(); pintarBurbuja() } }
+        donde = Button(this).apply { isAllCaps = false; textSize = 16f; visibility = View.GONE; setOnClickListener { pedirLugar() } }
         fondo = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -55,7 +59,7 @@ class MainActivity : Activity() {
             addView(texto, LinearLayout.LayoutParams(-1, -2).apply { topMargin = (16 * dp).toInt() })
             addView(boton, LinearLayout.LayoutParams(-1, (52 * dp).toInt()).apply { topMargin = (28 * dp).toInt() })
             addView(burbuja, LinearLayout.LayoutParams(-1, (52 * dp).toInt()).apply { topMargin = (12 * dp).toInt() })
-            addView(aplausos, LinearLayout.LayoutParams(-1, (52 * dp).toInt()).apply { topMargin = (12 * dp).toInt() })
+            for (b in listOf(aplausos, nombre, donde)) addView(b, LinearLayout.LayoutParams(-1, (52 * dp).toInt()).apply { topMargin = (12 * dp).toInt() })
         }
         setContentView(fondo)
     }
@@ -67,7 +71,7 @@ class MainActivity : Activity() {
         titulo.setTextColor(Tema.p1(this))
         codigo.setTextColor(Tema.claro(this))
         texto.setTextColor(Tema.texto(this))
-        for (b in listOf(boton, burbuja, aplausos)) {
+        for (b in listOf(boton, burbuja, aplausos, nombre, donde)) {
             b.setTextColor(Tema.claro(this))
             b.background = GradientDrawable().apply {
                 cornerRadius = 14 * dp
@@ -98,6 +102,19 @@ class MainActivity : Activity() {
         burbuja.text = if (BurbujaServicio.puesta(this) && Settings.canDrawOverlays(this)) "Quitar la burbuja" else "Poner la burbuja en todas las apps"
         aplausos.visibility = if (Api.esCasa(this) && Api.vinculado(this)) View.VISIBLE else View.GONE
         aplausos.text = if (Oido.puesto(this) && Oido.permiso(this) && Settings.canDrawOverlays(this)) "Dejar de esperar aplausos" else "Que me escuche con dos aplausos"
+        nombre.visibility = if (Api.esCasa(this) && Oido.puesto(this)) View.VISIBLE else View.GONE
+        nombre.text = if (Oido.conNombre(this)) "Dejar de esperar “Hola Aria”" else "Que me escuche con “Hola Aria”"
+        donde.visibility = if (Api.vinculado(this) && !Aparato.siempre(this)) View.VISIBLE else View.GONE
+        donde.text = "Decirle a Aria dónde está"
+    }
+
+    // ---------- dónde está este celular ----------
+    private fun pedirLugar() {
+        if (!Aparato.puedeUbicar(this)) requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 10)
+        else if (android.os.Build.VERSION.SDK_INT >= 29 && !Aparato.siempre(this)) {
+            texto.text = "Ahora escoge “Permitir todo el tiempo”: así Aria lo sabe aunque la app esté cerrada."
+            requestPermissions(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), 11)
+        }
     }
 
     // ---------- dos aplausos (solo el celular del PhoneBox, que siempre está cargando) ----------
@@ -113,6 +130,8 @@ class MainActivity : Activity() {
     }
     override fun onRequestPermissionsResult(codigo: Int, permisos: Array<out String>, r: IntArray) {
         super.onRequestPermissionsResult(codigo, permisos, r)
+        if (codigo == 10 && Aparato.puedeUbicar(this)) pedirLugar()
+        if (codigo == 10 || codigo == 11) { pintarBurbuja(); if (Aparato.puedeUbicar(this)) thread { Aparato.contar(this, Api.aparato(this)) } }
         if (codigo == 9) { if (Oido.permiso(this)) ponerAplausos(true) else texto.text = "Sin el permiso del micrófono no puedo oír los aplausos." }
     }
 

@@ -567,3 +567,20 @@ S.alGuardarLocal(() => {
 // Al volver a la app o recuperar la señal, revisa si hay cambios del otro dispositivo
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sincronizar(); avisarCharla(); } });
 window.addEventListener('online', () => { sincronizar(); avisarCharla(); });
+
+// ---------- los aparatos: carga, lugar y si dan señales (tabla nexo_aparatos, supabase/aparatos.sql) ----------
+const LLAVE_AP = 'nexo.aparatos';
+export const aparatos = () => { try { return JSON.parse(localStorage.getItem(LLAVE_AP)) || []; } catch { return []; } };
+export async function traerAparatos() {
+  if (!estado.usuario || navigator.onLine === false) return aparatos();
+  try {
+    const { data } = await (await sb()).from('nexo_aparatos').select('aparato,bateria,cargando,lat,lon,lugar,lugar_t,apagado,visto');
+    if (data) localStorage.setItem(LLAVE_AP, JSON.stringify(data));
+  } catch { /* queda lo último que se supo */ }
+  return aparatos();
+}
+/** Este aparato sigue aquí (lo usa el programa del PC). */
+export async function aquiEstoy(aparato) {
+  if (!estado.usuario || navigator.onLine === false) return;
+  await (await sb()).from('nexo_aparatos').upsert({ user_id: estado.usuario, aparato, apagado: false, visto: new Date().toISOString() });
+}

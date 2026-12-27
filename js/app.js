@@ -770,7 +770,7 @@ function datosMando() {
     ultimos: ultimos.map(filaMov).join(''), tab: sessionStorage.getItem('aria.tab') || 'hoy',
     fecha: new Date().toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/[.,]/g, ''),
     hora: T.hora12(new Date().getHours() * 60 + new Date().getMinutes()), lugar: U.lugarActual().nombre, estado: ARIA_ESTADOS[ariaEstado],
-    uso: Uso.htmlUso(usoAhora()),
+    uso: Uso.htmlUso(usoAhora()), aparatos: Nube.aparatos(),
     sub: desde >= 0 ? items.slice(desde).map((it, j) => burbujaAria(it, desde + j)).join('') : `<div class="msg ella">${esc(A.saludo())}</div>` };
 }
 const vInicio = () => Mando.html(datosMando());
@@ -786,6 +786,16 @@ function refrescarUso(espera = 0, cada = USO_CADA) {
   }, espera);
 }
 setInterval(() => refrescarUso(), USO_CADA + 10000);
+// Tus aparatos: al abrir y cada minuto con la app a la vista
+let apT = 0;
+function refrescarAparatos() {
+  if (!Nube.estado.usuario || document.hidden || Date.now() - apT < 50000) return;
+  apT = Date.now();
+  Nube.traerAparatos().then(() => { if (ruta().r === 'inicio') pintarMando(); });
+}
+setInterval(refrescarAparatos, 60000);
+document.addEventListener('visibilitychange', refrescarAparatos);
+Nube.alEstado(refrescarAparatos);
 document.addEventListener('visibilitychange', () => refrescarUso());
 Nube.alEstado(() => refrescarUso());
 
@@ -2821,6 +2831,9 @@ if (enWidgetPC) {
   // la IA del PC (Ollama): en su propia fila, para que "abre YouTube" no espere a los correos
   Nube.alEstado(() => Nube.atenderOrdenes('ia', ({ sistema = '', texto = '', formato = null }) => pedirPC('ia', { sistema, texto, formato }, 110000)));
   document.documentElement.classList.add('widget-pc');
+  let aquiT = 0;
+  const aqui = () => { if (Nube.estado.usuario && Date.now() - aquiT > 50000) { aquiT = Date.now(); Nube.aquiEstoy('pc').catch(() => {}); } }; // el PC está prendido
+  Nube.alEstado(aqui); setInterval(aqui, 60000);
   window.ariaHablar = (mic) => { // mic: parte del nombre del micrófono (el del celular del PhoneBox)
     if (ruta().r !== 'tablero') return;
     if (ariaEstado === 'hablando') { A.callar(); ariaPoner('reposo'); return; }

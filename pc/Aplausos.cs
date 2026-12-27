@@ -75,13 +75,16 @@ public class Oido
     [DllImport("winmm.dll")] static extern int waveInReset(IntPtr h);
     [DllImport("winmm.dll")] static extern int waveInClose(IntPtr h);
 
-    const int HZ = 16000, CUADRO = HZ * Aplausos.MS / 1000, MUESTRAS = CUADRO * 5, BUFERES = 6; // pedazos de 50 ms
-    readonly string parte; readonly Action avisar;
-    public volatile bool Puesto = true, Fin;
+    const int HZ = 16000, CUADRO = HZ * Aplausos.MS / 1000, MUESTRAS = CUADRO * 5, BUFERES = 20; // pedazos de 50 ms
+    readonly string parte; readonly Action<bool> avisar; // true: lo llamaron por el nombre
+    public volatile bool ConAplausos = true, ConNombre, Fin;
+    public string Vosk; // carpeta de "Hola Aria" (Palabra.cs); si no esta, quedan solo los aplausos
+    bool Puesto { get { return ConAplausos || ConNombre; } }
+    Palabra palabra;
     public Action<string> Registro;
     public double Maximo; // el nivel mas alto oido, para revisar que si llega sonido
 
-    public Oido(string parte, Action avisar) { this.parte = parte; this.avisar = avisar; }
+    public Oido(string parte, Action<bool> avisar) { this.parte = parte; this.avisar = avisar; }
     public void Empezar() { new Thread(Correr) { IsBackground = true, Name = "oido" }.Start(); }
 
     int Buscar()
@@ -101,6 +104,18 @@ public class Oido
             if (id >= 0) try { Oir(id); } catch (Exception e) { if (Registro != null) Registro(e.Message); }
             for (int i = 0; i < (id >= 0 || !Puesto ? 4 : 40) && !Fin; i++) Thread.Sleep(500);
         }
+    }
+    bool Llamo(short[] x, int n)
+    {
+        if (!ConNombre) { if (palabra != null) { palabra.Dispose(); palabra = null; } return false; } // apagado no ocupa memoria
+        try
+        {
+            if (palabra == null) palabra = new Palabra(Vosk);
+            bool si = palabra.Oye(x, n);
+            if (palabra.Nota != "" && Registro != null) Registro(palabra.Nota);
+            return si;
+        }
+        catch (Exception e) { ConNombre = false; if (Registro != null) Registro("hola aria: " + e.Message); return false; }
     }
     void Oir(int id)
     {
@@ -131,12 +146,13 @@ public class Oido
                         int n = c.grabado / 2; Marshal.Copy(c.datos, x, 0, n);
                         if (waveInAddBuffer(h, cab[k], tam) != 0) return;
                         k = (k + 1) % BUFERES;
+                        if (Llamo(x, n)) avisar(true);
                         for (int i = 0; i + CUADRO <= n; i += CUADRO)
                         {
                             bool si = det.Paso(x, i, CUADRO);
                             for (int j = i; j < i + CUADRO; j++) if (Math.Abs((int)x[j]) > Maximo) Maximo = Math.Abs((int)x[j]);
                             if (det.Nota != "" && Registro != null) Registro(det.Nota);
-                            if (si) avisar();
+                            if (si && ConAplausos) avisar(false);
                         }
                     }
                 }

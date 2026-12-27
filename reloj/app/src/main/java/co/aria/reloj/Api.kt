@@ -14,6 +14,7 @@ import java.security.SecureRandom
  */
 object Api {
     private const val URL_RELOJ = "https://dbrdygqbuwprosvalicd.supabase.co/functions/v1/reloj"
+    private const val URL_WIDGET = "https://dbrdygqbuwprosvalicd.supabase.co/functions/v1/widget"
     private const val PREFS = "aria"
 
     class Respuesta(val codigo: Int, val json: JSONObject)
@@ -53,8 +54,13 @@ object Api {
     private fun anotarVoz(ctx: Context, j: JSONObject) { if (j.has("voz")) prefs(ctx).edit().putString("voz", if (j.isNull("voz")) "" else j.getString("voz")).apply() }
 
     /** POST a la función. Bloquea: llamarla fuera del hilo principal. */
-    fun pedir(ctx: Context, cuerpo: JSONObject, segundos: Int = 100): Respuesta {
-        val con = (URL(URL_RELOJ).openConnection() as HttpURLConnection).apply {
+    fun pedir(ctx: Context, cuerpo: JSONObject, segundos: Int = 100): Respuesta = post(ctx, URL_RELOJ, cuerpo, segundos)
+
+    /** Cómo está este reloj (Aparato.kt). Bloquea. */
+    fun contarEstado(ctx: Context, j: JSONObject): Respuesta = post(ctx, URL_WIDGET, j, 15)
+
+    private fun post(ctx: Context, url: String, cuerpo: JSONObject, segundos: Int): Respuesta {
+        val con = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 15_000
             readTimeout = segundos * 1000

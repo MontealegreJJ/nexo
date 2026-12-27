@@ -883,3 +883,11 @@ body.en-mando .nucleo { position: absolute; left: var(--mx, 50%); bottom: var(--
 
 /* v78: revisar un extracto */
 .ex-bot { padding: 0 0 12px; border-bottom: 1px solid var(--borde); margin-bottom: 4px; } .item:has(+ .ex-bot) { border-bottom: 0; }
+
+/* v88: tus aparatos */
+.aps { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px 18px; }
+.ap { display: flex; align-items: center; gap: 11px; min-width: 0; } .ap > svg { width: 21px; height: 21px; flex: none; color: var(--p1); }
+.ap > div { flex: 1; min-width: 0; } .ap b, .ap small { display: block; } .ap small { color: var(--muted); } .ap-d a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.ap:not(.prendido) > svg, .ap:not(.prendido) .ap-b { opacity: .45; }
+.ap-b { font-family: var(--mono, monospace); display: inline-flex; align-items: center; gap: 3px; } .ap-b svg { width: 13px; height: 13px; }
+.m-tiles .p-aparatos { grid-column: 1 / -1; }
