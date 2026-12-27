@@ -2,7 +2,7 @@
 // (los botones llevan data-ex = qué hacer y data-k = cuál renglón); app.js hace lo que Juan toca.
 import { plata, fechaBonita, esc, sinTildes } from './util.js';
 import { ic } from './icons.js';
-import { comparar, deQuien, llave, bonito, resumenCuenta } from './extractos.js';
+import { comparar, deQuien, llave, bonito, resumenCuenta, desde, rarosDesde } from './extractos.js';
 
 export const tarjetaDe = (D, f) => D.tarjetas.find((t) => t.id === f.datos?.tarjetaId) || deQuien(D, f, f.datos?.banco);
 const MESES = /\b(?:de )?(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b/g;
@@ -86,10 +86,13 @@ export function htmlExtracto(D, f) {
   ${bloque('El banco las anuló', '', c.anuladas.map((m) => fila(m, `La tienes anotada${m.mov.nota ? ` como “${esc(m.mov.nota)}”` : ''}`, ['borrar', 'Borrarla'], 'Dejarla')))}
   ${c.pagos.length ? `<section class="card"><h3>Pagos que no tienes anotados</h3><div class="lista">${c.pagos.map((m) => `<div class="item"><span class="txt"><b>${esc(bonito(m.desc))}</b><small>${fechaBonita(m.fecha)}</small></span><span class="val">${plata(m.valor)}</span></div>`).join('')}</div><p class="muted chico">Si los hiciste tú, anótalos en la <a href="#tarjeta/${esc(t.id)}">${esc(t.nombre)}</a> para decir de qué bolsillo salieron.</p></section>` : ''}
   <p class="muted chico centro">${pie}.</p>
-  ${dudas(x)}${noEs}`;
+  ${dudas(x, desde(D, t))}${noEs}`;
 }
 
-const dudas = (x) => (x.dudas ? `<p class="alerta amarillo">${ic('alerta')}<span>Hay ${x.dudas} ${x.dudas === 1 ? 'renglón que no pude leer' : 'renglones que no pude leer'} ${x.raros?.length ? ' bien. Si es una compra, anótala a mano:' : ' (por ejemplo, compras en dólares). Míralos en el PDF.'}${(x.raros || []).map((l) => `<br><small>${esc(l)}</small>`).join('')}</span></p>` : '');
+const dudas = (x, ini = '') => {
+  const rs = rarosDesde(x, ini), n = x.raros?.length ? rs.length : x.dudas;
+  return n ? `<p class="alerta amarillo">${ic('alerta')}<span>Hay ${n} ${n === 1 ? 'renglón que no pude leer' : 'renglones que no pude leer'}${rs.length ? ' bien. Si es una compra, anótala a mano:' : ' (por ejemplo, compras en dólares). Míralos en el PDF.'}${rs.map((l) => `<br><small>${esc(l)}</small>`).join('')}</span></p>` : '';
+};
 
 const SALIDAS = { retiro: 'Retiros', compra: 'Compras y pagos', transferencia: 'Transferencias', tarjeta: 'Pagos de tarjetas', banco: 'Cobros del banco (4x1000, manejo)' };
 function htmlCuenta(D, x) {

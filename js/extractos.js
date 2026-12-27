@@ -42,9 +42,9 @@ export function leerFecha(t, ref = hoy()) {
 const tipoDe = (desc, v) => {
   const s = sinTildes(desc);
   if (/^(?:anulacion|reverso|reversion|devolucion|reintegro|contracargo|nota credito)\b/.test(s)) return 'anula'; // el banco devolvió una compra
-  if (/^(?:pago|abono)\b|gracias por (?:tu|su) pago/.test(s)) return 'pago';
+  if (/^(?:pago|abono)s?\b|^gracias por (?:tu|su)\b/.test(s)) return 'pago';
   if (v < 0) return 'anula';
-  if (/cuota\s+(?:de\s+)?manejo|\bmanejo tarjeta/.test(s)) return 'manejo';
+  if (/cuota\s+(?:de\s+)?manejo|\bmanejo tarjeta|^cobro por cuota/.test(s)) return 'manejo';
   if (/\binteres(?:es)?\b|\bmora\b/.test(s)) return 'interes';
   if (/seguro|comision|4\s?x\s?1000|\bgmf\b|gravamen|^iva\b/.test(s)) return 'cargo';
   return /^avance/.test(s) ? 'avance' : 'compra';
@@ -118,10 +118,19 @@ async function conIA(ls, pensar) {
     r.movs.push(mov(f, c.descripcion || '', v, q?.[1], q?.[2]));
   }
   // renglones que empiezan con fecha y traen plata, pero la IA no devolvió
-  const sobran = libres.filter((x) => x.f && sinTildes(x.l).search(RE_FECHA) === 0 && /\d[.,]\d{3}\b/.test(x.l) && !r.movs.some((m) => x.p.includes(pegado(m.desc).slice(0, 14)))).map((x) => x.l);
+  const sobran = [];
+  for (const x of libres) {
+    const s = sinTildes(x.l), fecha = s.match(RE_FECHA);
+    if (!x.f || fecha.index !== 0 || !/\d[.,]\d{3}\b/.test(x.l)) continue;
+    const resto = x.l.slice(fecha[0].length).trim(), ms = plataDe(resto);
+    if (sinTildes(resto).search(RE_FECHA) === 0 || r.movs.some((m) => x.p.includes(pegado(m.desc).slice(0, 14)) && ms.some((v) => Math.abs(v) === m.valor))) continue; // el periodo, o uno que ya se leyó
+    const m = ms[0] && mov(x.f, resto.split(/ (?=[-+]?\$? ?\d[\d.,]*[.,]\d)/)[0], ms[0]);
+    if (m && m.tipo !== 'compra' && m.tipo !== 'avance') r.movs.push(m); // pagos y cobros del banco se conocen por el nombre
+    else sobran.push(x.l); // una compra no se adivina: se muestra
+  }
   if (sobran.length) r.raros = sobran; // el renglón completo del PDF dice más que lo que copió la IA
   r.dudas = Math.max(r.dudas, sobran.length);
-  r.raros = r.raros.slice(0, 12).map((l) => l.slice(0, 160));
+  r.raros = r.raros.slice(0, 40).map((l) => l.slice(0, 160));
   return r;
 }
 
@@ -195,7 +204,8 @@ export async function procesar(f, { lineas, claves = [], pensar = null, nombre =
   }
   if (ls.length < 5) return fallo('El PDF es una imagen: no trae texto para leer');
   // ¿dice el nombre de Juan? Solo sale sí o no, nunca el nombre que trae el PDF
-  const yo = sinTildes(nombre).split(' ')[0], titular = yo ? new RegExp(`(?:^|[^a-z])${yo}(?:[^a-z]|$)`).test(sinTildes(ls.join(' '))) : null;
+  const yo = sinTildes(nombre).split(' ')[0], es = new RegExp(`(?:^|[^a-z])${yo}(?! valdez)(?:[^a-z]|$)`);
+  const titular = yo ? ls.map((l) => sinTildes(junta(l))).some((l) => es.test(l) && !(RE_FECHA.test(l) && plataDe(l).length)) : null; // en un renglón de compra no cuenta
   if (!esTarjeta(ls)) { const cta = leerCuenta(ls); return { estado: 'leido', detalle: null, pdf: null, datos: cta ? { ...cta, titular } : { otro: true, movs: [] } }; } // ahorros; lo demás (recibos, préstamos) no se compara
   try {
     const datos = await leer(ls, pensar);
@@ -211,9 +221,14 @@ const arranque = (D) => D.movimientos.reduce((a, m) => (m.creado && (!a || m.cre
 /** La última vez que Juan cuadró la tarjeta con el banco: lo de antes ya está dentro de ese ajuste (anotarlo lo contaría dos veces). */
 const ultimoCuadre = (D, t) => [...D.movimientos, ...D.pagosTarjeta].reduce((a, m) => (m.ajuste && m.tarjetaId === t.id && m.fecha > a ? m.fecha : a), '');
 
+/** Desde qué día se revisa esa tarjeta */
+export const desde = (D, t) => { const c = ultimoCuadre(D, t), a = arranque(D) ? iso(new Date(arranque(D))) : ''; return c > a ? c : a; };
+/** De los renglones que no se pudieron leer, los que importan (los de antes de `ini` no) */
+export const rarosDesde = (x, ini) => (x.raros || []).filter((l) => { const f = leerFecha(sinTildes(l).match(RE_FECHA)?.[0] || '', x.corte || x.limite || hoy()); return !f || f > ini; });
+
 export function comparar(D, t, x, descartados = []) {
   const r = { cuadran: 0, antes: 0, intereses: 0, faltan: [], parecidas: [], otras: [], pagos: [], anuladas: [] };
-  const cuadre = ultimoCuadre(D, t), empezo = arranque(D) ? iso(new Date(arranque(D))) : '', ini = cuadre > empezo ? cuadre : empezo, fuera = new Set(descartados), usados = new Set();
+  const ini = desde(D, t), fuera = new Set(descartados), usados = new Set();
   const app = cargosTarjeta(D, t).filter((c) => c.k === 1).map((c) => ({ id: c.mov?.id || `${c.fijo.id}|${c.fechaCompra}`, fecha: c.fechaCompra, monto: Number((c.mov || c.fijo).monto), mov: c.mov, nombre: c.nombre }));
   const sinTarjeta = D.movimientos.filter((m) => m.tipo === 'gasto' && !m.previa && !m.ajuste && !(m.metodo === 'tarjeta' && m.tarjetaId === t.id)).map((m) => ({ id: m.id, fecha: m.fecha, monto: Number(m.monto), mov: m }));
   const pagos = D.pagosTarjeta.filter((p) => p.tarjetaId === t.id).map((p) => ({ id: p.id, fecha: p.fecha, monto: Number(p.monto) }));
