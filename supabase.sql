@@ -51,7 +51,7 @@ alter table public.nexo_envios enable row level security;
 create extension if not exists pg_cron;
 create extension if not exists pg_net;
 -- Tareas programadas (hechas en el panel): nexo-avisos-manana '0 12 * * *' y nexo-avisos-noche '0 1 * * *'
--- llaman por POST a /functions/v1/avisos con {"turno": "manana"|"noche"} y la llave anónima en Authorization.
+-- llaman por POST a /functions/v1/avisos con {"turno": "manana"|"noche"} y la llave anónima en Authorization. Con timeout_milliseconds := 30000.
 
 -- ---- Reloj automático (HC Webhook → función "salud") ----
 -- Claves que da la app para que HC Webhook pueda mandar tus datos (una por persona)
