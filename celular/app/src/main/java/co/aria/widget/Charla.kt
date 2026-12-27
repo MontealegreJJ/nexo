@@ -42,3 +42,6 @@ fun elegirReconocedor(disponibles: List<String>): String? = RECONOCEDOR_GOOGLE.t
 
 /** Lo que Gemini entendió del audio (la función lo devuelve en "dicho"), para mostrarlo en la burbuja. */
 fun leerDicho(j: JSONObject?): String? = j?.optString("dicho")?.trim()?.takeIf { it.isNotEmpty() }
+
+/** Quién contestó, para mostrarlo pequeño: "Claude", "Gemini" o null si no hizo falta la IA. */
+fun quienContesto(j: JSONObject?): String? = when (j?.optString("proveedor")) { "claude" -> "Claude"; "gemini" -> "Gemini"; else -> null }

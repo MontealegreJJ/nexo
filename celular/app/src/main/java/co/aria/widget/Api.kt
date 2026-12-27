@@ -68,6 +68,25 @@ object Api {
         return t to p.getLong("ultima_t", 0)
     }
 
+    /** La voz natural de Aria: el mp3 de la parte [parte] del texto. Null si la nube no la pudo hacer. Bloquea. */
+    fun voz(ctx: Context, texto: String, parte: Int): Trozo? {
+        val con = (URL(URL_RELOJ).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"; connectTimeout = 5_000; readTimeout = 9_000; doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setRequestProperty("x-aria-reloj", llave(ctx))
+        }
+        try {
+            con.outputStream.use { it.write(JSONObject().put("accion", "voz").put("texto", texto).put("parte", parte).toString().toByteArray(Charsets.UTF_8)) }
+            if (con.responseCode != 200) return null
+            val mp3 = con.inputStream.use { it.readBytes() }
+            return if (mp3.isEmpty()) null else Trozo(mp3, java.net.URLDecoder.decode(con.getHeaderField("x-resto").orEmpty().replace("+", "%2B"), "UTF-8"))
+        } finally { con.disconnect() }
+    }
+
+    /** La voz que Juan escogió en la app: llega con cada respuesta. Null = todavía no se sabe, "" = la de Android. */
+    fun vozEscogida(ctx: Context): String? = prefs(ctx).getString("voz", null)
+    private fun anotarVoz(ctx: Context, j: JSONObject) { if (j.has("voz")) prefs(ctx).edit().putString("voz", if (j.isNull("voz")) "" else j.getString("voz")).apply() }
+
     private fun post(ctx: Context, url: String, cuerpo: JSONObject, leer: Int): Respuesta {
         val con = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
@@ -82,6 +101,7 @@ object Api {
             val codigo = con.responseCode
             val texto = (if (codigo < 400) con.inputStream else con.errorStream)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: "{}"
             val json = try { JSONObject(texto) } catch (e: Exception) { JSONObject().put("error", "Respuesta rara del servidor ($codigo)") }
+            anotarVoz(ctx, json)
             return Respuesta(codigo, json)
         } finally {
             con.disconnect()

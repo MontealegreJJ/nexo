@@ -114,7 +114,8 @@ class BurbujaActivity : Activity() {
             if (ok) locutor = Locutor(this, t,
                 nivel = { orbe.nivelObjetivo = it },
                 alEmpezar = { simulado -> orbe.modo = OrbeView.Modo.HABLANDO; orbe.simular = simulado },
-                alTerminar = { if (!ocupado) { orbe.modo = OrbeView.Modo.REPOSO; cerrarLuego() } })
+                alTerminar = { if (!ocupado) { orbe.modo = OrbeView.Modo.REPOSO; cerrarLuego() } },
+                voz = { Api.vozEscogida(applicationContext) }, pedir = { t, n -> Api.voz(applicationContext, t, n) })
             if (ok) pendiente?.let { pendiente = null; locutor?.decir(it) } else vozSinArrancar()
         }
         abrir(intent)
@@ -318,7 +319,7 @@ class BurbujaActivity : Activity() {
                         val problema = pedido?.let { Abrir.hacer(this, it) }
                         if (pedido != null && problema == null) { finish(); return@post } // ya se abrió: la burbuja se quita
                         val texto = problema ?: if (sinSenal) "No pude mandar la señal. Revisa que el celular esté en el wifi de la casa." else res.texto
-                        mostrar(texto, if (problema == null && !sinSenal) res.hechos else emptyList()); decir(texto)
+                        mostrar(texto, if (problema == null && !sinSenal) res.hechos else emptyList(), quienContesto(r?.json)); decir(texto)
                     }
                     is Resultado.Desvinculado -> { Api.ponerVinculado(this, false); mostrar("Vincula el widget primero: abre Aria Widget y escribe el código en la app.", emptyList()); cerrarLuego() }
                     is Resultado.Fallo -> { mostrar(res.mensaje, res.hechos); cerrarLuego() }
@@ -327,8 +328,8 @@ class BurbujaActivity : Activity() {
         }
     }
 
-    private fun mostrar(texto: String, lista: List<String>) {
-        estado.text = "Toca el orbe para seguir"
+    private fun mostrar(texto: String, lista: List<String>, quien: String? = null) {
+        estado.text = if (quien != null) "$quien · toca el orbe para seguir" else "Toca el orbe para seguir"
         respuesta.visibility = View.VISIBLE
         respuesta.text = texto
         hechos.visibility = if (lista.isEmpty()) View.GONE else View.VISIBLE

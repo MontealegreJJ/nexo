@@ -136,3 +136,26 @@ export function pideInternet(t) {
   const q = m[1].replace(/\s*\ben (?:el |la )?(?:internet|web)\b[\s,:]*/i, ' ').replace(/\s+por favor[.!?]*$/i, '').replace(/[.!?\s]+$/, '').trim();
   return q.length > 2 ? q : null;
 }
+
+// ---------- el texto para decirlo en voz alta (la app y los aparatos) ----------
+// Que suene como se habla: "$25.000" → "25000 pesos", "7–10 p. m." → "7 a 10 de la noche"
+export function paraDecir(texto) {
+  return String(texto).replace(/[*_#`>]/g, '').replace(/https?:\/\/\S+/g, '')
+    .replace(/(\d)\.(\d{3})/g, '$1$2').replace(/(\d)\.(\d{3})/g, '$1$2')
+    .replace(/[−-]\$(\d+)/g, 'menos $1 pesos').replace(/\$(\d+)/g, '$1 pesos')
+    .replace(/(\d)\s*[–-]\s*(\d)/g, '$1 a $2')
+    .replace(/(\d{1,2})(:\d{2})?\s*p\. m\./g, (m, h, mm) => `${h}${mm || ''} de la ${Number(h) >= 7 && Number(h) !== 12 ? 'noche' : 'tarde'}`)
+    .replace(/(\d{1,2})(:\d{2})?\s*a\. m\./g, (m, h, mm) => `${h}${mm || ''} de la mañana`)
+    .replace(/°/g, ' grados').replace(/(\d)\s*%/g, '$1 por ciento')
+    .replace(/\s+/g, ' ').trim();
+}
+// Lo largo se parte en dos: suena la primera frase mientras llega el resto, así empieza a hablar antes. Gasta lo mismo.
+export function partirVoz(t) {
+  if (t.length < 110) return [t];
+  const re = /[.!?…]+\s+(?=[¿¡"“]?[A-ZÁÉÍÓÚÑ0-9])/g;
+  for (let m; (m = re.exec(t));) {
+    const k = m.index + m[0].length;
+    if (k >= 30 && t.length - k >= 40) return [t.slice(0, k).trim(), t.slice(k).trim()];
+  }
+  return [t];
+}

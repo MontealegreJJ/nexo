@@ -112,7 +112,8 @@ class MainActivity : Activity() {
                 if (ttsListo) locutor = Locutor(this, t,
                     nivel = { orbe.nivelObjetivo = it },
                     alEmpezar = { simulado -> orbe.modo = OrbeView.Modo.HABLANDO; orbe.simular = simulado },
-                    alTerminar = { if (!ocupado) orbe.modo = OrbeView.Modo.REPOSO; ocultarEn(3500) })
+                    alTerminar = { if (!ocupado) orbe.modo = OrbeView.Modo.REPOSO; ocultarEn(3500) },
+                    voz = { Api.vozEscogida(applicationContext) }, pedir = { t, n -> Api.voz(applicationContext, t, n) })
             }
         }
         empezar(intent)
@@ -340,15 +341,16 @@ class MainActivity : Activity() {
                 when {
                     r == null -> { mostrar("No me pude conectar. Revisa el internet del reloj o del celular.", null); vibrar(longArrayOf(0, 200)) }
                     r.codigo == 401 && !r.json.optBoolean("vinculado", true) -> { Api.ponerVinculado(this, false); modoVincular() }
-                    r.json.has("texto") -> { mostrar(r.json.getString("texto"), r.json.optJSONArray("acciones"), decir = true); vibrar(longArrayOf(0, 40)) }
+                    r.json.has("texto") -> { mostrar(r.json.getString("texto"), r.json.optJSONArray("acciones"), decir = true, quien = quienContesto(r.json)); vibrar(longArrayOf(0, 40)) }
                     else -> { mostrar(r.json.optString("error", "Algo falló"), r.json.optJSONArray("acciones")); vibrar(longArrayOf(0, 200)) }
                 }
             }
         }
     }
 
-    private fun mostrar(texto: String, lista: org.json.JSONArray?, decir: Boolean = false) {
-        estado.visibility = View.GONE
+    private fun mostrar(texto: String, lista: org.json.JSONArray?, decir: Boolean = false, quien: String? = null) {
+        estado.visibility = if (quien != null) View.VISIBLE else View.GONE
+        estado.text = quien.orEmpty() // quién contestó
         tu.visibility = if (tu.text.isNullOrEmpty()) View.GONE else View.VISIBLE
         respuesta.visibility = View.VISIBLE
         respuesta.text = texto

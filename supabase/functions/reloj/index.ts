@@ -5,18 +5,20 @@
 // la próxima vez que sincroniza (mismo formato de siempre). Los cálculos de plata (disponible, deuda de cada
 // tarjeta, pagos, abonos) son los mismos de la app: app.js es js/finanzas.js empaquetado con armar-app.sh
 // (si cambia finanzas.js, store.js, util.js o nomina.js: correr armar-app.sh y volver a desplegar "reloj").
-// Archivos al desplegar: dist/index.js (index.ts empaquetado), ia.ts, shim.ts y app.js (ver armar-app.sh).
+// Archivos al desplegar: dist/index.js (index.ts empaquetado), ia.ts, shim.ts, app.js y texto.js (ver armar-app.sh).
 //
 // Seguridad: Verify JWT apagado; cada reloj trae su propia llave en el encabezado x-aria-reloj (aquí solo
 // se guarda su huella sha256 en nexo_relojes). La llave se vincula a la cuenta cuando Juan escribe en la
 // app el código de 6 números que muestra el reloj (función SQL vincular_reloj, con su sesión).
 //
 // Acciones (POST JSON): { accion: 'pedir_codigo' } · { accion: 'estado' } · { accion: 'hoy' } ·
-// { accion: 'hablar', texto }. Secretos: los mismos de "aria" (GEMINI_API_KEY y/o ANTHROPIC_API_KEY).
+// { accion: 'hablar', texto } · { accion: 'voz', texto, parte } (mp3, ver voz.ts). Secretos: los mismos de "aria" (GEMINI_API_KEY y/o ANTHROPIC_API_KEY).
 import { enHoraCO } from './shim.ts';
-import { F, G, M, U } from './app.js';
+import { F, G, M, X } from './app.js';
+import { U } from './texto.js';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { buscarInternet } from './buscar.ts';
+import { darVoz, vozDe } from './voz.ts';
 import { conClaude, conGemini, costo, type Bloque, type Herr, type Msg } from './ia.ts';
 
 function llaveServicio() {
@@ -90,6 +92,13 @@ async function borrar(c: Ctx, id: string) {
   if (error) throw new Error('No pude borrar: ' + error.message);
   (c.D.borrados ||= {})[id] = Date.now() + 1;
 }
+/** Cambia un ajuste de la app (y le pone la hora, para que gane al sincronizar). */
+async function ajuste(c: Ctx, clave: string, valor: unknown) {
+  const { error } = await sb.rpc('nexo_ajuste', { p_user: c.user, p_clave: clave, p_valor: valor });
+  if (error) throw new Error('No pude guardar: ' + error.message);
+  (c.D.ajustes ||= {})[clave] = valor;
+}
+const ajusteAria = (c: Ctx, clave: string, valor: unknown) => ajuste(c, 'aria', { ...(c.D.ajustes?.aria || {}), [clave]: valor });
 // cambios de la agenda (js/agenda.js): crea, cambia o borra, y el aviso de un recordatorio movido o cancelado
 async function guardarCambios(c: Ctx, cambios: { lista: string; id: string; antes: Item | null; despues: Item | null }[]) {
   for (const x of cambios) {
@@ -106,7 +115,7 @@ async function guardarCambios(c: Ctx, cambios: { lista: string; id: string; ante
   await sb.from('nexo_avisos').update({ avisos }).eq('user_id', c.user);
 }
 // los datos como los ve la app: sin lo borrado (para los cálculos de plata de js/finanzas.js)
-const VACIO = { ajustes: {}, traslados: [], tarjetas: [], movimientos: [], fijos: [], fijosHechos: {}, pagosTarjeta: [], presupuestos: {}, deudas: [], desprendibles: [], metas: [], turnos: [], tareas: [], eventos: [], recordatorios: [], hechos: [], noches: [], memoria: [], deseos: [], moto: [], borrados: {} };
+const VACIO = { ajustes: {}, traslados: [], tarjetas: [], movimientos: [], fijos: [], fijosHechos: {}, pagosTarjeta: [], presupuestos: {}, deudas: [], desprendibles: [], metas: [], turnos: [], tareas: [], eventos: [], recordatorios: [], hechos: [], noches: [], vitales: [], memoria: [], deseos: [], moto: [], borrados: {} };
 function limpio(D: Datos): any {
   const r: Record<string, unknown> = { ...VACIO, ...D };
   for (const k of Object.keys(r)) if (Array.isArray(r[k])) r[k] = lista(r as Datos, k);
@@ -176,6 +185,11 @@ const HERRAMIENTAS: Herr[] = [
   { name: 'puedo_gastar', description: 'Dice si a Juan le alcanza para un gasto que todavía NO ha hecho, contando los pagos que vienen hasta la quincena. Para "¿puedo gastar 80 mil en unos tenis?" o "¿me alcanza para…?". No anota nada.', input_schema: { type: 'object', properties: { monto: { type: 'number', description: 'Pesos' }, categoria: { type: 'string', enum: GASTOS.map((x) => x[0]) }, tarjeta: { type: 'string', description: 'Solo si dijo que sería con una tarjeta de crédito' }, cuotas: { type: 'number' } }, required: ['monto'] } },
   { name: 'ver_plata', description: 'Cómo va la plata de Juan: disponible hoy en Efectivo, Nequi y Cuenta BBVA, lo que le queda del mes, cada tarjeta, deudas y recomendaciones de qué hacer con su plata.', input_schema: { type: 'object', properties: {} } },
   { name: 'ver_dia', description: 'Lo que tiene un día: turno de Domino\'s, citas y clases, recordatorios y tareas pendientes. Úsala para "¿qué tenemos hoy/mañana?".', input_schema: { type: 'object', properties: { fecha: FECHA } } },
+  { name: 'ver_correo', description: 'Lo que Aria vio en los correos de Juan el último mes: importantes (los no leídos primero), extractos y facturas con total y fecha límite. Para "¿tengo correos importantes?" o "¿llegó el extracto de la Nu?".', input_schema: { type: 'object', properties: { buscar: { type: 'string', description: 'Opcional: remitente o asunto' } } } },
+  { name: 'ver_deseos', description: 'La lista de cosas que Juan quiere comprarse, con precio y si le alcanza para cada una.', input_schema: { type: 'object', properties: {} } },
+  { name: 'agregar_deseo', description: 'Anota algo que Juan quiere comprarse ("quiero comprarme…"). NO es un gasto. Devuelve si le alcanza.', input_schema: { type: 'object', properties: { nombre: { type: 'string' }, precio: { type: 'number', description: 'Pesos, si lo dijo' }, prioridad: { type: 'integer', enum: [1, 2, 3], description: '1 alta, 3 baja' }, cuotas: { type: 'integer' }, nota: { type: 'string' } }, required: ['nombre'] } },
+  { name: 'responder_sugerencia', description: 'Cuando Juan responde a la sugerencia pendiente de la agenda (viene en el contexto): acepta=true la aplica, acepta=false no se la vuelve a proponer.', input_schema: { type: 'object', properties: { acepta: { type: 'boolean' } }, required: ['acepta'] } },
+  { name: 'olvidar_dato', description: 'Borra un dato guardado con recordar_dato o un recordatorio pendiente, cuando Juan lo pida.', input_schema: { type: 'object', properties: { buscar: { type: 'string', description: 'Palabras del dato o recordatorio' } }, required: ['buscar'] } },
   { name: 'buscar_movimientos', description: 'Busca gastos e ingresos ya anotados. Úsala si Juan pide revisar si algo quedó anotado. Solo consulta.',
     input_schema: { type: 'object', properties: { texto: { type: 'string' }, monto: { type: 'number', description: 'Monto aproximado (±10 %)' }, tipo: { type: 'string', enum: ['gasto', 'ingreso'] }, desde: FECHA, hasta: FECHA } } },
   { name: 'clima', description: 'Pronóstico (lluvia, temperatura) por horas para hoy y mañana. Por defecto en Kennedy, Bogotá.', input_schema: { type: 'object', properties: { lugar: { type: 'string', description: 'Solo si pregunta por otro lugar' } } } },
@@ -446,43 +460,47 @@ const EJECUTAR: Record<string, (c: Ctx, i: any) => Promise<Salida>> = {
     return { texto: (calc(() => (F.puedoGastar as (D: unknown, g: unknown) => unknown)(limpio(c.D), { monto, categoria: i.categoria, tarjetaId: tj?.id, cuotas: i.cuotas })) as { texto: string }).texto };
   },
 
-  async ver_plata(c) {
-    let R: any = null;
-    try {
-      R = calc(() => {
-        const D = limpio(c.D), per = hoy().slice(0, 7), M = F.resumenMes(D, per);
-        return { disponibleHoy: F.cajaHoy(D), bolsillos: F.cajaPorBolsillo(D), consejos: F.consejos(D), mes: { leQueda: M.queda, gastado: M.consumo, proyeccionCierre: M.proyeccion },
-          tarjetas: (D.tarjetas as Item[]).map((t) => { const e = F.estadoTarjeta(D, t); return { nombre: t.nombre, cupo: e.cupo, usado: e.usado, proximoPago: e.proximo?.pendiente > 0 ? { fecha: e.proximo.pago, monto: e.proximo.pendiente } : null }; }),
-          meDeben: (D.deudas as Item[]).filter((d) => d.tipo === 'meDeben' && F.saldoDeuda(d) > 0).map((d) => ({ persona: d.persona, saldo: F.saldoDeuda(d) })),
-          yoDebo: (D.deudas as Item[]).filter((d) => d.tipo === 'yoDebo' && F.saldoDeuda(d) > 0).map((d) => ({ persona: d.persona, saldo: F.saldoDeuda(d) })) };
-      });
-    } catch (e) { console.error('ver_plata', e); R = c.resumen; }
-    if (!R) return { texto: 'No pude calcular la plata ahora.' };
-    const prox = (R.tarjetas || []).filter((t: any) => t.proximoPago).sort((a: any, b: any) => a.proximoPago.fecha.localeCompare(b.proximoPago.fecha)).slice(0, 4)
-      .map((t: any) => `${t.nombre}: ${plata(t.proximoPago.monto)} el ${fechaBonita(t.proximoPago.fecha)}`);
-    const tjs = (R.tarjetas || []).map((t: any) => `${t.nombre} usado ${plata(t.usado)} de ${plata(t.cupo)}`);
-    return { texto: [
-      R.bolsillos ? `Disponible hoy: ${plata(R.bolsillos.total)} (Efectivo ${plata(R.bolsillos.efectivo)}, Nequi ${plata(R.bolsillos.nequi)}, Cuenta BBVA ${plata(R.bolsillos.bbva)}).` : R.disponibleHoy != null ? `Disponible hoy: ${plata(R.disponibleHoy)}.` : 'Este mes todavía no ha cuadrado sus bolsillos (Efectivo, Nequi, Cuenta BBVA).',
-      R.mes ? `Este mes le queda ${plata(R.mes.leQueda)} después de fijos y tarjetas; gastado ${plata(R.mes.gastado)}; cerraría en ${plata(R.mes.proyeccionCierre)}.` : '',
-      prox.length ? `Próximos pagos: ${prox.join('; ')}.` : 'Sin pagos de tarjeta pendientes.',
-      `Tarjetas: ${tjs.join('; ')}.`,
-      (R.meDeben || []).length ? `Le deben: ${R.meDeben.map((d: any) => `${d.persona} ${plata(d.saldo)}`).join(', ')}.` : '',
-      (R.yoDebo || []).length ? `Él debe: ${R.yoDebo.map((d: any) => `${d.persona} ${plata(d.saldo)}`).join(', ')}.` : '',
-      (R.consejos || []).length ? `Recomendaciones (dile la más importante con tus palabras): ${R.consejos.map((x: any) => `[${x.nivel}] ${x.texto}`).join(' ')}` : '',
-    ].filter(Boolean).join('\n') };
+  async ver_plata(c) { return calc(() => X.verPlata(limpio(c.D))); },
+  async ver_dia(c, i) { return calc(() => X.verDia(limpio(c.D), fechaOk(i.fecha))); },
+  async ver_deseos(c) { return calc(() => X.verDeseos(limpio(c.D))); },
+  async agregar_deseo(c, i) {
+    const nombre = String(i.nombre || '').trim();
+    if (!nombre) return { error: 'Falta qué es' };
+    const ya = lista(c.D, 'deseos').find((d) => !d.comprado && sinTildes(String(d.nombre)) === sinTildes(nombre));
+    const x = { creado: Date.now(), prioridad: 2, ...(ya || {}), nombre, ...(Number(i.precio) > 0 ? { precio: Math.round(Number(i.precio)) } : {}), ...([1, 2, 3].includes(i.prioridad) ? { prioridad: i.prioridad } : {}), ...(Number(i.cuotas) > 0 ? { cuotas: Math.min(48, Math.round(Number(i.cuotas))) } : {}), ...(i.nota ? { nota: String(i.nota) } : {}) };
+    const d = ya ? await reemplazar(c, 'deseos', x as Item) : await agregar(c, 'deseos', x);
+    const dice = `${d.nombre}${d.precio ? ` por ${plata(Number(d.precio))}` : ' (sin precio)'}`;
+    return { texto: `${ya ? 'Actualizado' : 'Anotado'} en "Quiero comprarme": ${dice}. ${(calc(() => F.consejoDeseo(limpio(c.D), d)) as { texto: string }).texto}`, accion: { titulo: 'Quiero comprarme', detalle: dice } };
   },
-
-  async ver_dia(c, i) {
-    const f = fechaOk(i.fecha);
-    const turnos = lista(c.D, 'turnos').filter((t) => t.fecha === f).map((t) => (/desc/i.test(String(t.tipo)) ? 'Descanso en Domino\'s' : `Domino's de ${hora12(String(t.ini))} a ${hora12(String(t.finReal || t.fin))}`));
-    const eventos = lista(c.D, 'eventos').filter((e) => e.fecha === f || (e.semanal && String(e.fecha) <= f && !(e.hasta && String(e.hasta) < f) && !((e.saltos as string[]) || []).includes(f) && diaSemana(String(e.fecha)) === diaSemana(f)))
-      .map((e) => `${hora12(String(e.ini))} a ${hora12(String(e.fin))}: ${e.titulo}`);
-    const recs = lista(c.D, 'recordatorios').filter((r) => !r.hecho && r.fecha === f).sort((a, b) => String(a.hora).localeCompare(String(b.hora))).map((r) => `${hora12(String(r.hora))} recordatorio: ${r.texto}`);
-    const tareas = lista(c.D, 'tareas').filter((t) => !t.hecha && t.entrega && String(t.entrega) >= f).sort((a, b) => String(a.entrega).localeCompare(String(b.entrega))).slice(0, 4).map((t) => `${t.titulo} (entrega ${fechaBonita(String(t.entrega))})`);
-    const conHorario = lista(c.D, 'turnos').some((t) => String(t.fecha) >= sumarDias(f, -6) && String(t.fecha) <= sumarDias(f, 6));
-    return { texto: [`${fechaBonita(f)}:`, ...turnos, ...eventos, ...recs, tareas.length ? `Tareas pendientes: ${tareas.join('; ')}.` : '',
-      !turnos.length && !conHorario ? 'Ojo: esa semana no tiene el horario de Domino\'s cargado.' : '',
-      !turnos.length && !eventos.length && !recs.length ? 'Nada fijo ese día.' : ''].filter(Boolean).join('\n') };
+  async ver_correo(c, i) {
+    if (!c.D.ajustes?.correo) return { texto: 'El correo no está configurado todavía: se hace en la app, en Ajustes → Correo.' };
+    const [{ data: fs, error }, { data: ctas }] = await Promise.all([
+      sb.from('nexo_correos').select('id,cuenta,de,asunto,fecha,tipo,resumen,dato,accion,leido').eq('user_id', c.user).order('fecha', { ascending: false }).limit(400),
+      sb.from('nexo_correo_cuentas').select('cuenta,nombre,propia').eq('user_id', c.user).order('creado'),
+    ]);
+    if (error) return { error: 'No pude ver el correo ahora' };
+    const r = X.verCorreo(fs || [], ctas || [], i.buscar);
+    return { texto: r.texto, accion: { titulo: 'Correo', detalle: `${r.nuevos} importantes sin leer` } };
+  },
+  async responder_sugerencia(c, i) {
+    const s = calc(() => X.sugerencia(limpio(c.D)));
+    if (!s) return { error: 'No hay ninguna sugerencia pendiente.' };
+    if (!i.acepta || !s.si) { await ajuste(c, 'sugerenciasNo', [...(c.D.ajustes?.sugerenciasNo || []), s.clave].slice(-40)); return { texto: 'Listo, lo dejo como está.' }; }
+    if (s.cambios) await guardarCambios(c, s.cambios);
+    if (s.metasSemana) { const [[l, m]] = Object.entries(s.metasSemana) as [string, Record<string, unknown>][]; await ajuste(c, 'metasSemana', { [l]: { ...(c.D.ajustes?.metasSemana?.[l] || {}), ...m } }); }
+    return { texto: s.hecho + '.', accion: { titulo: 'Tu agenda', detalle: s.hecho } };
+  },
+  async olvidar_dato(c, i) {
+    const q = sinTildes(i.buscar || '').trim();
+    if (!q) return { error: 'Dime qué borrar' };
+    const m = lista(c.D, 'memoria').find((x) => sinTildes(String(x.texto)).includes(q));
+    if (m) {
+      if (m.origen === 'auto') await ajusteAria(c, 'olvidados', [...(c.D.ajustes?.aria?.olvidados || []), m.texto].slice(-200)); // para no volver a aprenderlo
+      await borrar(c, m.id); return { texto: `Olvidé: "${m.texto}".` };
+    }
+    const r = lista(c.D, 'recordatorios').find((x) => !x.hecho && sinTildes(String(x.texto)).includes(q));
+    if (r) { await guardarCambios(c, [{ lista: 'recordatorios', id: r.id, antes: r, despues: null }]); return { texto: `Quité el recordatorio "${r.texto}" del ${fechaBonita(String(r.fecha))} a las ${hora12(String(r.hora))}.` }; }
+    return { error: `No encontré nada con "${i.buscar}"` };
   },
 
   async buscar_movimientos(c, i) {
@@ -538,18 +556,7 @@ const EJECUTAR: Record<string, (c: Ctx, i: any) => Promise<Salida>> = {
 };
 
 // ---------- qué recuerdos ve la IA (igual que recientes y alCaso de js/memoria.js: si cambia allá, cambia aquí) ----------
-const VACIAS = new Set('que como cual cuando donde para pero porque esta este esto estas estos tengo tiene tienes hace hago hacer hola aria bien mucho poco todo toda todos todas algo nada vida ahora hoy ayer manana dime puedes quiero sobre entre desde hasta tambien solo cosa cosas favor gracias'.split(' '));
-const claves = (t: unknown) => new Set(sinTildes(String(t)).toLowerCase().replace(/[^a-z0-9ñ ]+/g, ' ').split(' ').filter((w) => w.length >= 4 && !VACIAS.has(w)));
 const recientes = (D: Datos, n = 60) => lista(D, 'memoria').filter((m) => m.origen === 'auto').sort((a, b) => (Number(b.creado) || 0) - (Number(a.creado) || 0)).slice(0, n);
-function alCaso(D: Datos, texto: string, max = 20) {
-  const q = claves(texto), ya = new Set(recientes(D).map((m) => m.id));
-  if (!q.size) return [];
-  return lista(D, 'memoria').filter((m) => m.origen === 'auto' && !ya.has(m.id))
-    .map((m) => ({ m, n: [...claves(m.texto)].filter((w) => q.has(w)).length }))
-    .filter((x) => x.n > 0)
-    .sort((a, b) => b.n - a.n || (Number(b.m.creado) || 0) - (Number(a.m.creado) || 0))
-    .slice(0, max).map((x) => x.m);
-}
 
 // ---------- quién es Aria en el reloj ----------
 // Solo para la burbuja del celular: ella abre la app cuando le llega la respuesta
@@ -617,7 +624,9 @@ Cómo trabajas:
 - Si pagó una tarjeta, pagar_tarjeta; si alguien le pagó o él pagó una deuda, registrar_abono. Nunca anotar_movimiento para eso.
 - Si algo quedó mal anotado y hay que quitarlo, borrar_movimiento: primero sin confirmar, le dices cuál es y solo con su "sí" lo borras.
 - Las suscripciones y cobros fijos ya los cuenta la app como gastos fijos: si anotar_movimiento te avisa que ya es un gasto fijo, no insistas.
-- Manejas sus aparatos desde cualquiera de ellos: abrir_app abre apps en el celular, controlar_pc maneja el computador y prender_pc lo prende. Si dice "en el PC" o "en el celular", es ahí. Si no dice dónde, abrir algo es en ${soy === 'casa' ? 'el PC' : 'el celular'}; las pestañas, las ventanas y los programas son del PC. Solo por pedido suyo, y le cuentas lo que diga la herramienta. En el celular no puedes cerrar apps. Para apagar el PC él tiene que decir exactamente "apaga el PC": si lo pide de otra forma, se lo explicas. No puedes borrar archivos. Aquí no puedes ver el correo: eso es en la app de Aria.
+- Manejas sus aparatos desde cualquiera de ellos: abrir_app abre apps en el celular, controlar_pc maneja el computador y prender_pc lo prende. Si dice "en el PC" o "en el celular", es ahí. Si no dice dónde, abrir algo es en ${soy === 'casa' ? 'el PC' : 'el celular'}; las pestañas, las ventanas y los programas son del PC. Solo por pedido suyo, y le cuentas lo que diga la herramienta. En el celular no puedes cerrar apps. Para apagar el PC él tiene que decir exactamente "apaga el PC": si lo pide de otra forma, se lo explicas. No puedes borrar archivos.
+- Si pregunta por su correo, ver_correo. Si quiere comprarse algo, agregar_deseo; si pregunta qué quería comprar, ver_deseos.
+- Si pregunta por lo que cuestas tú, los tokens, la API o la voz, eso viene en el <contexto>: se lo dices con cifras y opinas con su plata en la mano.
 - "Recuérdame…": crear_recordatorio con fecha y hora de Colombia; si no dice la hora, pregúntala.
 - Si le cambia algo del día (el turno, a qué hora sale, una cita que se mueve o cancela, algo que ya hizo o que hoy no hará), usas cambiar_agenda y le cuentas en una frase qué se movió. Si la herramienta pregunta algo, se lo preguntas. Nunca le propones quitarle sueño.
 - Si algo de la app, del reloj o tuyo está fallando, usas reportar_falla.
@@ -626,24 +635,17 @@ Cómo trabajas:
 ${mem ? `\nLo que sabes de ${nombre}:\n${mem}\n` : ''}${aprendido ? `\nLo que has aprendido de ${nombre} en sus conversaciones (si choca con lo que dice ahora, gana lo que dice):\n${aprendido}\n` : ''}${habitos ? `\nCostumbres que has notado (úsalas con tacto, sin recitarlas):\n${habitos}\n` : ''}${extra ? `\nCómo quiere ${nombre} que seas (esto manda si choca):\n${extra}\n` : ''}`;
 }
 
-function contexto(c: Ctx, texto = '') {
-  const d = co(), f = hoy();
-  const p = [`Ahora: ${fechaBonita(f)} de ${d.getUTCFullYear()}, ${hora12(d.toISOString().slice(11, 16))} (Bogotá). Te habla desde el reloj.`];
-  const t = lista(c.D, 'turnos').find((x) => x.fecha === f && !/desc/i.test(String(x.tipo)));
-  if (t) p.push(`Hoy tiene Domino's de ${hora12(String(t.ini))} a ${hora12(String(t.finReal || t.fin))}.`);
-  const recs = lista(c.D, 'recordatorios').filter((r) => !r.hecho && r.fecha === f);
-  if (recs.length) p.push(`Recordatorios de hoy: ${recs.map((r) => `${hora12(String(r.hora))} ${r.texto}`).join('; ')}.`);
-  try {
-    const D = limpio(c.D);
-    const B = calc(() => F.cajaPorBolsillo(D)) as Record<string, number> | null;
-    if (B) p.push(`Plata disponible ahora: ${plata(B.total)} (Efectivo ${plata(B.efectivo)}, Nequi ${plata(B.nequi)}, Cuenta BBVA ${plata(B.bbva)}).`);
-    const urg = (calc(() => F.consejos(D)) as any[]).filter((x) => x.nivel === 'rojo').slice(0, 1);
-    if (urg.length) p.push(`Recomendación urgente (díselo si viene al caso): ${urg[0].texto}`);
-    p.push(`Sus tarjetas (lo que la app dice que debe cada una): ${(D.tarjetas as Item[]).map((t) => `${t.nombre} ${plata(calc(() => F.estadoTarjeta(D, t).usado) as number)}`).join(', ')}.`);
-  } catch (e) { console.error('contexto', e); p.push(`Sus tarjetas: ${nomTarjetas(c.D)}.`); }
-  const viejos = alCaso(c.D, texto);
-  if (viejos.length) p.push(`Recuerdos tuyos de él que vienen al caso:\n${viejos.map((m) => `- ${m.texto}`).join('\n')}`);
-  return p.join('\n');
+/** Lo que Juan paga por Aria: lo anotan las funciones "aria", "voz" y esta en nexo_envios. */
+async function loGastado(user: string, dia: string, D: Datos) {
+  const { data: fs } = await sb.from('nexo_envios').select('clave,total').or(`clave.like.gasto-${user}-%,clave.in.(vozu-${user},vozl-${user},vozr-${user},sinsaldo-${user},vozc-${user}-${dia})`);
+  const de = (k: string) => Number(fs?.find((f) => f.clave.startsWith(k))?.total) || 0, gastos = (fs || []).filter((f) => f.clave.startsWith('gasto-')), seg = Date.now() / 1000;
+  return { gastado: gastos.length ? gastos.reduce((s, f) => s + (Number(f.total) || 0), 0) / 1e6 : null, recarga: Number(D.ajustes?.aria?.recarga) || 5, sinSaldo: seg - de('sinsaldo-') < 3600,
+    usados: de('vozr-') && de('vozr-') < seg ? 0 : de('vozu-'), limite: de('vozl-'), hoy: de('vozc-'), renueva: de('vozr-') };
+}
+function contexto(c: Ctx, texto = '', uso: unknown = null) {
+  const d = co();
+  // lo demás sale de js/saber.js: lo mismo que sabe la app
+  return [`Ahora: ${fechaBonita(hoy())} de ${d.getUTCFullYear()}, ${hora12(d.toISOString().slice(11, 16))} (Bogotá).`, ...calc(() => X.resumen(limpio(c.D), { texto, uso: uso as null }))].join('\n');
 }
 
 // recorta la conversación del día sin partir una llamada de herramienta de su resultado
@@ -708,7 +710,7 @@ ${U.reglasDictado([...palabras])}`;
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json({ ok: true, servicio: 'Aria reloj' });
-  let body: { accion?: string; texto?: string; nombre?: string; audio?: string; puede?: string; soy?: string; id?: number; error?: string; tema?: string };
+  let body: { accion?: string; texto?: string; nombre?: string; audio?: string; puede?: string; soy?: string; id?: number; error?: string; tema?: string; parte?: number };
   try { body = await req.json(); } catch { return json({ error: 'Petición mal formada' }, 400); }
   const llave = req.headers.get('x-aria-reloj') || '';
   if (llave.length < 32 || llave.length > 200) return json({ error: 'Falta la llave del reloj' }, 401);
@@ -756,6 +758,10 @@ Deno.serve(async (req) => {
     return json({ ok: true });
   }
   const dia = hoy();
+  if (body.accion === 'voz') {
+    const { data: a } = await sb.from('nexo_datos').select('aria:datos->ajustes->aria').eq('user_id', user).maybeSingle();
+    return await darVoz(sb, user, dia, a?.aria as Record<string, string> | null, String(body.texto || ''), Number(body.parte) || 0, cors).catch((e) => { console.error('voz', e); return json({ error: 'No pude hacer el audio' }, 502); });
+  }
   const { data: chat } = await sb.from('nexo_reloj_chat').select('mensajes, vista').eq('user_id', user).eq('dia', dia).maybeSingle();
   if (body.accion === 'hoy') {
     const { data: a } = await sb.from('nexo_avisos').select('tema:resumen->tema').eq('user_id', user).maybeSingle();
@@ -789,8 +795,9 @@ Deno.serve(async (req) => {
   if (!orden.length) return json({ error: 'No hay claves de IA en Supabase' }, 500);
 
   const claveTope = `aria-${user}-${dia}`;
+  const uso = loGastado(user, dia, c.D).catch(() => null), voz = vozDe(c.D.ajustes?.aria);
   const mensajes: Msg[] = recortar(chat?.mensajes || []);
-  mensajes.push({ role: 'user', content: [{ type: 'text', text: texto }, { type: 'text', text: `<contexto>\n${contexto(c, texto)}\n</contexto>` }] });
+  mensajes.push({ role: 'user', content: [{ type: 'text', text: texto }, { type: 'text', text: `<contexto>\n${contexto(c, texto, await uso)}\n</contexto>` }] });
   const vista = [...c.vista, { de: 'yo', texto }];
   const dichos: string[] = [], acciones: NonNullable<Salida['accion']>[] = [];
   // "abre YouTube", "cierra esa pestaña en el PC": no hace falta preguntarle a la IA
@@ -800,7 +807,7 @@ Deno.serve(async (req) => {
   if (directo) {
     const dice = directo.texto || directo.error || '';
     await sb.from('nexo_reloj_chat').upsert({ user_id: user, dia, mensajes: chat?.mensajes || [], vista: [...vista, { de: 'aria', texto: dice }].slice(-60), actualizado: new Date().toISOString() });
-    return json({ texto: dice, acciones: directo.accion ? [directo.accion] : [], dicho: texto, tema: c.resumen?.tema || null });
+    return json({ texto: dice, acciones: directo.accion ? [directo.accion] : [], dicho: texto, voz, tema: c.resumen?.tema || null });
   }
   const herramientas = [...HERRAMIENTAS, ABRIR_APP, CONTROLAR_PC, PRENDER_PC];
   const system = sistema(c.D, c.resumen as Record<string, unknown> | null, soy);
@@ -848,5 +855,5 @@ Deno.serve(async (req) => {
   const pendiente = (m: Msg) => m.role === 'user' || (Array.isArray(m.content) && (m.content as Bloque[]).some((b) => b.type === 'tool_use'));
   while (mensajes.length && pendiente(mensajes[mensajes.length - 1])) mensajes.pop();
   await sb.from('nexo_reloj_chat').upsert({ user_id: user, dia, mensajes, vista: vista.slice(-60), actualizado: new Date().toISOString() });
-  return json({ texto: dichos.join(' ') || 'Listo.', acciones, proveedor, dicho: texto, tema: c.resumen?.tema || null });
+  return json({ texto: dichos.join(' ') || 'Listo.', acciones, proveedor, dicho: texto, voz, tema: c.resumen?.tema || null });
 });

@@ -73,4 +73,17 @@ class CharlaTest {
         assertNull(elegirReconocedor(listOf(basico)))
         assertNull(elegirReconocedor(emptyList()))
     }
+
+    @Test fun diceQuienContesto() {
+        assertEquals("Claude", quienContesto(j("""{"proveedor":"claude"}""")))
+        assertEquals("Gemini", quienContesto(j("""{"proveedor":"gemini"}""")))
+        assertNull(quienContesto(j("""{"texto":"Abriendo YouTube."}""")))
+        assertNull(quienContesto(null))
+    }
+
+    @Test fun laFraseGuardadaDependeDeLaVoz() {
+        assertEquals(nombreVoz("a", "Listo."), nombreVoz("a", "Listo."))
+        assertTrue(nombreVoz("a", "Listo.") != nombreVoz("b", "Listo."))
+        assertTrue(nombreVoz("a", "Listo.").matches(Regex("[0-9a-f]{40}\\.mp3")))
+    }
 }
