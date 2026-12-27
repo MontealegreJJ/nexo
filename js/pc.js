@@ -14,7 +14,7 @@ export const SITIOS = {
   'mercado libre': 'https://www.mercadolibre.com.co/', mercadolibre: 'https://www.mercadolibre.com.co/', amazon: 'https://www.amazon.com/', discord: 'https://discord.com/app', aria: APP,
 };
 const BUSCAR = {
-  youtube: 'https://www.youtube.com/results?search_query=', google: 'https://www.google.com/search?q=', internet: 'https://www.google.com/search?q=', maps: 'https://www.google.com/maps/search/',
+  youtube: 'https://www.youtube.com/results?search_query=', google: 'https://www.google.com/search?q=', maps: 'https://www.google.com/maps/search/',
   'google maps': 'https://www.google.com/maps/search/', spotify: 'https://open.spotify.com/search/', 'mercado libre': 'https://listado.mercadolibre.com.co/', netflix: 'https://www.netflix.com/search?q=',
 };
 // como les dice la gente → como se llaman en Windows
@@ -119,7 +119,7 @@ export async function hacer(o, pc = pedir) {
     case 'buscar': {
       if (!que) return { error: '¿Qué busco?' };
       const en = BUSCAR[norm(o.en)] ? norm(o.en) : 'google';
-      return r('web', { url: BUSCAR[en] + encodeURIComponent(que) }, `Buscando ${que} en ${en === 'internet' ? 'Google' : en.charAt(0).toUpperCase() + en.slice(1)}.`);
+      return r('web', { url: BUSCAR[en] + encodeURIComponent(que) }, `Buscando ${que} en ${en.charAt(0).toUpperCase() + en.slice(1)}.`);
     }
     case 'volumen': return r('volumen', { poner: Math.max(0, Math.min(100, Math.round(Number(o.valor) || 0))) }, (x) => `Volumen en ${x.volumen}.`);
     case 'subir_volumen': return r('volumen', { cambio: 10 }, (x) => `Volumen en ${x.volumen}.`);

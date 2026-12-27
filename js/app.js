@@ -2296,7 +2296,7 @@ function burbujaAria(it, k) {
   if (it.de === 'error') return `<div class="msg error">${ic('alerta')} ${esc(it.texto)}${it.reintentar ? ` <button class="btn chico" data-aria-reintentar="${esc(it.reintentar)}">Reintentar</button>` : ''}</div>`;
   const a = it.accion;
   const icono = { movimiento: 'rayo', recordatorio: 'reloj', tarea: 'reloj', evento: 'reloj', agenda: 'reloj', whatsapp: 'whatsapp', memoria: 'check', deseo: 'bolsa', mapa: 'moto', moto: 'moto', abono: 'check', pagoTarjeta: 'tarjeta', deuda: 'personas', traslado: 'billetera', ajustes: 'billetera' }[a.tipo] || 'check';
-  const botones = a.tipo === 'abrir' ? `<a class="btn chico primario" href="${esc(a.url)}">Revisar</a>` : a.tipo === 'mapa' ? `<a class="btn chico primario" href="${esc(a.url)}" target="_blank" rel="noopener">Abrir Maps</a>` : a.tipo === 'whatsapp'
+  const botones = a.tipo === 'abrir' ? (/^https:/.test(a.url) ? `<a class="btn chico primario" href="${esc(a.url)}" target="_blank" rel="noopener">Ver página</a>` : `<a class="btn chico primario" href="${esc(a.url)}">Revisar</a>`) : a.tipo === 'mapa' ? `<a class="btn chico primario" href="${esc(a.url)}" target="_blank" rel="noopener">Abrir Maps</a>` : a.tipo === 'whatsapp'
     ? `<a class="btn chico primario" href="${esc(a.url)}" target="_blank" rel="noopener">Abrir WhatsApp</a>`
     : a.deshecho ? '<span class="chico muted">Deshecho</span>'
     : ['movimiento', 'recordatorio', 'tarea', 'evento', 'abono', 'pagoTarjeta', 'deuda', 'traslado', 'ajustes', 'agenda', 'moto'].includes(a.tipo) || (a.tipo === 'deseo' && a.id) ? `<button class="btn chico" data-aria-deshacer="${k}">Deshacer</button>` : a.tipo === 'deseo' ? '<a class="btn chico" href="#plan">Ver lista</a>' : '';
@@ -2737,7 +2737,10 @@ if (enWidgetPC) {
   window.ariaHablar = (mic) => { // mic: parte del nombre del micrófono (el del celular del PhoneBox)
     if (ruta().r !== 'tablero') return;
     if (ariaEstado === 'hablando') { A.callar(); ariaPoner('reposo'); return; }
-    if (!ariaOcupada) ariaEscucharOrbe(mic);
+    if (ariaOcupada) return;
+    if (mic !== '@celular') { ariaEscucharOrbe(mic); return; }
+    // el PhoneBox está sin cable: su micrófono no llega al PC, así que escucha y contesta él mismo
+    Nube.mandarOrden('casa', { tipo: 'escuchar' }).then((r) => { if (r.nadie || r.error) ariaEscucharOrbe(); }).catch(() => ariaEscucharOrbe());
   };
   // para entrar a la cuenta el widget deja abrir Ajustes; al entrar vuelve solo
   let entro = null;

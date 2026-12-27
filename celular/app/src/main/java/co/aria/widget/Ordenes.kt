@@ -19,7 +19,7 @@ import kotlin.concurrent.thread
  * Corre mientras la burbuja está puesta: Android solo deja abrir apps desde atrás si algo flota en la pantalla.
  * Pregunta solo con el celular desbloqueado, para no gastar batería; el del PhoneBox pregunta siempre.
  */
-class Ordenes(private val ctx: Context) {
+class Ordenes(private val ctx: Context, private val escuchar: () -> Unit) {
     @Volatile private var vive = true
     private val aviso = Object()
     private val casa = Api.esCasa(ctx)
@@ -55,12 +55,18 @@ class Ordenes(private val ctx: Context) {
     /** null = quedó hecho; si no, qué pasó. */
     private fun hacer(j: JSONObject): String? {
         leerPrender(j)?.let { return if (Prender.mandar(it)) null else "El celular no pudo mandar la señal: revisa que esté en el wifi de la casa." }
+        if (casa && pideEscuchar(j)) { Handler(Looper.getMainLooper()).post(escuchar); return null } // tocaron el orbe del PhoneBox y está sin cable
         val p = leerPedido(j) ?: return "El celular no conoce esa orden."
         var problema: String? = null
         val listo = CountDownLatch(1)
         Handler(Looper.getMainLooper()).post { try { problema = Abrir.hacer(ctx, p) } finally { listo.countDown() } }
         return if (listo.await(8, TimeUnit.SECONDS)) problema else "El celular se demoró mucho."
     }
+}
+
+fun pideEscuchar(j: JSONObject?): Boolean {
+    val lista = j?.optJSONArray("acciones") ?: return false
+    return (0 until lista.length()).any { lista.optJSONObject(it)?.optString("tipo") == "escuchar" }
 }
 
 /** Cuánto esperar si no hay internet: 5 s, 10 s, 20 s… hasta 2 minutos. */

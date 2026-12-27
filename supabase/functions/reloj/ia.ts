@@ -46,9 +46,9 @@ export async function conClaude(system: string, tools: Herr[], messages: Msg[]) 
 // ---------- Gemini: traduce del formato de Claude y de vuelta ----------
 const sinId = (id?: string) => !id || id.startsWith('gx_');
 const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const saturado = (e: unknown) => { const m = String((e as Error)?.message || e); const st = (e as { status?: number }).status; return !!(e as { tardo?: boolean })?.tardo || st === 503 || st === 500 || /UNAVAILABLE|overloaded|high demand|INTERNAL/i.test(m); };
+export const saturado = (e: unknown) => { const m = String((e as Error)?.message || e); const st = (e as { status?: number }).status; return !!(e as { tardo?: boolean })?.tardo || st === 503 || st === 500 || /UNAVAILABLE|overloaded|high demand|INTERNAL/i.test(m); };
 // corta una llamada que se demora: Gemini gratis lleno a veces no responde en un minuto; mejor pasar al respaldo
-const conLimite = <T>(p: Promise<T>, ms: number) => new Promise<T>((ok, mal) => {
+export const conLimite = <T>(p: Promise<T>, ms: number) => new Promise<T>((ok, mal) => {
   const t = setTimeout(() => mal(Object.assign(new Error(`Gemini se demoró más de ${ms / 1000} s`), { tardo: true })), ms);
   p.then((v) => { clearTimeout(t); ok(v); }, (e) => { clearTimeout(t); mal(e); });
 });

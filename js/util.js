@@ -128,3 +128,11 @@ export function msDeVoz(pcm, hz) {
 /** true = no hubo voz, o el texto ni de lejos cabe en lo que duró (hablando rápido salen unas 18 letras por segundo). Con la
  *  voz bajita se mide de menos, por eso se le regala segundo y medio: lo principal son las reglas del dictado, esto es un respaldo. */
 export const dudoso = (texto, ms) => ms < 150 || String(texto).length / 22 > ms / 1000 + 1.5;
+
+/** "busca en internet quién ganó" / "averigua en Google el precio de…" → lo que hay que buscar; null si no pide eso. */
+export function pideInternet(t) {
+  const m = String(t).trim().replace(/^[¿¡]/, '').match(/^(?:(?:hola|oye|hey)[\s,]+)?(?:aria[\s,]+)?(?:por favor[\s,]+)?(?:me\s+)?(?:(?:puedes|podr[ií]as)\s+)?(?:b[uú]sca(?:r|me|rme)?|averigua(?:r|me|rme)?|investiga(?:r|me|rme)?|consulta(?:r|me|rme)?|mira(?:r|me)?)\s+(.+)$/i);
+  if (!m || !/\ben (?:el |la )?(?:internet|web)\b/i.test(m[1])) return null;
+  const q = m[1].replace(/\s*\ben (?:el |la )?(?:internet|web)\b[\s,:]*/i, ' ').replace(/\s+por favor[.!?]*$/i, '').replace(/[.!?\s]+$/, '').trim();
+  return q.length > 2 ? q : null;
+}

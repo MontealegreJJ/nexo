@@ -11,8 +11,8 @@ android {
         applicationId = "co.aria.widget"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "2.6"
+        versionCode = 10
+        versionName = "2.8"
     }
     buildTypes {
         release { isMinifyEnabled = false }

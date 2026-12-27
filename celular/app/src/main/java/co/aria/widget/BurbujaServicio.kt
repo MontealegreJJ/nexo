@@ -50,7 +50,7 @@ class BurbujaServicio : Service() {
         } catch (e: Exception) { Log.w("Aria", "burbuja", e); stopSelf(); return START_NOT_STICKY }
         if (!puesta(this) || !Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY }
         if (!Api.esCasa(this)) { if (orbe == null) poner() else orbe?.setImageBitmap(imagen()) }
-        if (ordenes == null) ordenes = Ordenes(this).also { it.empezar() }
+        if (ordenes == null) ordenes = Ordenes(this) { hablar(true) }.also { it.empezar() }
         if (Oido.puesto(this)) { if (oido == null) oido = Oido(this, { MicrofonoActivity.pedir(this) }) { hablar(true) }.also { it.empezar() } }
         else { oido?.parar(); oido = null }
         if (intent?.getBooleanExtra(DESDE_PANTALLA, false) == true) conMicrofono = true

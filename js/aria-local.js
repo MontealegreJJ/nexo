@@ -4,7 +4,7 @@ import * as S from './store.js';
 import * as F from './finanzas.js';
 import * as T from './tiempo.js';
 import { interpretar, numerosEnPalabras, leerMonto } from './parser.js';
-import { plata, hoy, sumarDias, fechaBonita, sinTildes, directa, ordenCasa } from './util.js';
+import { plata, hoy, sumarDias, fechaBonita, sinTildes, directa, ordenCasa, pideInternet } from './util.js';
 import * as Sa from './salud.js';
 import * as Rs from './resumen.js';
 import * as Dm from './domicilios.js';
@@ -454,6 +454,10 @@ export async function responder(textoOriginal, EJECUTAR) {
     out.push({ de: 'accion', accion: { tipo: 'abrir', titulo: 'Movimientos', detalle: 'Todo lo anotado', url: '#movimientos' } });
     return out;
   }
+
+  // "busca en internet…": lo contesta Google (gratis), sin gastar mensajes de más
+  const web = pideInternet(orig);
+  if (web) { await usar('buscar_internet', { pregunta: web }, (x) => x.texto.replace(/ Es información de páginas web.*$/, ')')); return out; }
 
   // revisar si algo está anotado (no anota nada)
   if (/\b(revisa|revisame|verifica|verificame|confirma|confirmame|busca|buscame)\b/.test(n) || /\b(esta|quedo|estaba) anotad[oa]\b|\bsi (esta|quedo|estaba)\b.*\b(compra|gasto|ingreso|pago)\b/.test(n)) {

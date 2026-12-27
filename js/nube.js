@@ -410,6 +410,7 @@ export async function aria(payload, { tiempo = 120000 } = {}) {
     if (!detalle && /failed to send|fetch/i.test(error.message || '')) detalle = navigator.onLine === false ? 'Sin internet: Aria necesita conexión' : 'Se cayó la conexión con Aria (lo intenté 3 veces).';
     throw new Error(detalle || error.message || String(error));
   }
+  if (payload.buscar && data) return data; // buscar en internet: { texto, fuentes } o { error }
   if (!data?.content) throw new Error('Respuesta vacía de Aria');
   if (data.proveedor) anotarUso((u) => {
     const p = (u[data.proveedor] ||= { msj: 0, tok: 0 });

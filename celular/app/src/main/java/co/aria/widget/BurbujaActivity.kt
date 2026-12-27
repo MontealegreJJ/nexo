@@ -216,7 +216,8 @@ class BurbujaActivity : Activity() {
             val buf = ShortArray(cuadro)
             val todo = ShortArray(hz * Detector.MAXIMO_MS / 1000 + cuadro)
             var n = 0
-            val det = Detector()
+            val det = Detector(); val filtro = PasaAlto(hz)
+            var tope = 0.0
             var fin = Decision.SEGUIR
             while (grabando && fin == Decision.SEGUIR) {
                 val leidos = rec.read(buf, 0, cuadro)
@@ -224,15 +225,18 @@ class BurbujaActivity : Activity() {
                 val k = minOf(leidos, todo.size - n)
                 System.arraycopy(buf, 0, todo, n, k); n += k
                 val v = nivel(buf, leidos)
-                principal.post { orbe.nivelObjetivo = (v / 4000.0).toFloat().coerceIn(0f, 1f) }
-                fin = det.paso(v)
+                val agudo = filtro.nivel(buf, leidos)
+                tope = maxOf(tope, agudo)
+                principal.post { orbe.nivelObjetivo = maxOf(v / 4000.0, agudo / 1200.0).toFloat().coerceIn(0f, 1f) } // con los agudos se mueve aunque Juan esté lejos
+                fin = det.paso(v, agudo)
             }
             try { rec.stop() } catch (_: Exception) {}
             rec.release()
+            Log.i("Aria", "voz: $fin en ${n * 1000L / hz} ms, agudos hasta ${tope.toInt()}")
             val seguir = grabando
             grabando = false
             if (!seguir) return@Thread // se cerró la burbuja
-            val wav = if (fin == Decision.LISTO) Base64.encodeToString(aWav(todo.copyOf(n), hz), Base64.NO_WRAP) else null
+            val wav = if (fin == Decision.LISTO) Base64.encodeToString(aWav(reforzar(todo.copyOf(n)), hz), Base64.NO_WRAP) else null
             principal.post {
                 escuchando = false
                 if (isFinishing || isDestroyed) return@post

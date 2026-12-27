@@ -52,6 +52,58 @@ class VozTest {
         assertEquals(Decision.NADA, d.pasar(ruido, 7 * cuadrosPorSeg))
     }
 
+    // ---- el cuarto de Juan: un pito constante de 575 Hz (nivel ~450) y una voz que desde lejos llega a 1,3 veces eso ----
+    private val pito = 450.0
+    private val agudosPito = 45.0
+    private fun Detector.cuarto(n: Int): Decision = pares(n) { pito + (it % 3) * 25 to agudosPito + (it % 4) * 6 }
+    /** Voz bajita: en el volumen total casi no se nota; en los agudos sí. Cada 8 cuadros baja, como entre sílabas. */
+    private fun Detector.vozBajita(n: Int): Decision = pares(n) { if (it % 8 == 7) 470.0 to 90.0 else 600.0 to 260.0 }
+    private fun Detector.pares(n: Int, f: (Int) -> Pair<Double, Double>): Decision {
+        var d = Decision.SEGUIR
+        for (i in 0 until n) { if (d != Decision.SEGUIR) break; val (g, a) = f(i); d = paso(g, a) }
+        return d
+    }
+
+    @Test fun vozBajitaConPitoDeFondoSeOye() {
+        val d = Detector()
+        assertEquals(Decision.SEGUIR, d.cuarto(cuadrosPorSeg))
+        assertEquals(Decision.SEGUIR, d.vozBajita(2 * cuadrosPorSeg))
+        assertTrue(d.hablo)
+        assertEquals(Decision.LISTO, d.cuarto(2 * cuadrosPorSeg))
+    }
+
+    @Test fun hablarApenasSuenaElPitidoTambienSirve() {
+        val d = Detector()
+        d.vozBajita(cuadrosPorSeg * 3 / 2)
+        assertEquals(Decision.LISTO, d.cuarto(3 * cuadrosPorSeg))
+    }
+
+    @Test fun elPitidoDeAriaNoCuentaComoVozNiSubeLaExigencia() {
+        val d = Detector()
+        d.pares(6) { 3000.0 to 2500.0 }
+        assertEquals(Decision.SEGUIR, d.cuarto(3 * cuadrosPorSeg))
+        assertTrue(!d.hablo)
+        d.vozBajita(2 * cuadrosPorSeg)
+        assertEquals(Decision.LISTO, d.cuarto(2 * cuadrosPorSeg))
+    }
+
+    @Test fun soloElPitoDelCuartoTerminaSinNada() = assertEquals(Decision.NADA, Detector().cuarto(7 * cuadrosPorSeg))
+
+    @Test fun pasaAltoQuitaElPitoYDejaLosAgudos() {
+        fun tono(f: Int) = ShortArray(16000) { (3000 * Math.sin(2 * Math.PI * f * it / 16000)).toInt().toShort() }
+        assertTrue(PasaAlto(16000).nivel(tono(575), 16000) < 700.0)
+        assertTrue(PasaAlto(16000).nivel(tono(2500), 16000) > 1900.0)
+    }
+
+    @Test fun reforzarSubeLoBajitoSinPasarse() {
+        val bajito = ShortArray(16000) { if (it % 2 == 0) 500 else -500 }
+        val r = reforzar(bajito)
+        assertTrue(r.max() in 5000..32767)
+        val fuerte = ShortArray(16000) { if (it % 2 == 0) 20000 else -20000 }
+        assertEquals(20000, reforzar(fuerte).max().toInt())
+        assertEquals(0, reforzar(ShortArray(100)).max().toInt())
+    }
+
     @Test fun wavLlevaEncabezadoCorrecto() {
         val w = aWav(shortArrayOf(1, -1, 300), 16000)
         assertEquals(44 + 6, w.size)

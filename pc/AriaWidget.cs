@@ -171,13 +171,13 @@ class Ventana : Form
         t.Start();
     }
     // Quien llama a Aria (aplausos, orbe del PhoneBox) esta cerca del celular: se le oye por ahi mientras este sonando
-    void Hablar() { Hablar(false); }
-    void Hablar(bool pitar)
+    void Hablar() { Hablar(false, false); }
+    void Hablar(bool pitar, bool panel) // panel: tocaron el orbe del PhoneBox
     {
         if (!lista) { hablarAlAbrir = true; return; }
         ThreadPool.QueueUserWorkItem(delegate
         {
-            string mic = CelularVivo() ? "'CABLE Output'" : "";
+            string mic = CelularVivo() ? "'CABLE Output'" : panel ? "'@celular'" : ""; // sin cable, que escuche el celular
             if (pitar) MostrarAria();
             if (pitar) { try { Console.Beep(880, 120); } catch { } Thread.Sleep(80); } // antes de grabar, para que no se oiga el pitido
             try { BeginInvoke(new Action(delegate { if (!cerrando) web.CoreWebView2.ExecuteScriptAsync("window.ariaHablar && window.ariaHablar(" + mic + ")"); })); } catch { }
@@ -203,7 +203,7 @@ class Ventana : Form
     {
         if (cerrando || !lista || (DateTime.Now - aplaudio).TotalSeconds < 5) return;
         aplaudio = DateTime.Now;
-        Hablar(true);
+        Hablar(true, false);
     }
 
     void Abrir(string uri)
@@ -284,7 +284,7 @@ class Ventana : Form
 
     protected override void WndProc(ref Message m)
     {
-        if (m.Msg == WM_HABLAR) { Hablar(); return; }
+        if (m.Msg == WM_HABLAR) { Hablar(false, true); return; }
         base.WndProc(ref m);
     }
     protected override void OnFormClosing(FormClosingEventArgs e)

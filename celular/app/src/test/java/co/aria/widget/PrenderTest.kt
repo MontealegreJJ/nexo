@@ -3,6 +3,8 @@ package co.aria.widget
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class PrenderTest {
@@ -16,5 +18,9 @@ class PrenderTest {
     @Test fun leeLaOrden() {
         assertEquals("0a:1b:2c:3d:4e:ff", leerPrender(JSONObject("""{"acciones":[{"tipo":"prender_pc","mac":"0a:1b:2c:3d:4e:ff"}]}""")))
         assertNull(leerPrender(JSONObject("""{"acciones":[{"tipo":"abrir_app","app":"x"}]}""")))
+    }
+    @Test fun leeEscuchar() {
+        assertTrue(pideEscuchar(JSONObject("""{"id":4,"acciones":[{"tipo":"escuchar"}]}""")))
+        for (t in listOf("""{"id":0}""", """{"acciones":[{"tipo":"prender_pc","mac":"x"}]}""")) assertFalse(pideEscuchar(JSONObject(t)))
     }
 }

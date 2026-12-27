@@ -51,24 +51,43 @@ const MAXIMO_MS = 45000;
 const ARRANQUE_MS = 600;
 
 /** Decide cuándo terminó de hablar, con el volumen (rms) cada 50 ms. Devuelve 'espera', 'habla' o 'corta'.
- *  El ruido de fondo se aprende solo; "hablar" es pasar 3 veces seguidas de 3× ese ruido. Ya hablando, lo que esté muy por debajo
- *  de su voz es ruido, y un golpe suelto no cuenta: si no, en un cuarto con ruido se quedaba escuchando varios segundos de más.
+ *  Es voz lo que sobresale del ruido del cuarto en el volumen total o en los agudos: de lejos la voz llega casi igual de fuerte que
+ *  el pito de los ventiladores, pero en los agudos le gana por mucho. Cada vez se vuelve a mirar todo lo oído, porque si Juan habla
+ *  de una, el ruido solo se conoce después. Ya hablando, lo que está muy por debajo de su voz es ruido, y un golpe suelto no cuenta.
+ *  Es la misma idea de Detector en celular/…/Voz.kt.
  *  Al abrirse, el micrófono suena duro mientras se ajusta: ese arranque no es voz (cortaba antes de que Juan empezara a hablar).
  *  Con muy poquita voz espera más, por si fue un ruido y apenas va a hablar. */
 export function cortador({ callado: max = CALLADO_MS, sinVoz = SIN_VOZ_MS, maximo = MAXIMO_MS } = {}) {
-  let piso = 0.02, seguidos = 0, callado = 0, hablo = false, t = 0, dicho = 0;
-  const voces = [];
-  return (rms) => {
+  // [veces el ruido, mínimo, máximo (más que eso ya es voz, no el cuarto), cuánto de su propia voz: por debajo ya se calló]
+  const pista = ([veces, minimo, tope, suya]) => {
+    const x = []; let ruido = Infinity;
+    const parte = (v, p) => [...v].sort((a, b) => a - b)[Math.floor(v.length * p)];
+    const base = () => Math.min(tope, Math.max(minimo, ruido * veces));
+    return { x, entra(v) { x.push(v); if (x.length >= 3) ruido = Math.min(ruido, parte(x.slice(-40), 0.15)); }, base, con: (voz) => Math.max(base(), parte(x.filter((_, i) => voz[i]), 0.75) * suya) };
+  };
+  const total = pista([2, 0.012, 0.06, 0.3]), agudos = pista([3.2, 0.004, 0.03, 0.45]);
+  const voces = (a, b) => total.x.map((v, i) => v > a || agudos.x[i] > b);
+  let t = 0;
+  return (rms, agudo = 0) => {
     t += 50;
-    piso = rms < piso ? rms : piso + (rms - piso) * 0.004;
-    const suya = hablo ? [...voces].sort((a, b) => a - b)[voces.length >> 1] * 0.3 : 0;
-    if (t > ARRANQUE_MS && rms > Math.max(0.012, piso * 3, suya)) {
-      seguidos++; dicho++; voces.push(rms); if (voces.length > 60) voces.shift();
-      if (seguidos >= 3) hablo = true;
-      if (seguidos >= 2) callado = 0; else callado += 50;
-    } else { seguidos = 0; callado += 50; }
+    if (t <= ARRANQUE_MS) return 'espera';
+    total.entra(rms); agudos.entra(agudo);
+    const voz = voces(total.base(), agudos.base()), dicho = voz.filter(Boolean).length;
+    let seguidos = 0, racha = 0, fin = 0;
+    for (const v of voz) { seguidos = v ? seguidos + 1 : 0; racha = Math.max(racha, seguidos); }
+    const hablo = racha >= 3;
+    if (hablo) { seguidos = 0; voces(total.con(voz), agudos.con(voz)).forEach((v, i) => { seguidos = v ? seguidos + 1 : 0; if (seguidos >= 2) fin = i + 1; }); }
+    const callado = (voz.length - fin) * 50;
     return (hablo && callado >= (dicho < 6 ? max + 1200 : max)) || (!hablo && t > sinVoz) || t > maximo ? 'corta' : hablo ? 'habla' : 'espera';
   };
+}
+
+/** Sube el volumen de lo que quedó bajito, para que se entienda mejor al pasarlo a texto (igual que en celular/…/Voz.kt). */
+export function reforzar(pcm) {
+  if (!pcm.length) return pcm;
+  const altos = Float32Array.from(pcm, Math.abs).sort(), alto = altos[Math.min(altos.length - 1, Math.floor(altos.length * 0.995))];
+  const g = Math.min(12, Math.max(1, 0.43 / Math.max(alto, 1e-6)));
+  return g === 1 ? pcm : pcm.map((v) => Math.max(-1, Math.min(1, v * g)));
 }
 
 // Al llamar a Aria con aplausos o desde el PhoneBox, Juan habla cerca del celular, aunque el micrófono principal del PC
@@ -104,8 +123,10 @@ function escucharIA({ mic, alAviso, alFinal, alError, alTerminar } = {}) {
     if (ctl.cancelado) { stream.getTracks().forEach((t) => t.stop()); terminar(); return; }
     const ac = new AudioContext();
     const an = ac.createAnalyser(); an.fftSize = 1024;
-    ac.createMediaStreamSource(stream).connect(an);
-    const buf = new Float32Array(an.fftSize);
+    const an2 = ac.createAnalyser(); an2.fftSize = 1024; // solo los agudos: ahí la voz le gana al pito de los ventiladores
+    const fuente = ac.createMediaStreamSource(stream), alto = () => new BiquadFilterNode(ac, { type: 'highpass', frequency: 1000 });
+    fuente.connect(an); fuente.connect(alto()).connect(alto()).connect(an2);
+    const buf = new Float32Array(an.fftSize), fuerza = (a) => { a.getFloatTimeDomainData(buf); let s = 0; for (const v of buf) s += v * v; return Math.sqrt(s / buf.length); };
     const rec = new MediaRecorder(stream);
     const trozos = [];
     rec.ondataavailable = (e) => { if (e.data.size) trozos.push(e.data); };
@@ -116,9 +137,7 @@ function escucharIA({ mic, alAviso, alFinal, alError, alTerminar } = {}) {
     rec.start(250);
     alAviso?.('Te escucho…');
     mira = setInterval(() => {
-      an.getFloatTimeDomainData(buf);
-      let s = 0; for (const v of buf) s += v * v;
-      const va = corte(Math.sqrt(s / buf.length));
+      const va = corte(fuerza(an), fuerza(an2));
       if (va === 'habla' && !hablo) { hablo = true; alAviso?.('Te escucho… (corto cuando te calles)'); }
       if (va === 'corta') ctl.parar();
     }, 50);
@@ -150,7 +169,7 @@ export async function aWav(blob) {
   const R = 16000;
   const off = new OfflineAudioContext(1, Math.max(1, Math.ceil(dec.duration * R)), R);
   const src = off.createBufferSource(); src.buffer = dec; src.connect(off.destination); src.start();
-  const pcm = (await off.startRendering()).getChannelData(0);
+  const pcm = reforzar((await off.startRendering()).getChannelData(0));
   const dv = new DataView(new ArrayBuffer(44 + pcm.length * 2));
   const txt = (o, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
   txt(0, 'RIFF'); dv.setUint32(4, 36 + pcm.length * 2, true); txt(8, 'WAVE'); txt(12, 'fmt ');
