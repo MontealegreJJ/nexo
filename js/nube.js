@@ -319,9 +319,9 @@ export async function quitarExtracto(id) {
   const { error } = await c.from('nexo_extractos').delete().eq('id', id);
   if (error) throw new Error(error.message);
 }
-export async function avisarExtracto(id, tarjeta, faltan, revisar = faltan) {
+export async function avisarExtracto(id, { titulo, texto }) {
   const { clave } = await correoLlave();
-  const r = await fetch(URL_CORREO, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-aria-clave': clave }, body: JSON.stringify({ extracto_leido: { id, tarjeta, faltan, revisar } }) });
+  const r = await fetch(URL_CORREO, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-aria-clave': clave }, body: JSON.stringify({ extracto_leido: { id, titulo, texto } }) });
   if (!r.ok) throw new Error('No pude mandar el aviso del extracto');
 }
 // Aria en el reloj (función "reloj"): vincular con el código que muestra el reloj, ver y quitar relojes

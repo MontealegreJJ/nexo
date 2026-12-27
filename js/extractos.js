@@ -135,11 +135,56 @@ export async function leer(lineas, pensar = null) {
   return conIA(ls, pensar);
 }
 
+// ---------- cuenta de ahorros: el saldo de cada renglón dice si la plata entró o salió ----------
+const plataDe = (l) => l.split(' ').filter((p) => /[.,$]/.test(p) && /\d/.test(p)).map(valor).filter((v) => v !== null);
+const tipoCuenta = (desc, entra) => {
+  const s = sinTildes(desc);
+  if (entra) return /nomina|salario|sueldo|haberes/.test(s) ? 'nomina' : /interes|rendimiento/.test(s) ? 'intereses' : /transf|nequi|bre-?b|pse|consignacion/.test(s) ? 'transferencia' : 'otros';
+  return /retiro|cajero|\batm\b/.test(s) ? 'retiro' : /4\s?x\s?1000|\bgmf\b|gravamen|comision|cuota (?:de )?manejo|\biva\b/.test(s) ? 'banco' : /tarjeta de cred|pago (?:de )?(?:tarjeta|tc)\b/.test(s) ? 'tarjeta' : /transf|nequi|bre-?b|envio/.test(s) ? 'transferencia' : 'compra';
+};
+/** Renglones de una cuenta → { clase:'cuenta', movs:[{fecha,desc,valor,entra,tipo}], saldoIni, saldoFin, dudas, raros }.
+ *  null si los saldos no cuadran: mejor no mostrar nada que inventar. */
+export function leerCuenta(lineas) {
+  const ls = lineas.map(junta).filter(Boolean), saldo = (re) => { const l = ls.find((x) => re.test(sinTildes(x)) && plataDe(x).length); return l ? plataDe(l).at(-1) : null; };
+  const ini = saldo(/saldo (?:anterior|inicial)/);
+  const filas = ls.flatMap((l) => {
+    const m = sinTildes(l).match(RE_FECHA), f = m && m.index <= 12 && leerFecha(m[0]), ms = plataDe(l);
+    if (!f || ms.length < 2) return [];
+    const desc = l.split(' ').filter((p) => !(/[.,$]/.test(p) && valor(p) !== null) && !/^[$\-+]$|^\d{5,}$/.test(p)).join(' ').replace(/^(?:\S*\d\S*(?: (?:de )?(?:ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)[a-z]*\.?(?: (?:de )?20\d\d)?)?(?= ) ?){1,2}/i, '');
+    return [{ l, f, desc: junta(desc), ms }];
+  });
+  const seguir = (fs) => {
+    let antes = ini; const movs = [], raros = [];
+    for (const x of fs) {
+      const s = x.ms.at(-1), vs = x.ms.slice(0, -1).map(Math.abs).filter(Boolean);
+      if (antes === null) { const v = Math.max(...vs, 0), t = sinTildes(x.desc); if (v) movs.push({ ...x, v, entra: /abono|nomina|recibid|consignacion|interes/.test(t) }); }
+      else { const v = vs.find((n) => Math.abs(Math.abs(s - antes) - n) < 1); if (v) movs.push({ ...x, v, entra: s > antes }); else raros.push(x.l); }
+      antes = s;
+    }
+    return { movs, raros };
+  };
+  const a = seguir(filas), b = seguir([...filas].reverse()), r = b.movs.length > a.movs.length ? b : a;
+  if (!r.movs.length || r.movs.length < filas.length * 0.7) return null;
+  return { clase: 'cuenta', banco: null, saldoIni: ini, saldoFin: saldo(/saldo (?:final|actual|nuevo|disponible|a la fecha)/) ?? (r === a ? filas.at(-1) : filas[0]).ms.at(-1), dudas: r.raros.length, raros: r.raros.slice(0, 12).map((l) => l.slice(0, 160)),
+    movs: r.movs.map((m) => ({ fecha: m.f, desc: m.desc, valor: m.v, entra: m.entra, tipo: tipoCuenta(m.desc, m.entra) })).sort((x, y) => x.fecha.localeCompare(y.fecha)) };
+}
+/** Lo que entró y salió, y cada pago de salario contra su desprendible (dif < 0: pagaron menos) */
+export function resumenCuenta(D, x) {
+  const desp = [...(D.desprendibles || [])], nominas = [], entradas = [];
+  for (const m of x.movs.filter((y) => y.entra)) {
+    const cerca = (d) => Math.abs(diasEntre(d.fechaPago, m.fecha)), i = desp.findIndex((d) => d.neto && cerca(d) <= 5 && (m.tipo === 'nomina' || Math.abs(d.neto - m.valor) <= d.neto * 0.3));
+    if (i >= 0) { const [d] = desp.splice(i, 1); nominas.push({ ...m, tipo: 'nomina', dif: Math.round(m.valor - d.neto) }); } else if (m.tipo === 'nomina') nominas.push({ ...m, dif: null }); else entradas.push(m);
+  }
+  const suma = (l) => l.reduce((a, m) => a + m.valor, 0), salidas = {};
+  for (const m of x.movs) if (!m.entra) salidas[m.tipo] = (salidas[m.tipo] || 0) + m.valor;
+  return { entra: suma(x.movs.filter((m) => m.entra)), sale: suma(x.movs.filter((m) => !m.entra)), salario: suma(nominas), nominas, entradas, salidas };
+}
+
 // ---------- el camino completo de un PDF (corre en el PC) ----------
 const esTarjeta = (ls) => ls.map(junta).some((l) => RE_BOG.test(l) || RE_BBVA.test(l)) || /pago minimo|cupo (?:total|disponible|de credito|utilizado)/.test(sinTildes(ls.map(junta).join(' ')));
 /** Una fila de nexo_extractos → lo que se guarda en ella, o null si hay que esperar (IA apagada, sin internet).
  *  lineas = lineasDePdf de nomina.js; claves = las que Juan guardó en este PC (nunca salen en el resultado). */
-export async function procesar(f, { lineas, claves = [], pensar = null }) {
+export async function procesar(f, { lineas, claves = [], pensar = null, nombre = '' }) {
   const cs = [...claves], fallo = (detalle) => ({ estado: 'error', detalle, pdf: null });
   let ls;
   try {
@@ -149,10 +194,12 @@ export async function procesar(f, { lineas, claves = [], pensar = null }) {
     return e.name === 'InvalidPDFException' ? fallo('El PDF llegó dañado') : null;
   }
   if (ls.length < 5) return fallo('El PDF es una imagen: no trae texto para leer');
-  if (!esTarjeta(ls)) return { estado: 'leido', detalle: null, pdf: null, datos: { otro: true, movs: [] } }; // ahorros, préstamos…
+  // ¿dice el nombre de Juan? Solo sale sí o no, nunca el nombre que trae el PDF
+  const yo = sinTildes(nombre).split(' ')[0], titular = yo ? new RegExp(`(?:^|[^a-z])${yo}(?:[^a-z]|$)`).test(sinTildes(ls.join(' '))) : null;
+  if (!esTarjeta(ls)) { const cta = leerCuenta(ls); return { estado: 'leido', detalle: null, pdf: null, datos: cta ? { ...cta, titular } : { otro: true, movs: [] } }; } // ahorros; lo demás (recibos, préstamos) no se compara
   try {
     const datos = await leer(ls, pensar);
-    return datos.movs.length || datos.total != null ? { estado: 'leido', detalle: null, pdf: null, datos } : fallo('No encontré los movimientos');
+    return datos.movs.length || datos.total != null ? { estado: 'leido', detalle: null, pdf: null, datos: { ...datos, titular } } : fallo('No encontré los movimientos');
   } catch (e) { return e.espera ? null : fallo(e.message); }
 }
 
@@ -161,9 +208,12 @@ export const llave = (m) => `${m.fecha}|${m.valor}|${sinTildes(m.desc).slice(0, 
 /** Las deudas de cuando empezó la app ya entraron como saldo: lo de ese día para atrás no se ofrece. */
 const arranque = (D) => D.movimientos.reduce((a, m) => (m.creado && (!a || m.creado < a) ? m.creado : a), 0);
 
+/** La última vez que Juan cuadró la tarjeta con el banco: lo de antes ya está dentro de ese ajuste (anotarlo lo contaría dos veces). */
+const ultimoCuadre = (D, t) => [...D.movimientos, ...D.pagosTarjeta].reduce((a, m) => (m.ajuste && m.tarjetaId === t.id && m.fecha > a ? m.fecha : a), '');
+
 export function comparar(D, t, x, descartados = []) {
   const r = { cuadran: 0, antes: 0, intereses: 0, faltan: [], parecidas: [], otras: [], pagos: [], anuladas: [] };
-  const ini = arranque(D) ? iso(new Date(arranque(D))) : '', fuera = new Set(descartados), usados = new Set();
+  const cuadre = ultimoCuadre(D, t), empezo = arranque(D) ? iso(new Date(arranque(D))) : '', ini = cuadre > empezo ? cuadre : empezo, fuera = new Set(descartados), usados = new Set();
   const app = cargosTarjeta(D, t).filter((c) => c.k === 1).map((c) => ({ id: c.mov?.id || `${c.fijo.id}|${c.fechaCompra}`, fecha: c.fechaCompra, monto: Number((c.mov || c.fijo).monto), mov: c.mov, nombre: c.nombre }));
   const sinTarjeta = D.movimientos.filter((m) => m.tipo === 'gasto' && !m.previa && !m.ajuste && !(m.metodo === 'tarjeta' && m.tarjetaId === t.id)).map((m) => ({ id: m.id, fecha: m.fecha, monto: Number(m.monto), mov: m }));
   const pagos = D.pagosTarjeta.filter((p) => p.tarjetaId === t.id).map((p) => ({ id: p.id, fecha: p.fecha, monto: Number(p.monto) }));

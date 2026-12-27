@@ -196,9 +196,12 @@ async function recibirExtracto(uid: string, dir: string, propia: boolean, x: Ext
   const { error } = await sb.from('nexo_extractos').insert({ user_id: uid, id, correo_id: c.id, de: c.de, asunto: c.asunto, fecha: c.fecha, nombre: String(x.nombre || '').slice(0, 200), pdf, estado: pdf ? 'nuevo' : 'sinpdf' });
   return error?.message || null;
 }
-async function avisarLeido(uid: string, x: { id?: string; tarjeta?: string; faltan?: number; revisar?: number }): Promise<string | null> {
+type Leido = { id?: string; titulo?: string; texto?: string; tarjeta?: string; faltan?: number; revisar?: number };
+async function avisarLeido(uid: string, x: Leido): Promise<string | null> {
   const { data: f } = await sb.from('nexo_extractos').select('id').eq('user_id', uid).eq('id', String(x.id || '')).maybeSingle();
   if (!f) return 'No existe ese extracto';
+  // desde la v80 el texto lo escribe la app (aviso() en extractos-vista.js); lo de abajo es para una app sin actualizar
+  if (x.titulo && x.texto) { await avisar(uid, String(x.titulo).slice(0, 80), String(x.texto).slice(0, 200), `#extracto/${f.id}`); return null; }
   const n = Math.max(0, Math.round(Number(x.faltan) || 0));
   const t = String(x.tarjeta || '').slice(0, 40);
   if (!t) { await avisar(uid, 'Llegó un extracto', 'No sé de cuál tarjeta es. Toca para decirme.', `#extracto/${f.id}`); return null; }
@@ -217,7 +220,7 @@ Deno.serve(async (req) => {
   if (!ll) return json({ error: 'Esa clave no es de Aria: cópiala otra vez desde la app (Correo → Configurar)' }, 401);
   const uid = ll.user_id as string;
 
-  let p: { correos?: Correo[]; cuenta?: string; extracto?: Extracto; extracto_leido?: { id?: string; tarjeta?: string; faltan?: number; revisar?: number } };
+  let p: { correos?: Correo[]; cuenta?: string; extracto?: Extracto; extracto_leido?: Leido };
   try { p = await req.json(); } catch { return json({ error: 'JSON mal formado' }, 400); }
   if (p.extracto_leido) { const error = await avisarLeido(uid, p.extracto_leido); return error ? json({ error }, 400) : json({ ok: true }); }
   const correos = (Array.isArray(p.correos) ? p.correos : []).filter((c) => c && c.id).slice(0, 60);

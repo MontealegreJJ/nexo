@@ -3461,15 +3461,15 @@ async function leerExtractos() {
       extractos.tarde[f.id] = Date.now() + 10 * 60000;
       const pdf = await Nube.pdfExtracto(f.id);
       if (!pdf) continue;
-      const r = await Ex.procesar({ ...f, pdf }, { lineas: N.lineasDePdf, claves, pensar: (o) => pedirPC('ia', o, 110000) });
+      const r = await Ex.procesar({ ...f, pdf }, { lineas: N.lineasDePdf, claves, nombre: S.get().ajustes.nombre, pensar: (o) => pedirPC('ia', o, 110000) });
       if (!r) continue;
       await Nube.guardarExtracto(f.id, r);
       Object.assign(f, r, { pdf: undefined });
       if (r.estado === 'clave') { extractos.probadas[f.id] = van; delete extractos.tarde[f.id]; faltaClave(); continue; }
       if (r.estado !== 'leido' || r.datos.otro) continue;
       await Nube.sincronizar();
-      const v = ExV.revisar(S.get(), f), nuevo = Date.now() - Date.parse(f.fecha || 0) < 10 * 864e5;
-      if (nuevo || v?.c.faltan.length) await Nube.avisarExtracto(f.id, v?.t.nombre || '', v?.c.faltan.length || 0, ExV.pendientes(S.get(), f));
+      const D = S.get(), nuevo = Date.now() - Date.parse(f.fecha || 0) < 10 * 864e5, a = ExV.aviso(D, f);
+      if (a && (nuevo || ExV.esMio(D, f) === null || ExV.revisar(D, f)?.c.faltan.length)) await Nube.avisarExtracto(f.id, a);
     }
   } finally { extractos.leyendo = false; }
 }
@@ -3485,6 +3485,12 @@ montar.extracto = (id) => {
   const de = (lista, k) => v?.c[lista].find((m) => Ex.llave(m) === k);
   $$('[data-ex]').forEach((b) => { b.onclick = async () => {
     const q = b.dataset.ex, k = b.dataset.k, D = S.get();
+    if (q === 'mio' || q === 'ajeno') {
+      const antes = D.ajustes.extractosDe || {}, r = q === 'mio' ? 'si' : 'no';
+      S.guardarAjustes({ extractosDe: { ...antes, [ExV.claveDe(f)]: r } });
+      toast(r === 'si' ? 'Listo, es tuyo' : 'Listo, lo dejé aparte', () => { S.guardarAjustes({ extractosDe: antes }); render(); });
+      return render();
+    }
     if (q === 'tarjeta') return cambiar({ datos: { ...f.datos, tarjetaId: b.dataset.t } });
     if (q === 'no') { const antes = f.descartados || []; await cambiar({ descartados: [...antes, k] }); toast('Listo, no la anoto', () => cambiar({ descartados: antes })); return; }
     if (q === 'otra-vez') { b.disabled = true; try { await Nube.quitarExtracto(f.id); extractos.filas = extractos.filas.filter((x) => x !== f); location.hash = '#correo'; toast('En máximo 15 minutos lo vuelvo a traer', null, 5000); } catch (e) { b.disabled = false; toast(e.message || String(e), null, 6000); } return; }
