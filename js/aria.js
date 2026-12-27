@@ -1065,10 +1065,11 @@ function paraDecir(texto) {
     .replace(/\s+/g, ' ').trim();
 }
 // ElevenLabs: voz de estudio desde la nube. Si falla o se acaban los créditos del mes, habla el celular.
-const LLAVE_SIN_ELEVEN = 'nexo.aria.elevenSin'; // { dia, largo, motivo }: hoy no cupo un texto de ese largo
+const LLAVE_SIN_ELEVEN = 'nexo.aria.elevenSin'; // { t, largo, motivo }: a esa hora no cupo un texto de ese largo
 export const motorVoz = () => S.get().ajustes.aria?.motorVoz || 'celular';
-// Que un texto no quepa no quiere decir que se acabaron: solo se saltan los igual de largos, y al otro día se intenta otra vez
-export function sinEleven() { try { const x = JSON.parse(localStorage.getItem(LLAVE_SIN_ELEVEN)); return x?.dia === hoy() ? x : null; } catch { return null; } }
+// Que un texto no quepa no quiere decir que se acabaron: solo se saltan los igual de largos, y a los 20 minutos se intenta
+// otra vez (el 27 dic Juan compró créditos y el PC siguió todo el día sin usarlos)
+export function sinEleven() { try { const x = JSON.parse(localStorage.getItem(LLAVE_SIN_ELEVEN)); return Math.abs(Date.now() - x?.t) < 20 * 60000 ? x : null; } catch { return null; } }
 const cabeEleven = (texto) => { const x = sinEleven(); return !x || paraDecir(texto).length < x.largo; };
 let audio = null, turnoVoz = 0;
 
@@ -1078,7 +1079,7 @@ export function hablar(texto, { alEmpezar, alTerminar, voz, soloCelular, vozElev
   if (!soloCelular && (vozEleven || (motorVoz() === 'eleven' && cabeEleven(texto)))) {
     hablarEleven(texto, mio, { alEmpezar, alTerminar, vozEleven }).then(() => { if (!cabeEleven(texto)) localStorage.removeItem(LLAVE_SIN_ELEVEN); }).catch((e) => { // volvió a servir (se renovó)
       if (mio !== turnoVoz) return;
-      if (e?.sinCreditos) localStorage.setItem(LLAVE_SIN_ELEVEN, JSON.stringify({ dia: hoy(), largo: Math.min(paraDecir(texto).length, sinEleven()?.largo ?? Infinity), motivo: e.message }));
+      if (e?.sinCreditos) localStorage.setItem(LLAVE_SIN_ELEVEN, JSON.stringify({ t: Date.now(), largo: Math.min(paraDecir(texto).length, sinEleven()?.largo ?? Infinity), motivo: e.message }));
       alFallar?.(e);
       hablarCelular(texto, { alEmpezar, alTerminar, voz });
     });
