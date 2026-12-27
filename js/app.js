@@ -2288,7 +2288,7 @@ const ARIA_ESTADOS = { reposo: 'En línea', escuchando: 'Te escucho', pensando: 
 let ariaReloj = null;
 const ARIA_SUG = ['¿Qué tenemos para hoy?', '¿Cómo voy de plata?', '¿Llevo impermeable?', 'Recuérdame '];
 
-// Dictado con IA: Gemini pasa el audio a texto sabiendo las palabras de Juan (así no escribe "nú" o "pica")
+// Dictado con IA: pasa el audio a texto sabiendo las palabras de Juan (así no escribe "nú" o "pica")
 const modoDictado = () => S.get().ajustes.aria?.dictado || (Nube.estado.usuario ? 'ia' : 'celular');
 ponerModo(() => (Nube.estado.usuario && navigator.onLine !== false ? modoDictado() : 'celular'));
 ponerTranscriptor(async (wav) => {
@@ -2296,6 +2296,9 @@ ponerTranscriptor(async (wav) => {
   const palabras = new Set(['Aria', 'Daviplata', 'Nequi', 'Nu', 'Picap', "Domino's", 'Rappi', 'DiDi', 'Mercado Libre', 'Kennedy', 'Bogotá', 'univex', 'Gmail', 'mil', 'lucas', 'palos']);
   for (const t of D.tarjetas || []) [t.nombre, t.banco, ...String(t.alias || '').split(',')].forEach((x) => x && x.trim() && palabras.add(x.trim()));
   for (const d of D.deudas || []) if (d.persona) palabras.add(d.persona);
+  // primero ElevenLabs, que contesta en medio segundo; Gemini queda de respaldo
+  try { return await Nube.oir(wav, [...palabras].filter((p) => !/^(mil|lucas|palos)$/.test(p)).concat('Discord', 'YouTube', 'WhatsApp', 'Spotify', 'PhoneBox')); }
+  catch (e) { console.warn('oír', e?.message || e); }
   const system = `Transcribes notas de voz de Juan, un joven de Bogotá (Colombia), para su asistente Aria. Escribe exactamente lo que dice, en español de Colombia, con puntuación normal.
 ${reglasDictado([...palabras])}`;
   const r = await Nube.aria({ proveedor: 'gemini', system, tools: [], messages: [{ role: 'user', content: [{ type: 'audio', source: { type: 'base64', media_type: 'audio/wav', data: wav } }, { type: 'text', text: 'Transcribe esta nota de voz.' }] }] }, { tiempo: 30000 });

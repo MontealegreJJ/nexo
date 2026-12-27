@@ -138,15 +138,53 @@ export function pideInternet(t) {
 }
 
 // ---------- el texto para decirlo en voz alta (la app y los aparatos) ----------
-// Que suene como se habla: "$25.000" → "25000 pesos", "7–10 p. m." → "7 a 10 de la noche"
+// Que suene como se habla: "$25.000" → "veinticinco mil pesos", "7–10 p. m." → "siete a diez de la noche".
+// Las cifras van en palabras: la voz rápida de ElevenLabs lee mal los números largos (los decía cifra por cifra).
+const UNID = ['cero', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve', 'diez', 'once', 'doce', 'trece', 'catorce', 'quince', 'dieciséis', 'diecisiete', 'dieciocho', 'diecinueve',
+  'veinte', 'veintiuno', 'veintidós', 'veintitrés', 'veinticuatro', 'veinticinco', 'veintiséis', 'veintisiete', 'veintiocho', 'veintinueve'];
+const DECE = ['', '', '', 'treinta', 'cuarenta', 'cincuenta', 'sesenta', 'setenta', 'ochenta', 'noventa'];
+const CENT = ['', 'ciento', 'doscientos', 'trescientos', 'cuatrocientos', 'quinientos', 'seiscientos', 'setecientos', 'ochocientos', 'novecientos'];
+/** 2006563 → "dos millones seis mil quinientos sesenta y tres". uno: cómo termina si acaba en 1 ('uno', 'un' o 'una') */
+export function enPalabras(n, uno = 'uno') {
+  if (n >= 1e6) {
+    const m = Math.floor(n / 1e6), r = n % 1e6;
+    return `${m === 1 ? 'un millón' : `${enPalabras(m, 'un')} millones`}${r ? ' ' + enPalabras(r, uno) : ''}`;
+  }
+  if (n >= 1000) {
+    const m = Math.floor(n / 1000), r = n % 1000;
+    return `${m === 1 ? 'mil' : `${enPalabras(m, 'un')} mil`}${r ? ' ' + enPalabras(r, uno) : ''}`;
+  }
+  if (n === 100) return 'cien';
+  if (n > 100) return `${CENT[Math.floor(n / 100)]}${n % 100 ? ' ' + enPalabras(n % 100, uno) : ''}`;
+  if (n >= 30) return `${DECE[Math.floor(n / 10)]}${n % 10 ? ' y ' + enPalabras(n % 10, uno) : ''}`;
+  return n === 1 ? uno : n === 21 ? { un: 'veintiún', una: 'veintiuna' }[uno] || 'veintiuno' : UNID[n];
+}
+const FEMENINAS = /^(horas?|semanas?|entregas?|tarjetas?|cuotas?|vez|veces|cosas?|noches?|tareas?|deudas?|compras?|personas?|páginas?|citas?|facturas?|metas?|clases?|quincenas?|alertas?|llantas?)$/i;
+const dePlata = (n, una, varias) => `${enPalabras(n, 'un')}${n >= 1e6 && n % 1e6 === 0 ? ' de' : ''} ${n === 1 ? una : varias}`;
+const VECES = { mil: 1e3, k: 1e3, m: 1e6 };
 export function paraDecir(texto) {
   return String(texto).replace(/[*_#`>]/g, '').replace(/https?:\/\/\S+/g, '')
-    .replace(/(\d)\.(\d{3})/g, '$1$2').replace(/(\d)\.(\d{3})/g, '$1$2')
-    .replace(/[−-]\$(\d+)/g, 'menos $1 pesos').replace(/\$(\d+)/g, '$1 pesos')
-    .replace(/(\d)\s*[–-]\s*(\d)/g, '$1 a $2')
-    .replace(/(\d{1,2})(:\d{2})?\s*p\. m\./g, (m, h, mm) => `${h}${mm || ''} de la ${Number(h) >= 7 && Number(h) !== 12 ? 'noche' : 'tarde'}`)
-    .replace(/(\d{1,2})(:\d{2})?\s*a\. m\./g, (m, h, mm) => `${h}${mm || ''} de la mañana`)
-    .replace(/°/g, ' grados').replace(/(\d)\s*%/g, '$1 por ciento')
+    // teléfonos y números largos sin puntos: cifra por cifra, de a tres
+    .replace(/(?<![\p{L}\d$.,])\d{7,}(?![\p{L}\d.,]\d|\d|\s*pesos)/gu, (x) => x.replace(/\d{3}(?=\d{3})/g, '$&, ').replace(/\d/g, (d) => UNID[d] + ' ').replace(/ ,/g, ',').trim())
+    .replace(/(\d)\.(?=\d{3}(?!\d))/g, '$1')
+    .replace(/([−-])?(US)?\$\s?(\d+)(?:,(\d{1,2})(?!\d))?(?:\s?(mil|millones|millón|[mk])(?![\p{L}\d]))?/giu, (_, menos, us, n, dec, por) => {
+      const v = Number(`${n}.${dec || 0}`) * (por ? VECES[por.toLowerCase()] || 1e6 : 1), cent = us && !por ? Math.round((v % 1) * 100) : 0;
+      return `${menos ? 'menos ' : ''}${us ? dePlata(cent ? Math.floor(v) : Math.round(v), 'dólar', 'dólares') : dePlata(Math.round(v), 'peso', 'pesos')}${cent ? ` con ${enPalabras(cent, 'un')} centavo${cent === 1 ? '' : 's'}` : ''}`;
+    })
+    .replace(/(\d)\s*[–-]\s*(?=\d)/g, '$1 a ')
+    .replace(/(\d{1,2})(:\d{2})?\s*p\. ?m\./g, (m, h, mm) => `${h}${mm || ''} de la ${Number(h) >= 7 && Number(h) !== 12 ? 'noche' : 'tarde'}`)
+    .replace(/(\d{1,2})(:\d{2})?\s*a\. ?m\./g, (m, h, mm) => `${h}${mm || ''} de la ${Number(h) === 12 ? 'noche' : 'mañana'}`)
+    .replace(/(?<![\d:])(\d{1,2}):(\d{2})(?![\d:])/g, (m, h, mm) => `${enPalabras(Number(h), 'una')}${{ '00': '', 30: ' y media', 15: ' y cuarto' }[mm] ?? ` y ${enPalabras(Number(mm))}`}`)
+    .replace(/°C?/g, ' grados').replace(/(\d)\s*%/g, '$1 por ciento')
+    .replace(/(\d)\s*km\/h\b/g, '$1 kilómetros por hora').replace(/(\d)\s*km\b/g, '$1 kilómetros').replace(/(\d)\s*min\b/g, '$1 minutos').replace(/(?<!\d)1\s*h\b/g, '1 hora').replace(/(\d)\s*h\b/g, '$1 horas')
+    .replace(/(?<!\d)1(?= de (?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre))/g, 'primero')
+    // lo demás, menos lo que va pegado a letras (Pulsar N160, Carrera 114A)
+    .replace(/(?<![\p{L}\d.,:/])(\d{1,12})(?:,(\d{1,3}))?(?![\p{L}\d:/]|[.,]\d)/gu, (m, n, dec, k, todo) => {
+      const sigue = todo.slice(k + m.length).match(/^ (\p{L}+)/u)?.[1] || '';
+      const uno = /(^|\s)las? $/.test(todo.slice(0, k)) || FEMENINAS.test(sigue) ? 'una' : sigue && !/^(de|del|y|o|a|en|con|por|para|que|al|es|está|la|el)$/i.test(sigue) ? 'un' : 'uno';
+      const cero = n.length > 1 && n[0] === '0' ? 'cero ' : '';
+      return cero + enPalabras(Number(n), dec ? 'uno' : uno) + (dec ? ` coma ${dec[0] === '0' ? 'cero ' : ''}${enPalabras(Number(dec))}` : '');
+    })
     .replace(/\s+/g, ' ').trim();
 }
 // Lo largo se parte en dos: suena la primera frase mientras llega el resto, así empieza a hablar antes. Gasta lo mismo.

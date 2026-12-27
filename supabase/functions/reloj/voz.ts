@@ -15,6 +15,27 @@ export function vozDe(aria: AjAria): string | null {
   if (aria?.motorVoz !== 'eleven' || !Deno.env.get('ELEVENLABS_API_KEY')) return null;
   return aria.vozEleven || Deno.env.get('ELEVENLABS_VOZ') || null;
 }
+// ---- oír (copia: va igual en voz/index.ts) ----
+// Pasa la voz a texto con Scribe, de ElevenLabs: contesta en 0,2 a 0,4 s (Gemini gratis tardaba de 4 a 5) y cuesta como 1 crédito.
+// Con ruido o silencio devuelve vacío. Si no está seguro de lo que oyó (se probó con voz tapada por ruido), también: con esto se anota plata.
+const SEGURO = -0.5; // promedio de seguridad por palabra: lo bien oído da entre 0 y -0,16; lo inventado, menos de -0,9
+export async function oir(b64: string, palabras: string[], pedir: typeof fetch = fetch): Promise<{ texto: string; creditos: number }> {
+  const wav = Uint8Array.from(atob(b64), (x) => x.charCodeAt(0));
+  const f = new FormData();
+  for (const [k, v] of Object.entries({ model_id: 'scribe_v2', language_code: 'es', tag_audio_events: 'false', timestamps_granularity: 'word', temperature: '0', file_format: 'pcm_s16le_16' })) f.set(k, v);
+  // nombres que tiene que saber escribir (límites de la API: 50 letras, 5 palabras y sin signos)
+  for (const p of new Set(palabras.map((x) => String(x).replace(/[<>{}[\]\\]/g, '').trim()).filter((x) => x.length > 1 && x.length <= 50 && x.split(/\s+/).length <= 5).slice(0, 80))) f.append('keyterms', p);
+  f.set('file', new Blob([wav.slice(44)]), 'voz.pcm'); // sin el encabezado del WAV: 16 kHz, un canal
+  const r = await pedir(`${API}/speech-to-text`, { method: 'POST', headers: { 'xi-api-key': Deno.env.get('ELEVENLABS_API_KEY')! }, body: f, signal: AbortSignal.timeout(8000) });
+  if (!r.ok) throw new Error(`Scribe ${r.status}: ${(await r.text()).slice(0, 200)}`);
+  const j = await r.json() as { text?: string; words?: { type: string; logprob?: number }[] };
+  const ps = (j.words || []).filter((w) => w.type === 'word').map((w) => w.logprob ?? 0), media = ps.length ? ps.reduce((a, b) => a + b, 0) / ps.length : 0;
+  const creditos = Number(r.headers.get('character-cost')) || 0;
+  if (media < SEGURO) { console.log('oído dudoso', media.toFixed(2), ps.length); return { texto: '', creditos }; }
+  return { texto: String(j.text || '').trim(), creditos };
+}
+// ---- fin de la copia ----
+
 export async function darVoz(sb: Sb, user: string, dia: string, aria: AjAria, crudo: string, parte: number, cors: Record<string, string>, pedir: typeof fetch = fetch): Promise<Response> {
   const mal = (error: string, status: number, mas = {}) => new Response(JSON.stringify({ error, ...mas }), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
   const voz = vozDe(aria);

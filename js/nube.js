@@ -392,6 +392,15 @@ export async function saldo(forzar = false) {
   return r;
 }
 
+/** Pasa a texto lo que dijo Juan (ElevenLabs, medio segundo). Devuelve '' si no se entendió; si falla, lanza error y la app prueba con Gemini. */
+export async function oir(wav, palabras) {
+  if (!estado.usuario) throw new Error('Sin cuenta');
+  const c = await sb();
+  const { data, error } = await conTiempo(c.functions.invoke('voz', { body: { oir: wav, palabras } }), 10000, 'Tardó demasiado');
+  if (error || typeof data?.texto !== 'string') throw error || new Error('Respuesta rara');
+  return data.texto;
+}
+
 // Aria: manda la conversación a la función "aria" (que tiene la clave de Claude) y devuelve su respuesta
 export async function aria(payload, { tiempo = 120000 } = {}) {
   if (!estado.usuario) throw new Error('Para hablar con Aria entra con tu cuenta en Ajustes → Celular y PC');

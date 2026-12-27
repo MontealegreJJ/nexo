@@ -18,7 +18,9 @@ import { F, G, M, X } from './app.js';
 import { U } from './texto.js';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { buscarInternet } from './buscar.ts';
-import { darVoz, vozDe } from './voz.ts';
+import { darVoz, oir, vozDe } from './voz.ts';
+
+declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
 import { conClaude, conGemini, costo, type Bloque, type Herr, type Msg } from './ia.ts';
 
 function llaveServicio() {
@@ -686,10 +688,17 @@ async function aPC(user: string, orden: Record<string, unknown>) {
 
 // ---------- voz: Gemini pasa el audio a texto ----------
 // el reconocedor del celular entiende mal ("horarias actualizas"); Gemini sabe las palabras de Juan
-async function transcribir(D: Datos, wav: string): Promise<{ texto?: string; error?: string }> {
+async function transcribir(D: Datos, wav: string, anotar: (creditos: number) => void): Promise<{ texto?: string; error?: string }> {
   const palabras = new Set(['Aria', 'Daviplata', 'Nequi', 'Nu', 'Picap', "Domino's", 'Rappi', 'DiDi', 'Mercado Libre', 'Kennedy', 'Bogotá', 'mil', 'lucas', 'palos']);
   for (const t of (D.tarjetas || []) as Record<string, unknown>[]) [t.nombre, t.banco, ...String(t.alias || '').split(',')].forEach((x) => x && String(x).trim() && palabras.add(String(x).trim()));
   for (const d of (D.deudas || []) as Record<string, unknown>[]) if (d.persona) palabras.add(String(d.persona));
+  if (Deno.env.get('ELEVENLABS_API_KEY')) {
+    try {
+      const o = await oir(wav, [...palabras].filter((p) => !/^(mil|lucas|palos)$/.test(p)).concat('Discord', 'YouTube', 'WhatsApp', 'Spotify', 'PhoneBox'));
+      if (o.creditos) anotar(o.creditos);
+      return o.texto ? { texto: o.texto } : { error: 'No te oí bien. ¿Me lo repites?' };
+    } catch (e) { console.error('oír', String((e as Error)?.message || e).slice(0, 200)); } // sin créditos o caído: lo intenta Gemini
+  }
   const system = `Transcribes lo que Juan, un joven de Bogotá (Colombia), le dice en voz a su asistente Aria. Escribe exactamente lo que dice, en español de Colombia, con puntuación normal.
 ${U.reglasDictado([...palabras])}`;
   const x = await conGemini(system, [], [{ role: 'user', content: [{ type: 'audio', source: { type: 'base64', media_type: 'audio/wav', data: wav } }, { type: 'text', text: 'Transcribe esta nota de voz.' }] }]);
@@ -705,6 +714,9 @@ ${U.reglasDictado([...palabras])}`;
   }
   return { error: 'No te oí bien. ¿Me lo repites?' };
 }
+
+// lo que se puede anotar después de contestar, para no hacer esperar
+const despues = (p: PromiseLike<unknown>) => EdgeRuntime.waitUntil(Promise.resolve(p).catch((e) => console.error('después', e)));
 
 // ---------- servidor ----------
 Deno.serve(async (req) => {
@@ -772,16 +784,20 @@ Deno.serve(async (req) => {
   // { audio: wav en base64 } en vez de texto: lo pasa a texto Gemini (máx. ~20 s de voz)
   const audio = typeof body.audio === 'string' ? body.audio : '';
   if (audio.length > 1_500_000) return json({ error: 'El audio es muy largo: habla un poco menos' }, 413);
+  // cuánto tardó cada paso, para saber qué hay que mejorar (sale en los registros)
+  const pasos: string[] = []; let t0 = Date.now(); const marca = (n: string) => { pasos.push(`${n} ${Date.now() - t0}`); t0 = Date.now(); };
   let texto = String(body.texto || '').trim().slice(0, 1000);
   if (!texto && !audio) return json({ error: 'No te escuché' }, 400);
   const [{ data: fila }, { data: av }] = await Promise.all([
     sb.from('nexo_datos').select('datos').eq('user_id', user).maybeSingle(),
     sb.from('nexo_avisos').select('resumen, actualizado').eq('user_id', user).maybeSingle(),
   ]);
+  marca('datos');
   if (!fila?.datos) return json({ error: 'No encontré tus datos: abre la app del celular una vez con internet' }, 404);
   if (!texto) {
-    if (!Deno.env.get('GEMINI_API_KEY')) return json({ error: 'Falta la clave de Gemini para entender el audio' }, 500);
-    const t = await transcribir(fila.datos as Datos, audio);
+    if (!Deno.env.get('GEMINI_API_KEY') && !Deno.env.get('ELEVENLABS_API_KEY')) return json({ error: 'Falta una clave para entender el audio' }, 500);
+    const t = await transcribir(fila.datos as Datos, audio, (n) => despues(sb.rpc('nexo_sumar', { p_clave: `vozc-${user}-${dia}`, p_n: Math.round(n) })));
+    marca('oír');
     if (t.error) return json({ error: t.error }, 502);
     texto = (t.texto || '').slice(0, 1000);
     if (!texto) return json({ error: 'No te escuché' }, 400);
@@ -814,16 +830,15 @@ Deno.serve(async (req) => {
   let proveedor = '';
   let fallo = '';
   for (let vuelta = 0; vuelta < VUELTAS; vuelta++) {
-    const { data: uso } = await sb.from('nexo_envios').select('total').eq('clave', claveTope).maybeSingle();
-    const n = (uso?.total || 0) + 1;
-    if (n > TOPE_DIA) { fallo = `Llegaste al tope de ${TOPE_DIA} mensajes por hoy`; break; }
-    await sb.from('nexo_envios').upsert({ clave: claveTope, total: n });
+    const { data: n } = await sb.rpc('nexo_sumar', { p_clave: claveTope, p_n: 1 });
+    if (Number(n) > TOPE_DIA) { fallo = `Llegaste al tope de ${TOPE_DIA} mensajes por hoy`; break; }
     let r: any = null;
     for (const p of orden) {
       const x = await (p === 'gemini' ? conGemini : conClaude)(system, herramientas, mensajes);
+      marca(p);
       if (x.ok) {
         r = x.datos; proveedor = p;
-        if (p === 'claude') await sb.rpc('nexo_sumar', { p_clave: `gasto-${user}-${dia.slice(0, 7)}`, p_n: costo(r.model || '', r.usage) });
+        if (p === 'claude') despues(sb.rpc('nexo_sumar', { p_clave: `gasto-${user}-${dia.slice(0, 7)}`, p_n: costo(r.model || '', r.usage) }));
         break;
       }
       fallo = x.error || 'Error';
@@ -845,7 +860,9 @@ Deno.serve(async (req) => {
       resultados.push({ type: 'tool_result', tool_use_id: b.id, content: out.error || out.texto || 'Hecho', ...(out.error ? { is_error: true } : {}) });
     }
     mensajes.push({ role: 'user', content: resultados });
+    marca('hacer');
   }
+  console.log('tiempos (ms):', pasos.join(', '));
   // si la IA falló sin decir nada, la conversación queda como estaba (lo anotado ya quedó guardado)
   if (fallo && !dichos.length) {
     if (acciones.length) await sb.from('nexo_reloj_chat').upsert({ user_id: user, dia, mensajes: chat?.mensajes || [], vista, actualizado: new Date().toISOString() });
