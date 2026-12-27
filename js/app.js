@@ -1942,7 +1942,7 @@ function formAjustesSemana() {
       { k: 'juego', label: 'Juegos y series (horas)', tipo: 'numero', step: 0.5, min: 0 },
       { html: '<h4 class="sep">Sueño y traslados</h4>' },
       { k: 'sueno', label: 'Horas de sueño', tipo: 'numero', step: 0.5, min: 4, max: 10 },
-      { k: 'dormir', label: 'Hora de dormir los días sin turno', tipo: 'hora' },
+      { k: 'dormir', label: 'Hora de dormir los días sin turno', tipo: 'hora', ayuda: 'La medianoche son las 12:00 a. m.' },
       { k: 'traslado', label: 'Minutos para ir o volver del trabajo', tipo: 'numero', step: 5, min: 0 },
       { k: 'relajar', label: 'Minutos entre llegar y dormir', tipo: 'numero', step: 5, min: 0 },
       { k: 'preparar', label: 'Minutos para levantarte y arrancar', tipo: 'numero', step: 5, min: 0 },
@@ -1952,6 +1952,7 @@ function formAjustesSemana() {
       const metas = { picap: v.picap ?? 0, ejercicio: v.ejercicio ?? 0, estudio: v.estudio ?? 0, proyecto: v.proyecto ?? 0, juego: v.juego ?? 0 };
       const { picap, ejercicio, estudio, proyecto, juego, ...resto } = v;
       for (const k of ['sueno', 'traslado', 'relajar', 'preparar', 'ejercicioMin']) if (resto[k] == null) delete resto[k];
+      if (resto.dormir) { const m = T.horaDormir(resto.dormir) % 1440; resto.dormir = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; } // 12 del día → medianoche
       S.guardarAjustes({ tiempo: { ...(S.get().ajustes.tiempo || {}), ...resto, metas } });
       toast('Semana reacomodada');
     },

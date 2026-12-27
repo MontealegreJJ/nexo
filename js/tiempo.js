@@ -51,6 +51,12 @@ export function ajustesTiempo(D, lunes = null) { // con lunes: también lo que s
 }
 
 // ---- horas ----
+// A qué hora se acuesta, en minutos desde la medianoche con que empieza el día. Nadie pone el mediodía para dormir:
+// "12:00" es medianoche y "11:00" son las 11 p. m. (el reloj del celular deja a. m. y p. m. fáciles de confundir).
+export function horaDormir(s) {
+  const m = hm(s) ?? 23 * 60;
+  return m < 6 * 60 ? m + DIA : m < 18 * 60 ? m + 12 * 60 : m;
+}
 export const hm = (s) => { if (s == null || s === '') return null; const [h, m] = String(s).split(':').map(Number); return h * 60 + (m || 0); };
 export const aHM = (min) => { const x = ((Math.round(min) % DIA) + DIA) % DIA; return `${dos(Math.floor(x / 60))}:${dos(x % 60)}`; };
 export function hora12(min, sufijo = true) {
@@ -126,8 +132,7 @@ export function planear(D, lunes, { desde = hoy() } = {}) {
 
   // 4. sueño: depende de a qué hora sales y de a qué hora tienes que estar en pie
   const dur = A.sueno * 60;
-  let ideal = hm(A.dormir) ?? 23 * 60;
-  if (ideal < 12 * 60) ideal += DIA;
+  const ideal = horaDormir(A.dormir);
   const noches = {};
   for (let n = -1; n <= 6; n++) {
     const base = n * DIA;
