@@ -16,6 +16,7 @@ import { APARATOS } from './charla.js';
 import { revisarGasto } from './gastos.js';
 import { iniciarCosmos, PLANETAS } from './cosmos.js';
 import * as Tab from './tablero.js';
+import { esManana, pedirClima, saludoManana } from './saludo.js';
 import { pedir as pedirPC, atender as atenderPC, clavesPdf, alAgregarClave, faltaClave, guardarCopia, pdfDescargados, alLeerNomina, nominaFalta } from './pc.js';
 import { TEMAS, ponerTema, esColor, tono, alCambiarTema } from './temas.js';
 import * as Menu from './menu.js';
@@ -2828,6 +2829,20 @@ if (enWidgetPC) {
     // el PhoneBox está sin cable: su micrófono no llega al PC, así que escucha y contesta él mismo
     Nube.mandarOrden('casa', { tipo: 'escuchar' }).then((r) => { if (r.nadie || r.error) ariaEscucharOrbe(); }).catch(() => ariaEscucharOrbe());
   };
+  // El programa del PC avisa cuando Juan llega por la mañana (Presencia.cs): Aria lo saluda sin que le hable, una vez al día
+  window.ariaSaludar = async () => {
+    const libre = () => Nube.estado.usuario && ruta().r === 'tablero' && ariaEstado === 'reposo' && !ariaOcupada && esManana();
+    if (!libre() || localStorage.getItem('nexo.saludo') === hoy()) return;
+    localStorage.setItem('nexo.saludo', hoy());
+    const max = (p, ms) => Promise.race([Promise.resolve(p).catch(() => {}), new Promise((ok) => setTimeout(ok, ms))]);
+    await max(Nube.sincronizar(), 10000); // lo de anoche y lo que ya habló con el reloj
+    const [clima] = await Promise.all([pedirClima(U.lugarActual()).catch(() => null), max(A.juntarCharla(), 4000), max(traerDelReloj(true, true), 6000)]);
+    if (!libre() || A.yaSaludo()) return;
+    const it = A.decirSola(saludoManana(S.get(), { clima })), sub = $('#aria-sub');
+    if (sub) sub.innerHTML = '';
+    ariaAgregar(burbujaAria(it, A.vista().indexOf(it)));
+    if (A.vozActiva()) A.hablar(it.texto, { alEmpezar: () => ariaPoner('hablando'), alTerminar: () => ariaPoner('reposo') });
+  };
   // para entrar a la cuenta el widget deja abrir Ajustes; al entrar vuelve solo
   let entro = null;
   Nube.alEstado(() => { const u = Nube.estado.usuario; if (u && entro === null && ruta().r === 'ajustes') location.hash = '#tablero'; if (u) entro = u; if (ruta().r === 'tablero') pintarTablero(); });
@@ -3245,7 +3260,7 @@ function vRelojAuto() {
 
 // Trae lo que mandó HC Webhook (al abrir la app y cada 20 min con la app a la vista)
 let relojOcupado = false;
-async function traerDelReloj(forzar = false) {
+async function traerDelReloj(forzar = false, callado = false) {
   if (!S.get().ajustes.relojAuto || relojOcupado || !Nube.estado.usuario) return;
   const t = Nube.relojTraido();
   if (!forzar && t && Date.now() - t.t < 20 * 60000) return;
@@ -3254,9 +3269,9 @@ async function traerDelReloj(forzar = false) {
     const filas = await Nube.traerReloj(8);
     const r = filas?.length ? Sa.desdeWebhook(filas, sumarDias(hoy(), -7)) : { noches: [], vitales: [] };
     if (r.noches.length || r.vitales.length) S.guardarSalud(r);
-    if (forzar) toast(filas?.length ? `Listo: ${r.noches.length} ${r.noches.length === 1 ? 'noche' : 'noches'} y ${r.vitales.length} ${r.vitales.length === 1 ? 'día' : 'días'} del reloj` : 'Todavía no ha llegado nada del celular (revisa HC Webhook → Sync Now)', null, 5000);
+    if (forzar && !callado) toast(filas?.length ? `Listo: ${r.noches.length} ${r.noches.length === 1 ? 'noche' : 'noches'} y ${r.vitales.length} ${r.vitales.length === 1 ? 'día' : 'días'} del reloj` : 'Todavía no ha llegado nada del celular (revisa HC Webhook → Sync Now)', null, 5000);
     if (ruta().r === 'salud') render();
-  } catch (e) { if (forzar) toast('Reloj: ' + (e.message || e), null, 6000); }
+  } catch (e) { if (forzar && !callado) toast('Reloj: ' + (e.message || e), null, 6000); }
   relojOcupado = false;
 }
 

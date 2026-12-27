@@ -1,6 +1,6 @@
 #!/bin/sh
 # Empaqueta para la función "reloj" las cuentas de la app → app.js, lo que solo trabaja con texto → texto.js, y la función → dist/index.js.
-# Correr cada vez que cambie js/charla.js, saber.js, finanzas.js, salud.js, memoria.js, gastos.js, agenda.js, moto.js, tiempo.js, store.js, util.js o nomina.js, y desplegar
+# Correr cada vez que cambie js/charla.js, saludo.js, saber.js, finanzas.js, salud.js, memoria.js, gastos.js, agenda.js, moto.js, tiempo.js, store.js, util.js o nomina.js, y desplegar
 # de nuevo "reloj" con 5 archivos: index.js (dist/index.js), ia.ts, shim.ts, app.js y texto.js. Cada uno debe pesar menos de 64 KB.
 # shim.ts va aparte y se importa ANTES que app.js: si se empaqueta dentro de index.js, app.js carga primero y falla.
 # Necesita deno: DENO=ruta/deno.exe sh armar-app.sh (TMP y TEMP en el mismo disco que DENO_DIR).
@@ -14,17 +14,19 @@ cat > "$E2" <<'JS'
 import { directa, dudoso, moverPeriodo, msDeVoz, ordenCasa, paraDecir, partirVoz, reglasDictado } from './util.js';
 import { novedades, sellar, vivos } from './charla.js';
 import { registro, confirmar, resumen } from './moto.js';
-export const U = { directa, dudoso, moverPeriodo, msDeVoz, ordenCasa, paraDecir, partirVoz, reglasDictado, novedades, sellar, vivos };
+import { BREVE, HABLA } from './habla.js';
+export const U = { BREVE, HABLA, directa, dudoso, moverPeriodo, msDeVoz, ordenCasa, paraDecir, partirVoz, reglasDictado, novedades, sellar, vivos };
 export const M = { registro, confirmar, resumen }; // va aquí porque app.js ya no tiene espacio
 JS
 cat > "$E" <<'JS'
 import { cajaHoy, cajaPorBolsillo, consejoDeseo, consejos, deudaPorPeriodo, estadoTarjeta, resumenMes, saldoDeuda } from './finanzas.js';
 import { puedoGastar, revisarGasto } from './gastos.js';
 import { ordenar, queSeMovio, juntar } from './agenda.js';
-import { BREVE, HABLA, resumen as saber, sugerencia, verCorreo, verDeseos, verDia, verPlata, costoAria } from './saber.js';
+import { conSueno, pedirClima, saludoManana, tocaSaludo } from './saludo.js';
+import { resumen as saber, sugerencia, verCorreo, verDeseos, verDia, verPlata, costoAria } from './saber.js';
 export const F = { cajaHoy, cajaPorBolsillo, consejoDeseo, consejos, deudaPorPeriodo, estadoTarjeta, resumenMes, saldoDeuda, puedoGastar, revisarGasto };
 export const G = { ordenar, queSeMovio, juntar };
-export const X = { BREVE, HABLA, resumen: saber, sugerencia, verCorreo, verDeseos, verDia, verPlata, costoAria };
+export const X = { conSueno, pedirClima, saludoManana, tocaSaludo, resumen: saber, sugerencia, verCorreo, verDeseos, verDia, verPlata, costoAria };
 export { categoria } from './store.js';
 JS
 "$DENO" bundle --quiet --minify --format esm --platform browser -o app.js "$E"

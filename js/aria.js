@@ -2,6 +2,7 @@
 // Las herramientas corren aquí en la app, así todo se guarda y se sincroniza como siempre.
 // La conversación es una por día y solo crece (nunca se edita lo ya enviado): así Claude
 // conserva su razonamiento entre turnos y la caché sale barata.
+import { esSaludo } from './saludo.js';
 import * as S from './store.js';
 import * as F from './finanzas.js';
 import * as T from './tiempo.js';
@@ -911,7 +912,7 @@ async function unTurno(texto, { alPaso = () => {}, alEstado = () => {} } = {}) {
   const cer = cerebro();
   const dificil = cer === 'auto' && esDificil(texto);
   // básico, o automático con algo fácil: se intenta aquí mismo, gratis y al instante
-  if (cer === 'basico' || esRuta(texto) || ordenCasa(texto) || (cer === 'auto' && !dificil && !paraIA(texto))) {
+  if (cer === 'basico' || esRuta(texto) || ordenCasa(texto) || esSaludo(texto) || (cer === 'auto' && !dificil && !paraIA(texto))) {
     alEstado('pensando');
     let items;
     try { items = await responder(texto, EJECUTAR); } catch (e) { items = [{ de: 'error', texto: 'Algo falló: ' + (e.message || e) }]; }
@@ -981,6 +982,11 @@ async function unTurno(texto, { alPaso = () => {}, alEstado = () => {} } = {}) {
   }
   alEstado('reposo');
 }
+
+// ---------- lo que Aria dice sin que le hablen (el saludo de la mañana en el PC) ----------
+export function decirSola(texto) { vista(); const it = poner({ de: 'aria', texto, por: 'basico' }); guardar(); juntarCharla(); return it; }
+/** ¿Hoy ya se saludaron, en este aparato o en otro? */
+export const yaSaludo = () => vista().some((x) => (x.de === 'yo' && esSaludo(x.texto)) || (x.de === 'aria' && /^Buenos días, /.test(x.texto || '')));
 
 // ---------- saludo local (sin gastar nada) ----------
 export function saludo() {

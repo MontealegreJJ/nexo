@@ -62,6 +62,8 @@ class Ventana : Form
     readonly JavaScriptSerializer json = new JavaScriptSerializer();
     volatile string ultimo;
     readonly Oido oido;
+    static readonly string SIN_SALUDO = Path.Combine(Carpeta, "sin-saludo.txt"); // si existe, Juan lo apago
+    readonly Presencia presencia = new Presencia();
     static readonly string SIN_APLAUSOS = Path.Combine(Carpeta, "sin-aplausos.txt"); // si existe, Juan los apago
 
     public Ventana(bool hablar)
@@ -106,6 +108,16 @@ class Ventana : Form
         menu.Items.Add(solo);
         NominaAlsea.Registro = AnotarNomina;
         Claves.Cambio = delegate { MandarClaves(true); }; // hay una nueva: que intente otra vez los que no abrieron
+        var sal = new ToolStripMenuItem("Saludarme por la mañana") { Checked = !File.Exists(SIN_SALUDO), CheckOnClick = true };
+        sal.CheckedChanged += delegate { try { if (sal.Checked) File.Delete(SIN_SALUDO); else File.WriteAllText(SIN_SALUDO, "apagado"); } catch { } };
+        menu.Items.Add(sal);
+        var llega = new System.Windows.Forms.Timer { Interval = 5000 };
+        llega.Tick += delegate
+        {
+            if (!lista || cerrando || !presencia.Llego(DateTime.Now, Presencia.Quieto()) || !sal.Checked) return;
+            Luego(4000, delegate { if (web.CoreWebView2 != null) web.CoreWebView2.ExecuteScriptAsync("window.ariaSaludar && window.ariaSaludar()"); }); // la pagina puede estar entrando a la cuenta
+        };
+        llega.Start();
         var cop = new ToolStripMenuItem("Copias de mis datos…");
         cop.Click += delegate { try { Directory.CreateDirectory(Copias.Carpeta()); Process.Start("explorer.exe", "\"" + Copias.Carpeta() + "\""); } catch (Exception ex) { Anotar(ex); } };
         menu.Opening += delegate { try { var u = Copias.Ultima(Copias.Carpeta()); cop.Text = "Copias de mis datos (" + (u == null ? "todavía ninguna" : "última: " + u.Value.ToString("d MMM, h:mm tt", new System.Globalization.CultureInfo("es-CO"))) + ")…"; } catch { } };

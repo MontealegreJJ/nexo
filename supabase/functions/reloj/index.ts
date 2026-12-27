@@ -565,6 +565,11 @@ const recientes = (D: Datos, n = 60) => lista(D, 'memoria').filter((m) => m.orig
 // Solo para la burbuja del celular: ella abre la app cuando le llega la respuesta
 const ABRIR_APP: Herr = { name: 'abrir_app', description: 'Abre una app en el CELULAR de Juan, o busca algo dentro de ella. Solo cuando él lo pida.',
   input_schema: { type: 'object', properties: { app: { type: 'string', description: 'Nombre de la app: "YouTube", "WhatsApp"…' }, buscar: { type: 'string', description: 'Qué buscar dentro de la app, si lo dijo (YouTube, Spotify, Maps, TikTok, Play Store, Google)' } }, required: ['app'] } };
+/** "Buenos días": lo mismo que dice la app (js/saludo.js), con el sueño que ya mandó el reloj aunque la app no se haya abierto. */
+async function saludar(c: Ctx): Promise<string> {
+  const [clima, { data }] = await Promise.all([X.pedirClima(KENNEDY), sb.from('nexo_salud').select('tipo,t,dato').eq('user_id', c.user).eq('tipo', 'sueno').gte('t', new Date(Date.now() - 36 * 3600e3).toISOString())]);
+  return calc(() => X.saludoManana(X.conSueno(limpio(c.D), data), { clima }));
+}
 const PRENDER_PC: Herr = { name: 'prender_pc', description: 'Prende el computador de Juan (manda la señal por el wifi de la casa). Solo si él lo pide.', input_schema: { type: 'object', properties: {} } };
 const CONTROLAR_PC: Herr = { name: 'controlar_pc', description: 'Maneja el COMPUTADOR de Juan (tiene que estar prendido): abre y cierra programas, páginas y pestañas, busca en una página, volumen y música. Solo cuando él lo pida. Una llamada por acción.',
   input_schema: { type: 'object', properties: {
@@ -608,7 +613,7 @@ function sistema(D: Datos, resumen?: Record<string, unknown> | null, soy: Soy = 
 
 Personalidad: elegante, serena y elocuente, con ingenio fino y humor seco de vez en cuando; leal y cálida sin ser empalagosa. Vas un paso adelante y avisas con tacto lo que le sirve. Español colombiano cuidado y natural. Siempre lo tuteas. Nunca le dices "jefe" ni ningún apodo (no le gusta): su nombre muy de vez en cuando, o nada. Nunca te comparas con personajes ni otras asistentes. Sin emojis ni markdown.
 
-${X.HABLA}
+${U.HABLA}
 - Sin listas: aquí todo se oye.
 
 Sobre ${nombre}: estudia en la universidad en Bogotá y vive en Kennedy; trabaja de domiciliario en Domino's (casi siempre de 6 p. m. a 12 a. m., el horario cambia cada semana); en vacaciones hace Picap de 6 a 10 a. m.; paga casi todo con tarjetas de crédito y quiere salir de deudas; le importa dormir bien; le cuesta anotar las cosas.
@@ -822,12 +827,13 @@ Deno.serve(async (req) => {
   const otros = U.novedades(antes, chat?.vistos || []);
   const guardar = (m: Msg[] | null = null) => sb.rpc('nexo_charla_guardar', { p_user: user, p_dia: dia, p_items: nuevos, p_mensajes: m, p_vistos: m && [...(chat?.vistos || []), ...otros.ids, ...nuevos.map((x) => x.id)].slice(-400), p_corte: corte })
     .then(({ error }: { error: { message: string } | null }) => { if (error) console.error('charla', error.message); });
-  mensajes.push({ role: 'user', content: [{ type: 'text', text: texto }, { type: 'text', text: `<contexto>\n${contexto(c, texto, await uso)}\n${otros.texto && otros.texto + '\n'}${X.BREVE}\n</contexto>` }] });
+  mensajes.push({ role: 'user', content: [{ type: 'text', text: texto }, { type: 'text', text: `<contexto>\n${contexto(c, texto, await uso)}\n${otros.texto && otros.texto + '\n'}${U.BREVE}\n</contexto>` }] });
   const dichos: string[] = [], acciones: NonNullable<Salida['accion']>[] = [];
   // "abre YouTube", "cierra esa pestaña en el PC": no hace falta preguntarle a la IA
   const ap = paraAparato(texto, soy);
   let directo: (Salida & { noEntendi?: boolean }) | null = !ap ? null : ap.prender ? await EJECUTAR.prender_pc(c, {}) : ap.app ? await EJECUTAR.abrir_app(c, { app: ap.app }) : await aPC(user, { frase: ap.pc });
   if (directo?.noEntendi) directo = null;
+  if (!directo && calc(() => X.tocaSaludo(texto))) directo = { texto: await saludar(c) };
   if (directo) {
     const dice = directo.texto || directo.error || '';
     decir('aria', dice);

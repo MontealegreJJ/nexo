@@ -1,5 +1,6 @@
 // Aria en modo básico: entiende órdenes cortas aquí mismo, sin IA en la nube (gratis y sin internet de IA).
 // Usa las mismas herramientas que el modo con Claude, así lo que anota es idéntico.
+import { pedirClima, saludoManana, tocaSaludo } from './saludo.js';
 import * as S from './store.js';
 import * as F from './finanzas.js';
 import * as T from './tiempo.js';
@@ -263,6 +264,9 @@ export async function responder(textoOriginal, EJECUTAR) {
   };
 
   const crearRec = (texto, c) => usar('crear_recordatorio', { texto, fecha: c.fecha, hora: c.hora }, () => `Listo, te aviso ${c.fecha === hoy() ? 'hoy' : c.fecha === sumarDias(hoy(), 1) ? 'mañana' : 'el ' + fechaBonita(c.fecha, { dia: true })} a las ${T.hora12(T.hm(c.hora))}: ${texto.charAt(0).toLowerCase() + texto.slice(1)}.`);
+
+  // "buenos días": el saludo con todo lo de hoy
+  if (tocaSaludo(orig)) { di(saludoManana(D, { clima: await pedirClima(U.lugarActual()) })); return out; }
 
   // la respuesta a "¿A qué hora te lo recuerdo?": "11", "11 y media", "a las 11 pm", "mañana a las 8", "en una hora"
   if (bolPendiente && Date.now() - bolPendiente.t < 10 * 60000) {
