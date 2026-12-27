@@ -185,9 +185,11 @@ class Locutor(
 
     /** Espera a que suene lo que quedó en el búfer: si se cierra antes, se come el final de la frase. */
     private fun acabar(t: AudioTrack, cuadros: Long, id: String) {
+        // la posición se lee antes de stop(): después Android contesta 0 y no se sabe cuánto falta
+        val falta = ((cuadros - t.playbackHeadPosition) * 1000 / t.sampleRate).coerceIn(0, 2500)
         t.stop()
-        val tope = System.currentTimeMillis() + 1500
-        while (actual == id && System.currentTimeMillis() < tope && t.playbackHeadPosition < cuadros) Thread.sleep(20)
+        val tope = System.currentTimeMillis() + falta + 40
+        while (actual == id && System.currentTimeMillis() < tope) Thread.sleep(20)
         nivel(0f)
     }
 
