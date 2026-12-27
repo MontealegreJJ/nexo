@@ -368,6 +368,8 @@ export function usoLocal() {
 function anotarUso(f) { const u = usoLocal(); f(u); localStorage.setItem(LLAVE_USO, JSON.stringify(u)); }
 
 // Saldo en la nube: mensajes de hoy y qué claves hay (función aria) y caracteres de ElevenLabs (función voz)
+const LLAVE_SALDO = 'nexo.saldo';
+export const saldoVisto = () => { try { return JSON.parse(localStorage.getItem(LLAVE_SALDO)); } catch { return null; } }; // el último, para pintarlo sin esperar
 let saldoCache = null;
 export async function saldo(forzar = false) {
   if (!estado.usuario) throw new Error('Entra con tu cuenta en Ajustes → Celular y PC para ver el saldo');
@@ -386,6 +388,7 @@ export async function saldo(forzar = false) {
   const [ia, voz] = await Promise.allSettled([pedir('aria'), pedir('voz')]);
   const r = { ia: ia.value || { error: ia.reason?.message }, voz: voz.value || { error: voz.reason?.message } };
   saldoCache = { t: Date.now(), r };
+  if (ia.value && voz.value) localStorage.setItem(LLAVE_SALDO, JSON.stringify(r));
   return r;
 }
 

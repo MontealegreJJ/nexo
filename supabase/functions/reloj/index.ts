@@ -17,7 +17,7 @@ import { enHoraCO } from './shim.ts';
 import { F, G, M, U } from './app.js';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { buscarInternet } from './buscar.ts';
-import { conClaude, conGemini, type Bloque, type Herr, type Msg } from './ia.ts';
+import { conClaude, conGemini, costo, type Bloque, type Herr, type Msg } from './ia.ts';
 
 function llaveServicio() {
   const clasica = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
@@ -783,9 +783,9 @@ Deno.serve(async (req) => {
   const soy: Soy = body.soy === 'casa' ? 'casa' : body.puede === 'abrir_app' ? 'celular' : 'reloj';
   const c: Ctx = { soy, user, D: fila.datos as Datos, resumen: av?.resumen || null, resumenFecha: av?.actualizado || null, vista: chat?.vista || [] };
 
-  // a quién se le pregunta: Gemini primero (gratis) y Claude de respaldo; con cerebro "claude", al revés
+  // a quién se le pregunta: Claude (Haiku, más rápido) y Gemini de respaldo; con cerebro "gemini", al revés
   const hayG = !!Deno.env.get('GEMINI_API_KEY'), hayC = !!Deno.env.get('ANTHROPIC_API_KEY');
-  const orden = ((c.D.ajustes?.aria?.cerebro === 'claude' ? ['claude', 'gemini'] : ['gemini', 'claude']) as ('gemini' | 'claude')[]).filter((p) => (p === 'gemini' ? hayG : hayC));
+  const orden = ((c.D.ajustes?.aria?.cerebro === 'gemini' ? ['gemini', 'claude'] : ['claude', 'gemini']) as ('gemini' | 'claude')[]).filter((p) => (p === 'gemini' ? hayG : hayC));
   if (!orden.length) return json({ error: 'No hay claves de IA en Supabase' }, 500);
 
   const claveTope = `aria-${user}-${dia}`;
@@ -814,8 +814,14 @@ Deno.serve(async (req) => {
     let r: any = null;
     for (const p of orden) {
       const x = await (p === 'gemini' ? conGemini : conClaude)(system, herramientas, mensajes);
-      if (x.ok) { r = x.datos; proveedor = p; break; }
+      if (x.ok) {
+        r = x.datos; proveedor = p;
+        if (p === 'claude') await sb.rpc('nexo_sumar', { p_clave: `gasto-${user}-${dia.slice(0, 7)}`, p_n: costo(r.model || '', r.usage) });
+        break;
+      }
       fallo = x.error || 'Error';
+      console.log('falló', p, fallo.slice(0, 200));
+      if (p === 'claude' && /credit balance/i.test(fallo)) await sb.from('nexo_envios').upsert({ clave: `sinsaldo-${user}`, total: Math.floor(Date.now() / 1000) });
     }
     if (!r) break;
     fallo = '';

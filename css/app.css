@@ -823,6 +823,8 @@ body.en-tablero .nucleo { position: absolute; left: 14px; top: 8px; bottom: auto
 .m-estado { display: block; text-align: center; font-family: var(--mono); font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); }
 body.en-mando .nucleo { position: absolute; left: var(--mx, 50%); bottom: var(--my, 50%); width: var(--mt, 220px); height: var(--mt, 220px); cursor: pointer; }
 .mando .subtitulos { min-height: 0; max-height: 120px; } .mando .subtitulos .msg.ella { font-size: 15.5px; }
+.m-uso { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 14px; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.m-uso:empty { display: none; } .m-uso b { color: var(--texto); font-weight: 600; } .m-uso .amarillo, .m-uso .amarillo b { color: var(--amarillo); } .m-uso .rojo, .m-uso .rojo b { color: var(--rojo); }
 .m-avisos { display: flex; flex-direction: column; gap: 10px; } .m-avisos:empty { display: none; }
 
 @media (max-width: 999px) {

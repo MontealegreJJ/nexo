@@ -142,6 +142,7 @@ export function html(X) {
       <small class="m-estado" id="aria-estado">${X.estado}</small>
       <div class="subtitulos" id="aria-sub" aria-live="polite">${X.sub}</div>
       <form class="tab-form" id="aria-form" autocomplete="off"><input id="aria-txt" placeholder="Escribe: 25k almuerzo nu" enterkeyhint="send" aria-label="Escríbele a Aria"><button type="button" class="btn m-mas-b" data-anotar aria-label="Anotar a mano" title="Anotar a mano">${ic('mas')}</button><button class="btn primario" aria-label="Enviar">${ic('enviar')}</button></form>
+      <a class="m-uso" id="m-uso" href="#ajustes" title="Lo que queda de Claude y de la voz">${X.uso || ''}</a>
       <div class="m-avisos" id="m-avisos">${X.avisos}</div>
       <nav class="m-tabs" id="m-tabs" aria-label="Qué ver">${PESTANAS.map(([k, n, i]) => `<button type="button" data-mtab="${k}" aria-pressed="${k === (X.tab || 'hoy')}">${ic(i)}<span>${n}</span></button>`).join('')}</nav>
       <div class="m-tiles" id="m-tiles">${pTurnos(X)}${pSueno(X)}${pMoto(X)}</div>
@@ -151,4 +152,4 @@ export function html(X) {
   </div>`;
 }
 /** Lo que se repinta cuando cambian los datos: todo menos la charla y lo que está escribiendo. */
-export const PARTES = ['m-regla', 'm-izq', 'm-der', 'm-mas', 'm-tiles', 'm-avisos', 'm-dia24'];
+export const PARTES = ['m-regla', 'm-izq', 'm-der', 'm-mas', 'm-tiles', 'm-uso', 'm-avisos', 'm-dia24'];

@@ -2,7 +2,7 @@
 // La app manda siempre la conversación en un solo formato (system + herramientas + mensajes, al estilo de Claude);
 // aquí se pone la clave, se traduce si el cerebro es Gemini y se devuelve la respuesta en ese mismo formato.
 // Las herramientas las ejecuta la app (así todo se guarda y sincroniza como siempre).
-// proveedor: 'gemini', 'claude' o 'auto' (con dificil: true/false; si Claude falla, sigue Gemini).
+// proveedor: 'gemini', 'claude' o 'auto' (contesta Claude y, si falla o se acaba el saldo, Gemini; fotos y audios van a Gemini).
 // Secretos: ANTHROPIC_API_KEY y/o GEMINI_API_KEY. Opcionales: ARIA_MODELO (Claude), GEMINI_MODELO y GEMINI_RESPALDO.
 import Anthropic from 'npm:@anthropic-ai/sdk';
 import { GoogleGenAI } from 'npm:@google/genai';
@@ -14,7 +14,7 @@ function llaveServicio() {
   try { const j = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') || '{}'); return Object.values(j)[0] as string; } catch { return ''; }
 }
 const sb = createClient(Deno.env.get('SUPABASE_URL')!, llaveServicio());
-const MODELO = Deno.env.get('ARIA_MODELO') || 'claude-opus-5-5';
+const MODELO = Deno.env.get('ARIA_MODELO') || 'claude-haiku-5-5';
 const MODELO_GEMINI = Deno.env.get('GEMINI_MODELO') || 'gemini-3.8-flash';
 const TOPE_DIA = 300; // llamadas por día, para que un error no se coma los créditos
 
@@ -28,9 +28,14 @@ type Bloque = { type: string; text?: string; id?: string; name?: string; input?:
 type Msg = { role: 'user' | 'assistant'; content: string | Bloque[]; _gemini?: { role: string; parts: unknown[]; modelo?: string } };
 type Herr = { name: string; description: string; input_schema: { properties?: Record<string, unknown> } };
 
+// lo que puede terminar después de contestar, para no hacer esperar a Juan
+declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
+const luego = (p: PromiseLike<unknown>) => EdgeRuntime.waitUntil(Promise.resolve(p).catch((e) => console.error('luego', e)));
+
 // ---------- Claude ----------
 async function conClaude(system: string, tools: Herr[], messages: Msg[]) {
-  const claude = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY') });
+  // si se demora, mejor pasar a Gemini que dejar a Juan esperando
+  const claude = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY'), timeout: 20_000, maxRetries: 1 });
   const conFallback = !MODELO.startsWith('claude-haiku');
   try {
     const r = await claude.beta.messages.create({
@@ -41,9 +46,11 @@ async function conClaude(system: string, tools: Herr[], messages: Msg[]) {
       // si algo del historial no cuadra, se descarta ese razonamiento en vez de fallar
       thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } },
       output_config: { effort: 'low' },
+      // Lo fijo (herramientas e instrucciones, casi todo el mensaje) queda guardado 1 hora y releerlo cuesta la décima parte;
+      // la conversación, 5 minutos.
       cache_control: { type: 'ephemeral' },
-      system,
-      ...(tools.length ? { tools: tools as unknown as Anthropic.Beta.BetaToolUnion[] } : {}),
+      system: system ? [{ type: 'text', text: system, cache_control: { type: 'ephemeral', ttl: '1h' } }] : undefined,
+      ...(tools.length ? { tools: tools.map((t, i) => (i === tools.length - 1 ? { ...t, cache_control: { type: 'ephemeral', ttl: '1h' } } : t)) as unknown as Anthropic.Beta.BetaToolUnion[] } : {}),
       messages: messages.map((m) => ({ role: m.role, content: m.content })) as Anthropic.Beta.BetaMessageParam[],
     } as Anthropic.Beta.MessageCreateParamsNonStreaming);
     return json({ content: r.content, stop_reason: r.stop_reason, stop_details: r.stop_details ?? null, usage: r.usage, model: r.model });
@@ -55,6 +62,19 @@ async function conClaude(system: string, tools: Herr[], messages: Msg[]) {
     if (e instanceof Anthropic.APIError) return json({ error: `Error de Claude (${e.status}): ${e.message}` }, 502);
     return json({ error: 'No pude hablar con Claude: ' + String(e) }, 502);
   }
+}
+
+// Cuánto costó una respuesta de Claude, en millonésimas de dólar (dólares por millón de tokens = millonésimas por token)
+const PRECIOS: Record<string, { entra: number; sale: number; relee: number }> = {
+  haiku: { entra: 0.1, sale: 0.5, relee: 0.1 }, sonnet: { entra: 2, sale: 10, relee: 0.05 }, opus: { entra: 4, sale: 20, relee: 0.05 },
+};
+// deno-lint-ignore no-explicit-any
+function costo(modelo: string, u: any) {
+  const p = PRECIOS[Object.keys(PRECIOS).find((k) => modelo.includes(k)) || 'opus'];
+  const nuevo = u?.input_tokens || 0, relee = u?.cache_read_input_tokens || 0, guarda = u?.cache_creation_input_tokens || 0;
+  const hora = u?.cache_creation?.ephemeral_1h_input_tokens || 0;
+  const largo = modelo.includes('haiku') && nuevo + relee + guarda > 100_000 ? 5 : 1; // Haiku cobra 5 veces más si pasa de 100.000
+  return Math.round(largo * (p.entra * (nuevo + relee * p.relee + (guarda - hora) * 1.25 + hora * 2) + p.sale * (u?.output_tokens || 0)));
 }
 
 // ---------- Gemini: traduce del formato de Claude y de vuelta ----------
@@ -280,15 +300,19 @@ Deno.serve(async (req) => {
   const crudo = await req.text();
   // hasta ~3 MB: la foto del horario va grande para que se lea la letra pequeña, y las notas de voz pesan
   if (crudo.length > 3_000_000) return json({ error: 'La conversación de hoy está muy larga: empieza una nueva' }, 413);
-  let body: { uso?: boolean; buscar?: string; proveedor?: string; dificil?: boolean; system?: string; tools?: Herr[]; messages?: Msg[] };
+  let body: { uso?: boolean; buscar?: string; proveedor?: string; system?: string; tools?: Herr[]; messages?: Msg[] };
   try { body = JSON.parse(crudo); } catch { return json({ error: 'Petición mal formada' }, 400); }
   const hayG = !!Deno.env.get('GEMINI_API_KEY'), hayC = !!Deno.env.get('ANTHROPIC_API_KEY');
   const dia = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10); // hora de Colombia
-  const clave = `aria-${u.user.id}-${dia}`;
+  const clave = `aria-${u.user.id}-${dia}`, claveGasto = `gasto-${u.user.id}-${dia.slice(0, 7)}`;
   // { uso: true }: cuántos mensajes van hoy y qué claves hay (para el indicador de la app; no gasta nada)
   if (body.uso) {
     const { data: uso } = await sb.from('nexo_envios').select('total').eq('clave', clave).maybeSingle();
-    return json({ hoy: uso?.total || 0, tope: TOPE_DIA, gemini: hayG, claude: hayC });
+    // lo gastado en Claude, por mes, en millonésimas de dólar
+    const { data: g } = await sb.from('nexo_envios').select('clave,total').like('clave', `gasto-${u.user.id}-%`);
+    const { data: ss } = await sb.from('nexo_envios').select('total').eq('clave', `sinsaldo-${u.user.id}`).maybeSingle();
+    const gasto = { mes: g?.find((x) => x.clave === claveGasto)?.total || 0, total: (g || []).reduce((s, x) => s + (x.total || 0), 0) };
+    return json({ hoy: uso?.total || 0, tope: TOPE_DIA, gemini: hayG, claude: hayC, gasto, sinSaldo: Date.now() / 1000 - (ss?.total || 0) < 3600 });
   }
   if (typeof body.buscar === 'string') {
     if (!hayG) return json({ error: 'Para buscar en internet falta la clave de Gemini' }, 500);
@@ -298,11 +322,12 @@ Deno.serve(async (req) => {
     return json(await buscarInternet(body.buscar));
   }
   if (!Array.isArray(body.messages) || !body.messages.length) return json({ error: 'Sin mensajes' }, 400);
-  // a quién se le pregunta, en orden: en automático, lo difícil va primero a Claude y, si falla (sin clave,
-  // sin créditos, ocupado), sigue Gemini; lo demás va a Gemini (y solo a Claude si no hay clave de Gemini)
+  // a quién se le pregunta, en orden: en automático contesta Claude y, si falla (sin clave, sin saldo, ocupado), sigue
+  // Gemini. Las fotos van primero a Gemini, que es gratis y las lee bien; el audio solo lo entiende Gemini.
+  const trae = (tipo: string) => body.messages!.some((m) => Array.isArray(m.content) && m.content.some((b) => b.type === tipo));
   let orden: ('gemini' | 'claude')[];
   if (body.proveedor === 'auto') {
-    orden = (body.dificil ? ['claude', 'gemini'] : hayG ? ['gemini'] : ['claude']) as ('gemini' | 'claude')[];
+    orden = trae('audio') ? ['gemini'] : trae('image') ? ['gemini', 'claude'] : ['claude', 'gemini'];
     orden = orden.filter((p) => (p === 'gemini' ? hayG : hayC));
     if (!orden.length) return json({ error: 'No hay claves de IA en los secretos de Supabase (GEMINI_API_KEY o ANTHROPIC_API_KEY)' }, 500);
   } else {
@@ -321,7 +346,16 @@ Deno.serve(async (req) => {
   let ultima: Response | null = null;
   for (const p of orden) {
     const res = await (p === 'gemini' ? conGemini : conClaude)(body.system || '', body.tools || [], body.messages);
-    if (res.ok) return json({ ...(await res.json()), proveedor: p, hoy: n, tope: TOPE_DIA });
+    if (res.ok) {
+      const r = await res.json();
+      if (p === 'claude') {
+        luego(sb.rpc('nexo_sumar', { p_clave: claveGasto, p_n: costo(r.model || MODELO, r.usage) }));
+      }
+      return json({ ...r, proveedor: p, hoy: n, tope: TOPE_DIA });
+    }
+    const motivo = await res.clone().text();
+    console.log('falló', p, res.status, motivo.slice(0, 200));
+    if (p === 'claude' && /credit balance|sin saldo/i.test(motivo)) luego(sb.from('nexo_envios').upsert({ clave: `sinsaldo-${u.user.id}`, total: Math.floor(Date.now() / 1000) }));
     ultima = res;
   }
   return ultima!;

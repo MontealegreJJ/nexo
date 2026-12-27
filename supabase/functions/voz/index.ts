@@ -22,6 +22,10 @@ const cors = {
 };
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 
+// lo que puede terminar después de contestar, para no hacer esperar a Juan
+declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
+const luego = (p: PromiseLike<unknown>) => EdgeRuntime.waitUntil(Promise.resolve(p).catch((e) => console.error('luego', e)));
+
 type Voz = { voice_id: string; name: string; category?: string; labels?: Record<string, string> };
 let vozPorDefecto = '';
 
@@ -40,6 +44,17 @@ async function elegirPorDefecto(clave: string) {
   const orden = [...vs].sort((a, b) => (Number(propia(b)) - Number(propia(a))) || (Number(fem(b)) - Number(fem(a))));
   vozPorDefecto = orden[0]?.voice_id || '';
   return vozPorDefecto;
+}
+
+const hoyCo = () => new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10); // hora de Colombia
+// Lo usado este mes según ElevenLabs. Queda anotado para que la función "avisos" sepa cuándo alertar.
+async function cuenta(clave: string, user: string) {
+  const r = await fetch(`${API}/user/subscription`, { headers: { 'xi-api-key': clave } });
+  if (!r.ok) throw await errorDe(r);
+  const j = await r.json();
+  const x = { usados: j.character_count ?? null, limite: j.character_limit ?? null, renueva: j.next_character_count_reset_unix ?? null, plan: j.tier || '' };
+  if (x.limite) await sb.from('nexo_envios').upsert([{ clave: `vozu-${user}`, total: x.usados }, { clave: `vozl-${user}`, total: x.limite }, { clave: `vozr-${user}`, total: x.renueva }]);
+  return x;
 }
 
 async function errorDe(r: Response) {
@@ -75,16 +90,14 @@ Deno.serve(async (req) => {
   const clave = Deno.env.get('ELEVENLABS_API_KEY');
   if (!clave) return json({ error: 'Falta la clave de ElevenLabs (ELEVENLABS_API_KEY) en los secretos de Supabase' }, 500);
 
-  let body: { listar?: boolean; uso?: boolean; texto?: string; voz?: string };
+  let body: { listar?: boolean; uso?: boolean; texto?: string; voz?: string; antes?: string; despues?: string };
   try { body = await req.json(); } catch { return json({ error: 'Petición mal formada' }, 400); }
 
   try {
     // cuántos caracteres quedan este mes (para el indicador de la app)
     if (body.uso) {
-      const r = await fetch(`${API}/user/subscription`, { headers: { 'xi-api-key': clave } });
-      if (!r.ok) throw await errorDe(r);
-      const j = await r.json();
-      return json({ usados: j.character_count ?? null, limite: j.character_limit ?? null, renueva: j.next_character_count_reset_unix ?? null, plan: j.tier || '' });
+      const [x, { data: h }] = await Promise.all([cuenta(clave, u.user.id), sb.from('nexo_envios').select('total').eq('clave', `vozc-${u.user.id}-${hoyCo()}`).maybeSingle()]);
+      return json({ ...x, hoy: h?.total || 0 });
     }
     if (body.listar) {
       const vs = await voces(clave);
@@ -94,13 +107,9 @@ Deno.serve(async (req) => {
     const texto = String(body.texto || '').trim().slice(0, MAX_TEXTO);
     if (!texto) return json({ error: 'Sin texto' }, 400);
 
-    // tope diario (hora de Colombia)
-    const dia = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
-    const llave = `voz-${u.user.id}-${dia}`;
-    const { data: uso } = await sb.from('nexo_envios').select('total').eq('clave', llave).maybeSingle();
-    const n = (uso?.total || 0) + 1;
-    if (n > TOPE_DIA) return json({ error: `Llegaste al tope de ${TOPE_DIA} audios por hoy` }, 429);
-    await sb.from('nexo_envios').upsert({ clave: llave, total: n });
+    // tope diario
+    const { data: n } = await sb.rpc('nexo_sumar', { p_clave: `voz-${u.user.id}-${hoyCo()}`, p_n: 1 });
+    if (Number(n) > TOPE_DIA) return json({ error: `Llegaste al tope de ${TOPE_DIA} audios por hoy` }, 429);
 
     const voz = body.voz || Deno.env.get('ELEVENLABS_VOZ') || await elegirPorDefecto(clave);
     if (!voz) return json({ error: 'La cuenta de ElevenLabs no tiene voces' }, 500);
@@ -108,10 +117,13 @@ Deno.serve(async (req) => {
     const r = await fetch(`${API}/text-to-speech/${encodeURIComponent(voz)}?output_format=mp3_44100_128`, {
       method: 'POST',
       headers: { 'xi-api-key': clave, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
-      body: JSON.stringify({ text: texto, model_id: modelo }),
+      // antes y despues: lo que va pegado a este pedazo, para que la entonación siga derecho
+      body: JSON.stringify({ text: texto, model_id: modelo, ...(body.antes ? { previous_text: String(body.antes).slice(-300) } : {}), ...(body.despues ? { next_text: String(body.despues).slice(0, 300) } : {}) }),
     });
     if (!r.ok) { const e = await errorDe(r); return json(e.cuerpo, e.status); }
-    console.log('voz', modelo, 'letras', texto.length, 'créditos', r.headers.get('character-cost') || '?'); // sin el texto: es privado
+    const creditos = Number(r.headers.get('character-cost')) || 0;
+    console.log('voz', modelo, 'letras', texto.length, 'créditos', creditos || '?'); // sin el texto: es privado
+    luego(sb.rpc('nexo_sumar', { p_clave: `vozc-${u.user.id}-${hoyCo()}`, p_n: Math.round(creditos) }).then(() => cuenta(clave, u.user.id)));
     // octet-stream para que la app lo reciba como archivo (blob) y no como texto
     return new Response(await r.arrayBuffer(), { headers: { ...cors, 'Content-Type': 'application/octet-stream' } });
   } catch (e) {

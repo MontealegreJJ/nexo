@@ -54,7 +54,7 @@ export const cerebro = () => S.get().ajustes.aria?.cerebro || 'basico';
 export const CEREBROS = { auto: 'Automático', basico: 'Básico', gemini: 'Gemini', claude: 'Claude' };
 export const NOMBRE_IA ={ gemini: 'Gemini', claude: 'Claude', basico: 'Básico' };
 
-// Lo que vale la pena mandarle al cerebro pago: planear, analizar, aconsejar, explicar…
+// Lo que va directo a la IA sin pasar por el básico: planear, analizar, aconsejar, explicar…
 const DIFICIL = /\b(planea|planear|planifica|planificar|organiza|organizame|organizar|analiza|analizar|analisis|estrategia|consejo|aconseja|aconsejas|recomienda|recomiendas|recomendacion|deberia|que hago|como hago|como puedo|que me conviene|conviene|compara|comparar|ayudame a|explica|explicame|por que|resume|resumeme|calcula|calcular|prioriza|priorizar|salir de (?:las )?deudas|ahorrar|mejor forma|vale la pena|pros y contras|escribeme|redacta|sugieres|sugiere|sugerencias?|ideas? (?:para|de)|que opinas|crees que)\b/;
 export const esDificil = (t) => { const n = sinTildes(String(t).toLowerCase()); return n.length > 180 || DIFICIL.test(n); };
 // el básico solo entiende órdenes cortas y de una sola cosa: lo largo o con dos preguntas va a la IA
@@ -972,7 +972,7 @@ export async function enviar(texto, { alPaso = () => {}, alEstado = () => {} } =
   try {
     for (let vuelta = 0; vuelta < VUELTAS; vuelta++) {
       alEstado('pensando');
-      const r = await Nube.aria({ proveedor: conv.cerebro, ...(conv.cerebro === 'auto' ? { dificil } : {}), system: conv.system, tools: HERRAMIENTAS, messages: conv.mensajes });
+      const r = await Nube.aria({ proveedor: conv.cerebro, system: conv.system, tools: HERRAMIENTAS, messages: conv.mensajes });
       conv.mensajes.push({ role: 'assistant', content: r.content, ...(r._gemini ? { _gemini: r._gemini } : {}) });
       if (r.usage) {
         conv.uso.entrada += (r.usage.input_tokens || 0) + (r.usage.cache_creation_input_tokens || 0);
@@ -1087,20 +1087,63 @@ export function hablar(texto, { alEmpezar, alTerminar, voz, soloCelular, vozElev
   }
   hablarCelular(texto, { alEmpezar, alTerminar, voz });
 }
-async function hablarEleven(texto, mio, { alEmpezar, alTerminar, vozEleven }) {
-  const data = await Nube.voz({ texto: paraDecir(texto), voz: vozEleven || S.get().ajustes.aria?.vozEleven || undefined });
-  if (mio !== turnoVoz) return; // mientras llegaba el audio, ya se pidió otra cosa
+// Lo largo se parte en dos: suena la primera frase mientras llega el resto, así empieza a hablar antes. Gasta lo mismo.
+export function partirVoz(t) {
+  if (t.length < 110) return [t];
+  const re = /[.!?…]+\s+(?=[¿¡"“]?[A-ZÁÉÍÓÚÑ0-9])/g;
+  for (let m; (m = re.exec(t));) {
+    const k = m.index + m[0].length;
+    if (k >= 30 && t.length - k >= 40) return [t.slice(0, k).trim(), t.slice(k).trim()];
+  }
+  return [t];
+}
+// Las frases cortas ya dichas ("Listo, abrí YouTube") quedan guardadas en el aparato: repetirlas no gasta créditos y suenan al instante
+const GUARDA_VOZ = 'aria-voz', MAX_GUARDADAS = 200;
+async function audioDe(texto, voz, antes, despues) {
+  const caja = texto.length <= 160 && window.caches ? await caches.open(GUARDA_VOZ).catch(() => null) : null;
+  const llave = `https://voz.aria.invalid/${encodeURIComponent(voz || 'defecto')}/${encodeURIComponent(texto)}`;
+  const ya = await caja?.match(llave).catch(() => null);
+  if (ya) return ya.blob();
+  const data = await Nube.voz({ texto, voz: voz || undefined, ...(antes ? { antes } : {}), ...(despues ? { despues } : {}) });
   if (!(data instanceof Blob) || !data.size) throw new Error('La voz llegó vacía');
-  const url = URL.createObjectURL(new Blob([data], { type: 'audio/mpeg' }));
-  const a = new Audio(url);
-  audio = a;
+  if (caja) caja.put(llave, new Response(data)).then(() => caja.keys()).then((ks) => Promise.all(ks.slice(0, Math.max(0, ks.length - MAX_GUARDADAS)).map((k) => caja.delete(k)))).catch(() => {});
+  return data;
+}
+let alCortar = null; // avisa que se calló si la interrumpen entre una frase y la otra
+async function hablarEleven(texto, mio, { alEmpezar, alTerminar, vozEleven }) {
+  const voz = vozEleven || S.get().ajustes.aria?.vozEleven || '';
+  const partes = partirVoz(paraDecir(texto));
+  const audios = partes.map((p, i) => audioDe(p, voz, partes[i - 1], partes[i + 1]));
+  audios.slice(1).forEach((p) => p.catch(() => {})); // si falla el resto, se mira cuando toque
   let fin = false;
-  const terminar = () => { if (fin) return; fin = true; URL.revokeObjectURL(url); if (audio === a) audio = null; alTerminar?.(); };
-  a.onplay = () => alEmpezar?.();
-  a.onended = terminar;
-  a.onerror = terminar;
-  a.onpause = () => { if (!a.ended && audio !== a) terminar(); };
-  await a.play();
+  const terminar = () => { if (fin) return; fin = true; alCortar = null; alTerminar?.(); };
+  for (let i = 0; i < partes.length; i++) {
+    try {
+      const data = await audios[i];
+      if (mio !== turnoVoz) return; // mientras llegaba el audio, ya se pidió otra cosa
+      await sonar(data, () => { if (!i && !alCortar) { alCortar = terminar; alEmpezar?.(); } });
+    } catch (e) {
+      if (!i) throw e;
+      if (mio === turnoVoz) hablarCelular(partes.slice(i).join(' '), { alTerminar: terminar });
+      return;
+    }
+    if (mio !== turnoVoz) return;
+  }
+  terminar();
+}
+function sonar(data, alSonar) {
+  return new Promise((ok, mal) => {
+    const url = URL.createObjectURL(new Blob([data], { type: 'audio/mpeg' }));
+    const a = new Audio(url);
+    audio = a;
+    let fin = false;
+    const cerrar = () => { if (fin) return; fin = true; URL.revokeObjectURL(url); if (audio === a) audio = null; ok(); };
+    a.onplay = alSonar;
+    a.onended = cerrar;
+    a.onerror = cerrar;
+    a.onpause = () => { if (!a.ended && audio !== a) cerrar(); };
+    a.play().catch(mal);
+  });
 }
 function hablarCelular(texto, { alEmpezar, alTerminar, voz } = {}) {
   if (!window.speechSynthesis) { alTerminar?.(); return; }
@@ -1123,6 +1166,7 @@ function hablarCelular(texto, { alEmpezar, alTerminar, voz } = {}) {
 export function callar() {
   turnoVoz++;
   if (audio) { const a = audio; audio = null; a.pause(); a.onended?.(); }
+  const avisar = alCortar; alCortar = null; avisar?.();
   window.speechSynthesis?.cancel();
 }
 // voces de la cuenta de ElevenLabs (para Ajustes)

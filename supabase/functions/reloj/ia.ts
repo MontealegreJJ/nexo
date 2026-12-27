@@ -4,7 +4,7 @@
 import Anthropic from 'npm:@anthropic-ai/sdk';
 import { GoogleGenAI } from 'npm:@google/genai';
 
-const MODELO = Deno.env.get('ARIA_MODELO') || 'claude-opus-5-5';
+const MODELO = Deno.env.get('ARIA_MODELO') || 'claude-haiku-5-5';
 const MODELO_GEMINI = Deno.env.get('GEMINI_MODELO') || 'gemini-3.8-flash';
 // en vez de una respuesta HTTP: { ok, status, datos | error }
 const json = (o: Record<string, unknown>, status = 200) => ({ ok: status < 400, status, ...(status < 400 ? { datos: o } : { error: String(o.error || 'Error') }) });
@@ -16,7 +16,8 @@ export type Resp = { content: Bloque[]; stop_reason: string; _gemini?: { role: s
 
 // ---------- Claude ----------
 export async function conClaude(system: string, tools: Herr[], messages: Msg[]) {
-  const claude = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY') });
+  // si se demora, mejor pasar a Gemini que dejar a Juan esperando
+  const claude = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY'), timeout: 20_000, maxRetries: 1 });
   const conFallback = !MODELO.startsWith('claude-haiku');
   try {
     const r = await claude.beta.messages.create({
@@ -27,9 +28,11 @@ export async function conClaude(system: string, tools: Herr[], messages: Msg[]) 
       // si algo del historial no cuadra, se descarta ese razonamiento en vez de fallar
       thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } },
       output_config: { effort: 'low' },
+      // Lo fijo (herramientas e instrucciones, casi todo el mensaje) queda guardado 1 hora y releerlo cuesta la décima parte;
+      // la conversación, 5 minutos.
       cache_control: { type: 'ephemeral' },
-      system,
-      ...(tools.length ? { tools: tools as unknown as Anthropic.Beta.BetaToolUnion[] } : {}),
+      system: system ? [{ type: 'text', text: system, cache_control: { type: 'ephemeral', ttl: '1h' } }] : undefined,
+      ...(tools.length ? { tools: tools.map((t, i) => (i === tools.length - 1 ? { ...t, cache_control: { type: 'ephemeral', ttl: '1h' } } : t)) as unknown as Anthropic.Beta.BetaToolUnion[] } : {}),
       messages: messages.map((m) => ({ role: m.role, content: m.content })) as Anthropic.Beta.BetaMessageParam[],
     } as Anthropic.Beta.MessageCreateParamsNonStreaming);
     return json({ content: r.content, stop_reason: r.stop_reason, stop_details: r.stop_details ?? null, usage: r.usage, model: r.model });
@@ -41,6 +44,19 @@ export async function conClaude(system: string, tools: Herr[], messages: Msg[]) 
     if (e instanceof Anthropic.APIError) return json({ error: `Error de Claude (${e.status}): ${e.message}` }, 502);
     return json({ error: 'No pude hablar con Claude: ' + String(e) }, 502);
   }
+}
+
+// Cuánto costó una respuesta de Claude, en millonésimas de dólar (dólares por millón de tokens = millonésimas por token)
+const PRECIOS: Record<string, { entra: number; sale: number; relee: number }> = {
+  haiku: { entra: 0.1, sale: 0.5, relee: 0.1 }, sonnet: { entra: 2, sale: 10, relee: 0.05 }, opus: { entra: 4, sale: 20, relee: 0.05 },
+};
+// deno-lint-ignore no-explicit-any
+export function costo(modelo: string, u: any) {
+  const p = PRECIOS[Object.keys(PRECIOS).find((k) => modelo.includes(k)) || 'opus'];
+  const nuevo = u?.input_tokens || 0, relee = u?.cache_read_input_tokens || 0, guarda = u?.cache_creation_input_tokens || 0;
+  const hora = u?.cache_creation?.ephemeral_1h_input_tokens || 0;
+  const largo = modelo.includes('haiku') && nuevo + relee + guarda > 100_000 ? 5 : 1; // Haiku cobra 5 veces más si pasa de 100.000
+  return Math.round(largo * (p.entra * (nuevo + relee * p.relee + (guarda - hora) * 1.25 + hora * 2) + p.sale * (u?.output_tokens || 0)));
 }
 
 // ---------- Gemini: traduce del formato de Claude y de vuelta ----------

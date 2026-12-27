@@ -23,6 +23,7 @@ import * as Rs from './resumen.js';
 import * as U from './ubicacion.js';
 import * as Mo from './moto.js';
 import * as Mando from './mando.js';
+import * as Uso from './uso.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -764,9 +765,23 @@ function datosMando() {
     ultimos: ultimos.map(filaMov).join(''), tab: sessionStorage.getItem('aria.tab') || 'hoy',
     fecha: new Date().toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/[.,]/g, ''),
     hora: T.hora12(new Date().getHours() * 60 + new Date().getMinutes()), lugar: U.lugarActual().nombre, estado: ARIA_ESTADOS[ariaEstado],
+    uso: Uso.htmlUso(usoAhora()),
     sub: desde >= 0 ? items.slice(desde).map((it, j) => burbujaAria(it, desde + j)).join('') : `<div class="msg ella">${esc(A.saludo())}</div>` };
 }
 const vInicio = () => Mando.html(datosMando());
+// El indicador de lo que queda de Claude y de la voz: se pinta con lo último que se supo y se pone al día solo
+const usoAhora = () => Uso.datosUso(Nube.saldoVisto(), S.get().ajustes.aria?.recarga);
+let usoT = 0;
+function refrescarUso(espera = 0, cada = 600000) {
+  setTimeout(() => {
+    if (!Nube.estado.usuario || (document.hidden && !enWidgetPC) || Date.now() - usoT < cada) return;
+    usoT = Date.now();
+    Nube.saldo(true).then(() => { const el = $('#m-uso'); if (el) el.innerHTML = Uso.htmlUso(usoAhora()); avisarPanel(); }).catch(() => {});
+  }, espera);
+}
+setInterval(refrescarUso, 600000);
+document.addEventListener('visibilitychange', () => refrescarUso());
+Nube.alEstado(() => refrescarUso());
 
 // Cambió un dato: se repintan los paneles, pero no la charla ni lo que estés escribiendo
 function pintarMando() {
@@ -1781,7 +1796,7 @@ async function horarioConIA(img) {
   // la letra del horario es pequeña: la foto va más grande y nítida que las demás (hasta ~1 MB)
   const data = await fotoBase64(img, 2400, 1100000);
   // "difícil": primero Claude (lee tablas mejor) y, si no hay o falla, Gemini
-  const r = await Nube.aria({ proveedor: 'auto', dificil: true, system: PROMPT_HORARIO, tools: [], messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } }, { type: 'text', text: 'Lee mi fila del horario.' }] }] }, { tiempo: 90000 });
+  const r = await Nube.aria({ proveedor: 'auto', system: PROMPT_HORARIO, tools: [], messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } }, { type: 'text', text: 'Lee mi fila del horario.' }] }] }, { tiempo: 90000 });
   const txt = r.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
   let j;
   try { j = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1)); } catch { throw new Error('la IA no devolvió la tabla'); }
@@ -2103,6 +2118,7 @@ montar.ajustes = () => {
   if (sc) {
     const cargar = (f) => Nube.saldo(f).then((r) => { sc.innerHTML = vSaldo(r); }).catch((e) => { sc.innerHTML = vSaldo({ error: e.message }); });
     cargar(false);
+    $('#recarga-claude').onsubmit = (e) => { e.preventDefault(); const v = Number($('#recarga-usd').value); if (!(v > 0)) return; S.guardarAjustes({ aria: { ...(S.get().ajustes.aria || {}), recarga: v } }); toast('Guardado'); cargar(false); };
     $('#saldo-ia-act').onclick = () => { sc.innerHTML = vSaldo(null); cargar(true); };
   }
   // voces de ElevenLabs (las de tu cuenta)
@@ -2412,6 +2428,7 @@ async function ariaEnviar(texto, { porVoz = false } = {}) {
   });
   $('#aria-esc')?.remove();
   ariaOcupada = false;
+  refrescarUso(12000, 60000); // ya con lo que gastó esta respuesta y su audio
   if (dichos.length && (porVoz || A.vozActiva())) {
     A.hablar(dichos.join(' '), { alEmpezar: () => ariaPoner('hablando'), alTerminar: () => ariaPoner('reposo') });
   } else ariaPoner('reposo');
@@ -2727,7 +2744,7 @@ function avisarPanel() {
     const css = getComputedStyle(document.documentElement), c = (n) => css.getPropertyValue(n).trim();
     const v = A.vista(), yo = v.map((x) => x.de).lastIndexOf('yo');
     const resp = v.slice(yo + 1).filter((x) => x.de === 'aria').map((x) => x.texto).join(' ');
-    try { window.chrome.webview.postMessage({ ...Tab.datosPanel(S.get()), entro: !!Nube.estado.usuario, estado: ariaEstado, dijo: yo >= 0 ? v[yo].texto.slice(0, 200) : '', resp: resp.slice(0, 500), p1: c('--p1'), p2: c('--p2') }); } catch (e) { console.error('panel', e); }
+    try { window.chrome.webview.postMessage({ ...Tab.datosPanel(S.get()), uso: Uso.partesUso(usoAhora()), entro: !!Nube.estado.usuario, estado: ariaEstado, dijo: yo >= 0 ? v[yo].texto.slice(0, 200) : '', resp: resp.slice(0, 500), p1: c('--p1'), p2: c('--p2') }); } catch (e) { console.error('panel', e); }
   }, 120);
 }
 // El botón del panel (o el de la bandeja de Windows): escuchar, o callarse si está hablando
@@ -2789,6 +2806,14 @@ window.addEventListener('storage', (e) => { // hablaste con Aria en la otra vent
 
 // Saldo de cada servicio. Google y Anthropic no dicen por API cuánto queda: se muestra lo usado hoy;
 // ElevenLabs sí dice cuántos caracteres quedan este mes (unos 1.000 caracteres = 1 minuto de voz).
+const dolares = (micro) => `US$${((micro || 0) / 1e6).toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: (micro || 0) < 1e5 ? 4 : 2 })}`;
+// ¿a este ritmo alcanzan los créditos de voz hasta que se renueven? (mes de 30 días; los primeros 3 no dicen nada)
+function ritmoVoz(usados, limite, renueva) {
+  const faltan = renueva ? (renueva * 1000 - Date.now()) / 864e5 : 0, van = 30 - faltan;
+  if (!(faltan > 0) || van < 3 || !usados) return '';
+  const dias = (limite - usados) / (usados / van);
+  return dias >= faltan ? ' Al ritmo que vas, te alcanzan.' : ` <b>Al ritmo que vas, se acaban en ${Math.max(1, Math.round(dias))} días.</b>`;
+}
 function vSaldo(r) {
   const l = Nube.usoLocal();
   const n = (x) => Number(x || 0).toLocaleString('es-CO');
@@ -2797,14 +2822,14 @@ function vSaldo(r) {
   const ia = r?.ia || {}, vz = r?.voz || {};
   const tope = ia.tope || l.tope || 300, hoyN = ia.hoy ?? l.hoy ?? 0;
   const gem = ia.error ? esc(ia.error) : ia.gemini === false ? 'Sin clave' : `Hoy desde este celular: ${n(l.gemini?.msj)} mensajes, ${n(l.gemini?.tok)} tokens. Es gratis con un límite diario que Google no informa: si se llena, Aria te avisa y se renueva a las 3 a. m.`;
-  const cla = ia.error ? '' : ia.claude ? `Hoy desde este celular: ${n(l.claude?.msj)} mensajes, ${n(l.claude?.tok)} tokens. El saldo en dólares solo se ve en console.anthropic.com.` : r ? 'Sin clave todavía: cuando la pongas en Supabase, aquí verás lo que gasta.' : '…';
+  const cla = ia.error ? '' : ia.claude ? `Quedan <b>${Uso.dolar(Uso.estadoUso(Uso.datosUso(r, S.get().ajustes.aria?.recarga)).claude?.queda)}</b> de ${Uso.dolar(Number(S.get().ajustes.aria?.recarga) || 5)}. Este mes van ${dolares(ia.gasto?.mes)} con todos tus aparatos.${ia.sinSaldo ? ' <b>Claude dice que no hay saldo.</b>' : ''} Hoy desde aquí: ${n(l.claude?.msj)} mensajes. Es la cuenta que lleva la app; la exacta está en platform.claude.com.` : r ? 'Sin clave todavía: cuando la pongas en Supabase, aquí verás lo que gasta.' : '…';
   let voz = '…', barraVoz = '';
   if (vz.error) voz = esc(vz.error);
   else if (vz.limite) {
     const queda = Math.max(0, vz.limite - vz.usados);
     const renueva = vz.renueva ? ` Se renueva el ${fechaBonita(new Date(vz.renueva * 1000 - 5 * 3600e3).toISOString().slice(0, 10))}.` : '';
     voz = queda < 200 ? `<b>Se acabó por este mes:</b> quedan ${n(queda)} de ${n(vz.limite)} caracteres y una frase gasta más de 100. Mientras tanto habla la voz del celular.${renueva}`
-      : `Quedan ${n(queda)} de ${n(vz.limite)} caracteres (unos ${n(Math.round(queda / 100) / 10)} min de voz).${renueva}`;
+      : `Quedan ${n(queda)} de ${n(vz.limite)} créditos (unos ${n(Math.round(queda / 20) / 10)} min de voz).${renueva} Hoy van ${n(vz.hoy)} de ${n(vz.limite / 30)}.${ritmoVoz(vz.usados, vz.limite, vz.renueva)}`;
     barraVoz = barra(queda / vz.limite, queda / vz.limite < 0.15 ? 'var(--amarillo)' : '');
   }
   return `<div class="lista">
@@ -2825,7 +2850,7 @@ function vAriaAjustes() {
   return `<section class="card" id="aria-aj"><h3>${ic('chispa')} Aria</h3>
     <div class="campo"><label>Cerebro</label><div class="seg">${[['auto', 'Auto'], ['basico', 'Básico'], ['gemini', 'Gemini'], ['claude', 'Claude']].map(([k, l]) => `<button type="button" data-cerebro="${k}" class="${cer === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <p class="muted chico">${({
-      auto: 'Usa lo mejor de cada uno para gastar lo menos posible. Lo fácil (gastos, tu día, clima, recordatorios) lo hace el básico, gratis y al instante. Lo demás va a Gemini gratis. Lo difícil (planear, analizar, aconsejar) va a Claude si tiene clave; si no tiene, o se le acaban los créditos, sigue con Gemini. Debajo de cada respuesta ves quién contestó.',
+      auto: 'Usa lo mejor de cada uno para gastar lo menos posible. Lo fácil (gastos, tu día, clima, recordatorios) lo hace el básico, gratis y al instante. Lo demás lo contesta Claude Haiku, que es rápido y barato; si no hay clave o se acaba el saldo, sigue Gemini gratis. Debajo de cada respuesta ves quién contestó.',
       basico: 'Gratis y en el celular: entiende órdenes cortas (gastos, tu día, clima, recordatorios, WhatsApp y plata).',
       gemini: 'Conversa de todo, gratis con un límite diario de Google. Necesita la clave gratis de Gemini en Supabase. Ojo: en el plan gratis Google usa lo que le mandas para mejorar sus productos.',
       claude: 'Conversa de todo y es la más lista. Necesita la clave de la API de Claude en Supabase (se paga aparte, por uso). Tus datos no se usan para entrenar.',
@@ -2859,6 +2884,7 @@ function vAriaAjustes() {
     <p class="muted chico">Esta conversación: ${(u.entrada + u.cache).toLocaleString('es-CO')} tokens leídos (${u.cache.toLocaleString('es-CO')} de caché) y ${u.salida.toLocaleString('es-CO')} escritos.</p>
   </section>
   <section class="card" id="saldo-ia"><h3>${ic('chispa')} Saldo de IA y voz</h3><div id="saldo-ia-cuerpo">${vSaldo(null)}</div>
+    <form class="form" id="recarga-claude"><div class="campo"><label for="recarga-usd">Cuánto has recargado en Claude, en total (dólares)</label><div class="fila-voz"><input id="recarga-usd" type="number" min="1" step="0.01" inputmode="decimal" value="${Number(D.ajustes.aria?.recarga) || 5}"><button class="btn chico">Guardar</button></div></div></form>
     <div class="botones"><button class="btn chico" id="saldo-ia-act">Actualizar</button></div></section>`;
 }
 
@@ -2983,7 +3009,7 @@ async function fotoBase64(f, lado = 1600, maximo = 450000) {
 }
 async function comandasConIA(f) {
   const data = await fotoBase64(f);
-  const r = await Nube.aria({ proveedor: 'auto', dificil: false, system: PROMPT_COMANDAS, tools: [], messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } }, { type: 'text', text: 'Lee las comandas de esta foto.' }] }] });
+  const r = await Nube.aria({ proveedor: 'auto', system: PROMPT_COMANDAS, tools: [], messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } }, { type: 'text', text: 'Lee las comandas de esta foto.' }] }] });
   const txt = r.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
   const j = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1));
   return (j.pedidos || []).map((p) => ({ id: uid(), num: String(p.num || '').replace(/\D/g, ''), dir: Dm.dirBonita(p.dir || ''), detalle: String(p.detalle || '').trim(), tel: Dm.telDe(p.tel) || '', nombre: String(p.nombre || '').trim() })).filter((p) => p.dir || p.tel);

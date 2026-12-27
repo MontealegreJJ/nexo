@@ -19,6 +19,8 @@ h2{font:600 3vh ui-monospace,monospace;letter-spacing:.2em;color:var(--p1);opaci
 .rojo{color:#ff5a4f}
 #resp{border-left:.6vh solid var(--p1);padding-left:1.6vw}
 #resp .t{display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
+#uso{display:flex;gap:2.4vw;font:3vh ui-monospace,monospace;opacity:.75}
+#uso .amarillo{color:#ffd84d}#uso .rojo{color:#ff5a4f}
 [hidden]{display:none!important}
 </style>
 <div id="izq"><canvas id="o" width="420" height="420"></canvas><div id="estado">Aria</div><div id="nota">Toca y háblale</div></div>
@@ -27,6 +29,7 @@ h2{font:600 3vh ui-monospace,monospace;letter-spacing:.2em;color:var(--p1);opaci
   <div id="bplata"><h2>Tu plata</h2><div class="g" id="plata"></div><div class="s" id="libre"></div></div>
   <div id="bsigue"><h2>Sigue</h2><div class="t" id="sigue"></div><div class="s" id="turno"></div></div>
   <div id="bpagos"><h2>Pagos</h2><div id="pagos"></div></div>
+  <div id="uso"></div>
 </div>
 <script>
 var $=function(i){return document.getElementById(i)},est='reposo',c1=[255,181,71],c2=[255,106,0],visto=0,ultResp=null,respT=0,d=null;
@@ -50,6 +53,7 @@ function pon(){
   $('libre').className=d.falta?'s rojo':'s';
   $('bsigue').hidden=!(d.sigue||d.turno);$('sigue').textContent=d.sigue||'';$('turno').textContent=d.turno?'Turno: '+d.turno:'';
   var p=$('pagos');p.textContent='';(d.pagos||[]).slice(0,3).forEach(function(x){var f=document.createElement('div');f.className='fila'+(x.v?' rojo':'');[x.n+' · '+x.c,x.m].forEach(function(t){var s=document.createElement('span');s.textContent=t;f.append(s)});p.append(f)});
+  var u=$('uso');u.textContent='';u.hidden=r;(d.uso||[]).forEach(function(k){var s=document.createElement('span');s.className=k.nivel||'';s.textContent=k.n+' '+k.t;u.appendChild(s)});
   $('bpagos').hidden=r||!(d.pagos||[]).length;
 }
 window.phonebox&&phonebox.on('push',function(v){var i=v&&(v.items||v).aria;if(!i)return;d=i.data||i;visto=i.at||Date.now();pon()});

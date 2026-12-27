@@ -21,6 +21,57 @@ const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { sta
 
 type Aviso = { id?: string; fecha?: string; turno?: string; titulo: string; texto: string; url?: string };
 
+type Uso = { gastado: number; recarga: number; sinSaldo: boolean; usados: number; limite: number; hoy: number };
+type Queda = { queda: number; p: number; nivel: string };
+// Copia de js/uso.js (si cambia allá, cambia aquí)
+// x: { gastado, recarga, sinSaldo, usados, limite, hoy } (dólares, dólares, sí o no, y créditos del mes, del plan y de hoy)
+function estadoUso(x: Uso) {
+  const nivel = (p: number) => (p <= 0 ? 'rojo' : p <= 0.2 ? 'amarillo' : '');
+  const num = (n: unknown): n is number => typeof n === 'number' && isFinite(n);
+  const r: { claude: Queda | null; voz: Queda | null; hoy: { va: number; cuota: number; nivel: string } | null } = { claude: null, voz: null, hoy: null };
+  if (num(x.gastado) && x.recarga > 0) {
+    const queda = x.sinSaldo ? 0 : Math.max(0, x.recarga - x.gastado), p = queda / x.recarga;
+    r.claude = { queda, p, nivel: nivel(p) };
+  }
+  if (num(x.usados) && x.limite > 0) {
+    const queda = Math.max(0, x.limite - x.usados), p = queda / x.limite;
+    r.voz = { queda, p, nivel: nivel(p) };
+    const cuota = Math.round(x.limite / 30), va = x.hoy || 0; // el plan es por mes: lo de un día es la treintava parte
+    r.hoy = { va, cuota, nivel: va >= cuota * 0.8 ? 'amarillo' : '' };
+  }
+  return r;
+}
+function alertasUso(x: Uso): Aviso[] {
+  const e = estadoUso(x), n = (v: number) => Math.round(v).toLocaleString('es-CO'), us = (v: number) => 'US$' + v.toFixed(2).replace('.', ',');
+  const paso = (p: number) => (p <= 0 ? 0 : p <= 0.05 ? 5 : p <= 0.2 ? 20 : null), res: Aviso[] = [];
+  const c = e.claude && paso(e.claude.p), v = e.voz && paso(e.voz.p);
+  if (e.claude && c !== null) res.push({ id: `claude${c}`, titulo: c ? 'Te queda poco saldo de Claude' : 'Se acabó el saldo de Claude', texto: c ? `Quedan ${us(e.claude.queda)} de ${us(x.recarga)}.` : 'Aria sigue con Gemini, que es gratis, hasta que recargues.' });
+  if (e.voz && v !== null) res.push({ id: `voz${v}`, titulo: v ? 'Te quedan pocos créditos de voz' : 'Se acabaron los créditos de voz', texto: v ? `Quedan ${n(e.voz.queda)} de ${n(x.limite)} de este mes.` : 'Aria sigue con la voz del celular hasta que se renueven.' });
+  else if (e.hoy && e.hoy.va >= e.hoy.cuota) res.push({ id: 'hoy', titulo: 'Ya usaste la voz de hoy', texto: `Van ${n(e.hoy.va)} créditos y lo ideal son ${n(e.hoy.cuota)} al día. Aria sigue hablando, pero a este ritmo el mes no alcanza.` });
+  return res;
+}
+
+/** Alertas de Claude y ElevenLabs de una persona; cada una sale una sola vez por recarga, por mes de voz o por día. */
+async function avisarUso(user: string, hoy: string) {
+  const { data: filas } = await sb.from('nexo_envios').select('clave,total').or(`clave.like.gasto-${user}-%,clave.in.(vozu-${user},vozl-${user},vozr-${user},sinsaldo-${user},vozc-${user}-${hoy})`);
+  const de = (k: string) => filas?.find((f) => f.clave.startsWith(k))?.total || 0;
+  const gastos = (filas || []).filter((f) => f.clave.startsWith('gasto-'));
+  if (!gastos.length && !de('vozl-') && !de('sinsaldo-')) return 0;
+  const { data: d } = await sb.from('nexo_datos').select('recarga:datos->ajustes->aria->recarga').eq('user_id', user).maybeSingle();
+  const recarga = Number((d as { recarga?: number } | null)?.recarga) || 5;
+  const sinSaldo = Date.now() / 1000 - de('sinsaldo-') < 3600;
+  // si el mes de voz ya se renovó y no ha hablado, lo anotado es viejo
+  const vieja = de('vozr-') > 0 && de('vozr-') < Date.now() / 1000;
+  const lista = alertasUso({ gastado: gastos.length || sinSaldo ? gastos.reduce((s, f) => s + (f.total || 0), 0) / 1e6 : NaN, recarga, sinSaldo, usados: vieja ? 0 : de('vozu-'), limite: de('vozl-'), hoy: de('vozc-') });
+  let n = 0;
+  for (const a of lista) {
+    const vez = a.id === 'hoy' ? hoy : a.id!.startsWith('claude') ? recarga : `${de('vozr-')}-${de('vozl-')}`;
+    const { error: yaFue } = await sb.from('nexo_envios').insert({ clave: `uso-${user}-${a.id}-${vez}` });
+    if (!yaFue) n += await enviar(user, [{ ...a, id: `uso-${a.id}`, url: '#ajustes' }]);
+  }
+  return n;
+}
+
 async function enviar(userId: string, lista: Aviso[]) {
   webpush.setVapidDetails('https://montealegrejj.github.io/nexo/', Deno.env.get('VAPID_PUBLIC')!, Deno.env.get('VAPID_PRIVATE')!);
   const { data: subs } = await sb.from('nexo_push').select('endpoint, sub').eq('user_id', userId);
@@ -72,6 +123,7 @@ Deno.serve(async (req) => {
         total += await enviar(f.user_id, [a]);
       }
     }
+    for (const f of filas || []) total += await avisarUso(f.user_id, hoy).catch((e) => { console.error('uso', e); return 0; });
     // reportes de fallas que Claude ya revisó: se avisa una sola vez
     const { data: reps } = await sb.from('nexo_reportes').select('id, user_id, estado, respuesta').in('estado', ['arreglado', 'no_se_pudo', 'necesita_juan']).eq('avisado', false).limit(20);
     for (const r of reps || []) {
