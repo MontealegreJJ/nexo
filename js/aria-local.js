@@ -457,7 +457,7 @@ export async function responder(textoOriginal, EJECUTAR) {
 
   // "busca en internet…": lo contesta Google (gratis), sin gastar mensajes de más
   const web = pideInternet(orig);
-  if (web) { await usar('buscar_internet', { pregunta: web }, (x) => x.texto.replace(/ Es información de páginas web.*$/, ')')); return out; }
+  if (web) { await usar('buscar_internet', { pregunta: web }, (x) => x.texto.replace(/\s*\(Fuentes: [\s\S]*$/, '')); return out; }
 
   // revisar si algo está anotado (no anota nada)
   if (/\b(revisa|revisame|verifica|verificame|confirma|confirmame|busca|buscame)\b/.test(n) || /\b(esta|quedo|estaba) anotad[oa]\b|\bsi (esta|quedo|estaba)\b.*\b(compra|gasto|ingreso|pago)\b/.test(n)) {

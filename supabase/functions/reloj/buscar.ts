@@ -4,7 +4,7 @@ import { conLimite, saturado } from './ia.ts';
 // Buscar en internet con Gemini y Google. En el plan gratis solo buscan los modelos "Live" (dic 2026): los 3 normales cobran
 // y los 2.5 ya no aceptan claves nuevas. Los Live contestan hablando: se les pregunta por escrito y se lee lo que van diciendo.
 // Se puede cambiar con el secreto BUSCAR_MODELO (varios separados por coma).
-const MODELOS_BUSCAR = (Deno.env.get('BUSCAR_MODELO') || 'gemini-4-live,gemini-live-1').split(',').map((x) => x.trim()).filter(Boolean);
+const MODELOS_BUSCAR = (Deno.env.get('BUSCAR_MODELO') || 'gemini-live-1,gemini-3.8-live,gemini-4-live').split(',').map((x) => x.trim()).filter(Boolean);
 type Hallado = { texto?: string; fuentes?: { titulo: string; url: string }[]; error?: string };
 type RespBusca = { text?: string; candidates?: { groundingMetadata?: { webSearchQueries?: string[]; groundingChunks?: { web?: { title?: string; uri?: string } }[] } }[] };
 export function leerBusqueda(r: RespBusca): Hallado {
@@ -52,7 +52,7 @@ export async function buscarInternet(pregunta: string, generar?: (model: string)
   let lleno = false, nada: Hallado | null = null;
   for (const m of MODELOS_BUSCAR) {
     try { const h = leerBusqueda(await pedir(m)); if (h.texto) return h; nada = h; }
-    catch (e) { const t = String((e as Error)?.message || e); console.error('buscar', m, t.slice(0, 200)); lleno ||= /429|RESOURCE_EXHAUSTED/.test(t) || saturado(e); }
+    catch (e) { const t = String((e as Error)?.message || e); console.error('buscar', m, t.slice(0, 200)); lleno ||= /429|RESOURCE_EXHAUSTED|quota/i.test(t) || saturado(e); }
   }
   return nada || { error: lleno ? 'La búsqueda gratis está llena por ahora: intenta en un rato.' : 'No pude buscar en internet.' };
 }
