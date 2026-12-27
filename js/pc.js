@@ -173,9 +173,15 @@ export async function hacer(o, pc = pedir) {
 let num = 0;
 const esperan = new Map();
 window.chrome?.webview?.addEventListener('message', (e) => {
+  if (e.data?.claves) { if (e.data.nueva) alHaberClave(); else pideClaves?.(e.data.claves); return; }
   const f = esperan.get(e.data?.pc);
   if (f) { esperan.delete(e.data.pc); f(e.data.r || {}); }
 });
+// Las contraseñas de los extractos (Claves.cs): se quedan en este PC. Van aparte de las órdenes para que nada de la nube las pida.
+let pideClaves = null, alHaberClave = () => {};
+export const clavesPdf = () => new Promise((ok) => { pideClaves = ok; setTimeout(() => ok([]), 4000); window.chrome.webview.postMessage({ claves: 1 }); });
+export const alAgregarClave = (f) => { alHaberClave = f; };
+export const faltaClave = () => window.chrome.webview.postMessage({ falta_clave: 1 });
 export function pedir(accion, datos = {}, espera = 15000) {
   if (!window.chrome?.webview) return Promise.resolve({ error: 'Eso solo lo puedo hacer desde el PC o el PhoneBox.' });
   return new Promise((ok) => {

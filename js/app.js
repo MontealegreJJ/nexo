@@ -15,7 +15,7 @@ import { APARATOS } from './charla.js';
 import { revisarGasto } from './gastos.js';
 import { iniciarCosmos, PLANETAS } from './cosmos.js';
 import * as Tab from './tablero.js';
-import { pedir as pedirPC, atender as atenderPC } from './pc.js';
+import { pedir as pedirPC, atender as atenderPC, clavesPdf, alAgregarClave, faltaClave } from './pc.js';
 import { TEMAS, ponerTema, esColor, tono, alCambiarTema } from './temas.js';
 import * as Menu from './menu.js';
 import * as Dm from './domicilios.js';
@@ -23,6 +23,8 @@ import * as Sa from './salud.js';
 import * as Rs from './resumen.js';
 import * as U from './ubicacion.js';
 import * as Mo from './moto.js';
+import * as Ex from './extractos.js';
+import * as ExV from './extractos-vista.js';
 import * as Mando from './mando.js';
 import * as Uso from './uso.js';
 
@@ -50,7 +52,7 @@ function ruta() {
 // hacia un lado y la nueva entra por el otro (como deslizar); hacia Aria se acerca desde el orbe.
 ponerTema(S.get().ajustes.tema); // antes de dibujar nada, para que no se vea el dorado un momento
 const cosmos = iniciarCosmos($('#cosmos'));
-const GRUPO = { tarjeta: 'tarjetas', deuda: 'deudas', ajustes: 'plan', nomina: 'plan', resumen: 'semana', correo: 'inicio', reportes: 'plan' };
+const GRUPO = { tarjeta: 'tarjetas', deuda: 'deudas', ajustes: 'plan', nomina: 'plan', resumen: 'semana', correo: 'inicio', extracto: 'inicio', reportes: 'plan' };
 const ORDEN = ['inicio', 'semana', 'domicilios', 'moto', 'salud', 'movimientos', 'tarjetas', 'deudas', 'plan', 'chat'];
 const ANIMS = ['sale', 'sale-izq', 'sale-der', 'aterriza', 'entra', 'entra-der', 'entra-izq'];
 let salto = null; // dónde tocaste (para que Aria se abra desde el orbe)
@@ -124,7 +126,7 @@ function pintar(viaje) {
   const { r, id, q } = ruta();
   if (r === 'aria' && q.get('t')) { const t = q.get('t'); history.replaceState(null, '', '#aria'); render(); ariaEnviar(t); return; }
   if (r === 'nuevo' || r === 'voz') { history.replaceState(null, '', '#inicio'); render(); hojaMovimiento({ linea: q.get('t') || '', voz: r === 'voz' }); return; }
-  const vistas = { inicio: vInicio, movimientos: vMovimientos, tarjetas: vTarjetas, tarjeta: vTarjeta, deudas: vDeudas, deuda: vDeuda, plan: vPlan, ajustes: vAjustes, nomina: vNomina, semana: vSemana, aria: vAria, chat: vChat, domicilios: vDomicilios, moto: vMoto, salud: vSalud, resumen: vResumen, correo: vCorreo, reportes: vReportes, tablero: vTablero };
+  const vistas = { inicio: vInicio, movimientos: vMovimientos, tarjetas: vTarjetas, tarjeta: vTarjeta, deudas: vDeudas, deuda: vDeuda, plan: vPlan, ajustes: vAjustes, nomina: vNomina, semana: vSemana, aria: vAria, chat: vChat, domicilios: vDomicilios, moto: vMoto, salud: vSalud, resumen: vResumen, correo: vCorreo, extracto: vExtracto, reportes: vReportes, tablero: vTablero };
   const f = vistas[r] || vInicio;
   const nueva = r !== pintar.ultima || id !== pintar.ultimoId;
   const y = nueva ? 0 : window.scrollY;
@@ -761,7 +763,7 @@ function datosMando() {
     <p class="muted chico">Si tienes tu archivo de datos (nómina, tarjetas, gastos fijos y deudas), cárgalo aquí. Si no:</p>
     <ol><li><a href="#tarjetas">Agrega tus tarjetas</a> con su día de corte y de pago.</li>
     <li><a href="#nomina">Sube tu último desprendible</a> para saber tu sueldo, y <a href="#plan">pon tus gastos fijos</a> (arriendo, celular, suscripciones…).</li>
-    <li>Anota lo que gastes escribiéndole a Aria aquí mismo, o con el botón <b>+</b>.</li></ol></section>` : ''}${cardSugerencia()}${vCorreoInicio()}${vReportesInicio()}${cardsInicioExtra(D)}`;
+    <li>Anota lo que gastes escribiéndole a Aria aquí mismo, o con el botón <b>+</b>.</li></ol></section>` : ''}${cardSugerencia()}${ExV.cardInicio(D, extractos.filas)}${vCorreoInicio()}${vReportesInicio()}${cardsInicioExtra(D)}`;
   return { D, R, bols, caja, cons, al, proximos, pic, ya, meDeben, debo, porDia, avisos, colorPct,
     ultimos: ultimos.map(filaMov).join(''), tab: sessionStorage.getItem('aria.tab') || 'hoy',
     fecha: new Date().toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/[.,]/g, ''),
@@ -2779,7 +2781,7 @@ function pintarTablero() {
   if (!el) return;
   avisarPanel();
   ponerTema(S.get().ajustes.tema);
-  el.innerHTML = cardEntrar() + Tab.htmlDatos(S.get(), cardSugerencia() + vCorreoInicio() + vReportesInicio());
+  el.innerHTML = cardEntrar() + Tab.htmlDatos(S.get(), cardSugerencia() + ExV.cardInicio(S.get(), extractos.filas) + vCorreoInicio() + vReportesInicio());
   $('#tab-fecha').textContent = new Date().toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' });
 }
 montar.tablero = () => {
@@ -3331,6 +3333,7 @@ async function traerCorreo(forzar = false) {
     correo.error = '';
   } catch (e) { correo.error = e.message || String(e); }
   correo.cargando = false;
+  await traerExtractos();
   marcarCorreoArriba();
   const r = ruta().r;
   if (r === 'correo') render();
@@ -3402,7 +3405,8 @@ function vCorreo() {
       return datos || cmp ? `<div class="correo-cuenta">${datos ? `<small>${datos}</small>` : ''}${cmp}</div>` : '';
     };
     cuerpo += imp.length ? `<section class="card"><h3>${ic('estrella')} Importantes</h3><div class="lista">${imp.slice(0, 30).map((f) => fila(f)).join('')}</div></section>` : `<section class="card"><h3>${ic('estrella')} Importantes</h3><p class="muted chico">Nada importante por ahora.</p></section>`;
-    if (facturas.length) cuerpo += `<section class="card"><h3>${ic('tarjeta')} Extractos y facturas</h3><div class="lista">${facturas.slice(0, 20).map((f) => fila(f) + comparar(f)).join('')}</div></section>`;
+    const pdfs = (f) => { const xs = (extractos.filas || []).filter((x) => x.correo_id === f.id).map((x) => ExV.linea(D, x)).filter(Boolean); return xs.length ? `<div class="correo-cuenta">${xs.join('')}</div>` : ''; };
+    if (facturas.length) cuerpo += `<section class="card"><h3>${ic('tarjeta')} Extractos y facturas</h3><div class="lista">${facturas.slice(0, 20).map((f) => fila(f) + comparar(f) + pdfs(f)).join('')}</div></section>`;
     const estadoBotado = (f) => (f.accion === 'recuperar' ? '<small>volviendo…</small>' : f.accion === 'recuperado' ? '<small class="verde">recuperado</small>' : f.accion === 'marcar' ? '<small>solo marcado</small>'
       : Date.now() - Date.parse(f.fecha || 0) < 29 * 864e5 ? `<button class="btn chico" data-recuperar="${esc(f.id)}">Recuperar</button>` : '');
     if (botados.length) cuerpo += `<section class="card"><details><summary><h3 class="en-linea">${ic('basura')} Botados (${botados.length})</h3></summary>
@@ -3429,11 +3433,72 @@ function vCorreo() {
       <li>En el engranaje (<b>Configuración del proyecto</b>) → <b>Propiedades del script</b> → <b>Agregar</b>: propiedad <code>ARIA_CLAVE</code> y valor:<div class="copiar"><code id="correo-clave">cargando…</code><button class="btn chico" data-correo="clave">Copiar</button></div></li>
       <li>Vuelve al editor (<b>&lt; &gt;</b>), arriba elige la función <b>instalar</b> y toca <b>Ejecutar</b>. Google te pide permiso para tu Gmail: acéptalo. Si dice "Google no verificó esta app", toca <b>Configuración avanzada</b> → <b>Ir a… (no seguro)</b>: la app es tuya.</li>
     </ol></details>
-    <p class="muted chico">A la IA (Gemini) solo le llega el remitente, el asunto, los nombres de los adjuntos y el inicio del texto. La clave solo sirve para mandarle correos a Aria; no da acceso a tu Gmail.</p>
+    <p class="muted chico">A la IA (Gemini) solo le llega el remitente, el asunto, los nombres de los adjuntos y el inicio del texto. Los PDF de tus extractos no van a ninguna IA de internet: los lee tu PC y después se borran de la nube. La clave solo sirve para mandarle correos a Aria; no da acceso a tu Gmail.</p>
     <div class="botones"><button class="btn primario" data-correo="traer">Actualizar</button><button class="btn" data-correo="nueva">Cambiar clave</button><button class="btn" data-correo="apagar">Apagar</button></div>
   </section>`;
   return cab + cuerpo;
 }
+
+// ---------- extractos en PDF ----------
+const extractos = { filas: null, t: 0, leyendo: false, tarde: {}, probadas: {} };
+async function traerExtractos() {
+  extractos.t = Date.now();
+  const cuantos = () => (extractos.filas || []).filter((f) => !f.cerrado && f.estado === 'leido').length, antes = cuantos();
+  try { extractos.filas = (await Nube.traerExtractos()) || extractos.filas; } catch (e) { console.error('extractos', e); }
+  if (enWidgetPC) leerExtractos().catch((e) => { console.error('extractos', e); });
+  const r = ruta().r;
+  if (r === 'extracto' || r === 'correo' || (r === 'inicio' && cuantos() !== antes && !document.activeElement?.matches('input, textarea'))) render();
+}
+// Solo en el programa del PC: abre los PDF que llegaron, los lee y los borra de la nube. Si la IA está apagada (modo juego), esperan.
+async function leerExtractos() {
+  const porLeer = (extractos.filas || []).filter((f) => (f.estado === 'nuevo' || f.estado === 'clave') && !(extractos.tarde[f.id] > Date.now()));
+  if (extractos.leyendo || !porLeer.length) return;
+  extractos.leyendo = true;
+  try {
+    const claves = await clavesPdf(), van = claves.length + '|' + claves[0];
+    for (const f of porLeer) {
+      if (f.estado === 'clave' && extractos.probadas[f.id] === van) continue; // con esas ya se intentó
+      extractos.tarde[f.id] = Date.now() + 10 * 60000;
+      const pdf = await Nube.pdfExtracto(f.id);
+      if (!pdf) continue;
+      const r = await Ex.procesar({ ...f, pdf }, { lineas: N.lineasDePdf, claves, pensar: (o) => pedirPC('ia', o, 110000) });
+      if (!r) continue;
+      await Nube.guardarExtracto(f.id, r);
+      Object.assign(f, r, { pdf: undefined });
+      if (r.estado === 'clave') { extractos.probadas[f.id] = van; delete extractos.tarde[f.id]; faltaClave(); continue; }
+      if (r.estado !== 'leido' || r.datos.otro) continue;
+      await Nube.sincronizar();
+      const v = ExV.revisar(S.get(), f), nuevo = Date.now() - Date.parse(f.fecha || 0) < 10 * 864e5;
+      if (nuevo || v?.c.faltan.length) await Nube.avisarExtracto(f.id, v?.t.nombre || '', v?.c.faltan.length || 0, ExV.pendientes(S.get(), f));
+    }
+  } finally { extractos.leyendo = false; }
+}
+if (enWidgetPC) alAgregarClave(() => leerExtractos().catch((e) => console.error('extractos', e)));
+const vExtracto = (id) => (extractos.filas || !Nube.estado.usuario ? ExV.htmlExtracto(S.get(), (extractos.filas || []).find((f) => f.id === id)) : `<a class="volver" href="#correo">${ic('atras')} Correo</a><section class="card"><p class="muted">Cargando el extracto…</p></section>`);
+montar.extracto = (id) => {
+  if (!extractos.filas || Date.now() - extractos.t > 30000) traerExtractos(); // al llegar desde el aviso, lo que hay puede estar viejo
+  if (!extractos.filas) return;
+  const f = extractos.filas.find((x) => x.id === id);
+  if (!f) return;
+  const cambiar = async (cambios) => { Object.assign(f, cambios); render(); try { await Nube.guardarExtracto(f.id, cambios); } catch (e) { toast(e.message || String(e), null, 6000); } };
+  const v = ExV.revisar(S.get(), f);
+  const de = (lista, k) => v?.c[lista].find((m) => Ex.llave(m) === k);
+  $$('[data-ex]').forEach((b) => { b.onclick = async () => {
+    const q = b.dataset.ex, k = b.dataset.k, D = S.get();
+    if (q === 'tarjeta') return cambiar({ datos: { ...f.datos, tarjetaId: b.dataset.t } });
+    if (q === 'no') { const antes = f.descartados || []; await cambiar({ descartados: [...antes, k] }); toast('Listo, no la anoto', () => cambiar({ descartados: antes })); return; }
+    if (q === 'otra-vez') { b.disabled = true; try { await Nube.quitarExtracto(f.id); extractos.filas = extractos.filas.filter((x) => x !== f); location.hash = '#correo'; toast('En máximo 15 minutos lo vuelvo a traer', null, 5000); } catch (e) { b.disabled = false; toast(e.message || String(e), null, 6000); } return; }
+    let m;
+    if (q === 'anotar' || q === 'todas') {
+      const nuevos = (q === 'todas' ? v.c.faltan : [de('faltan', k)]).filter(Boolean).map((x) => ({ id: uid(), ...Ex.paraAnotar(D, v.t, x) }));
+      nuevos.forEach((x) => S.guardarMovimiento(x));
+      toast(nuevos.length === 1 ? `Anotada: ${plata(nuevos[0].monto)} en ${categoria(nuevos[0].categoria).nombre}` : `Anoté ${nuevos.length} compras`, () => { nuevos.forEach((x) => S.borrarMovimiento(x.id)); render(); });
+    } else if (q === 'corregir' && (m = de('parecidas', k))) { const antes = { ...m.mov }; S.guardarMovimiento({ ...antes, monto: Math.round(m.valor) }); toast(`Quedó en ${plata(m.valor)}`, () => { S.guardarMovimiento(antes); render(); }); }
+    else if (q === 'mover' && (m = de('otras', k))) { const antes = { ...m.mov }; S.guardarMovimiento({ ...antes, metodo: 'tarjeta', tarjetaId: v.t.id, bolsillo: null, cuotas: m.cuotas }); toast(`Listo, quedó con la ${v.t.nombre}`, () => { S.guardarMovimiento(antes); render(); }); }
+    else if (q === 'borrar' && (m = de('anuladas', k))) { const antes = { ...m.mov }; S.borrarMovimiento(antes.id); toast('Borrada', () => { S.guardarMovimiento({ ...antes, id: uid() }); render(); }); }
+    render();
+  }; });
+};
 
 montar.reportes = () => {
   if (!Nube.estado.usuario) return;

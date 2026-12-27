@@ -13,6 +13,9 @@
 // Primero la IA local del PC (nexo_ordenes, para = 'ia'; la atiende AriaWidget con Ollama): no gasta cupo. Si el PC está
 // apagado, ocupado (un juego) o contesta mal, sigue Gemini gratis. Nunca Claude: Juan no quiere gastar los créditos de Claude en correos (27 dic). Cada intento tiene límite de tiempo y, si
 // ningún modelo tiene cupo, los correos esperan a la próxima vuelta del script.
+// Extractos en PDF: la respuesta trae "pedir" (correos de extracto de una cuenta de Juan cuyo PDF falta) y el script manda el
+// PDF, cerrado con su clave, en {extracto}. Queda en nexo_extractos hasta que el PC lo lee y lo borra: aquí no se abre ni pasa
+// por ninguna IA. El PC avisa con {extracto_leido} y de aquí sale el aviso al celular.
 // Secretos: GEMINI_API_KEY, VAPID_PUBLIC y VAPID_PRIVATE (ya están). Opcional: GEMINI_MODELO, GEMINI_RESPALDO.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { GoogleGenAI } from 'npm:@google/genai';
@@ -149,13 +152,13 @@ async function conGemini(correos: Correo[], cuenta: string): Promise<Clase[]> {
   throw ultimo;
 }
 
-async function avisar(uid: string, titulo: string, texto: string) {
+async function avisar(uid: string, titulo: string, texto: string, url = '#correo') {
   const pub = Deno.env.get('VAPID_PUBLIC'), priv = Deno.env.get('VAPID_PRIVATE');
   if (!pub || !priv) return;
   webpush.setVapidDetails('https://montealegrejj.github.io/nexo/', pub, priv);
   const { data: subs } = await sb.from('nexo_push').select('endpoint, sub').eq('user_id', uid);
   for (const s of subs || []) {
-    try { await webpush.sendNotification(s.sub, JSON.stringify({ id: 'correo-' + Date.now(), titulo, texto, url: '#correo' }), { TTL: 12 * 3600, urgency: 'normal' }); }
+    try { await webpush.sendNotification(s.sub, JSON.stringify({ id: 'correo-' + Date.now(), titulo, texto, url }), { TTL: 12 * 3600, urgency: 'normal' }); }
     catch (e) {
       const code = (e as { statusCode?: number }).statusCode;
       if (code === 404 || code === 410) await sb.from('nexo_push').delete().eq('endpoint', s.endpoint);
@@ -170,6 +173,39 @@ const num = (x: unknown) => {
   return /-\s*\$?\s*\d/.test(t) ? null : Number(t.replace(/[.,]\d{1,2}$/, '').replace(/\D/g, '')) || null;
 };
 
+// ---------- extractos en PDF ----------
+type Extracto = { id?: string; n?: number; nombre?: string; datos?: string; nada?: boolean };
+const MAX_PDF = 6_000_000; // letras en base64: unos 4,5 MB
+/** Correos de extracto de esta cuenta que todavía no tienen su PDF (pocos por vuelta) */
+async function porPedir(uid: string, dir: string, propia: boolean): Promise<string[]> {
+  if (!propia) return [];
+  const { data: cs } = await sb.from('nexo_correos').select('id').eq('user_id', uid).eq('cuenta', dir).eq('tipo', 'extracto');
+  if (!cs?.length) return [];
+  const { data: ya } = await sb.from('nexo_extractos').select('correo_id').eq('user_id', uid).in('correo_id', cs.map((c) => c.id));
+  const listos = new Set((ya || []).map((r) => r.correo_id));
+  return cs.map((c) => c.id as string).filter((id) => !listos.has(id)).slice(0, 4);
+}
+async function recibirExtracto(uid: string, dir: string, propia: boolean, x: Extracto): Promise<string | null> {
+  const { data: c } = await sb.from('nexo_correos').select('id, de, asunto, fecha, tipo').eq('user_id', uid).eq('cuenta', dir).eq('id', String(x.id || '')).maybeSingle();
+  if (!propia || !c || c.tipo !== 'extracto') return 'Ese correo no es un extracto de Juan';
+  const pdf = x.nada ? null : String(x.datos || '');
+  if (pdf !== null && (!/^JVBERi/.test(pdf) || pdf.length > MAX_PDF)) return 'Eso no es un PDF que se pueda leer'; // "%PDF-" en base64
+  const id = `${c.id}:${Math.max(0, Math.min(9, Number(x.n) || 0))}`;
+  const { data: ya } = await sb.from('nexo_extractos').select('id').eq('user_id', uid).eq('id', id).maybeSingle();
+  if (ya) return null;
+  const { error } = await sb.from('nexo_extractos').insert({ user_id: uid, id, correo_id: c.id, de: c.de, asunto: c.asunto, fecha: c.fecha, nombre: String(x.nombre || '').slice(0, 200), pdf, estado: pdf ? 'nuevo' : 'sinpdf' });
+  return error?.message || null;
+}
+async function avisarLeido(uid: string, x: { id?: string; tarjeta?: string; faltan?: number; revisar?: number }): Promise<string | null> {
+  const { data: f } = await sb.from('nexo_extractos').select('id').eq('user_id', uid).eq('id', String(x.id || '')).maybeSingle();
+  if (!f) return 'No existe ese extracto';
+  const n = Math.max(0, Math.round(Number(x.faltan) || 0));
+  const t = String(x.tarjeta || '').slice(0, 40);
+  if (!t) { await avisar(uid, 'Llegó un extracto', 'No sé de cuál tarjeta es. Toca para decirme.', `#extracto/${f.id}`); return null; }
+  await avisar(uid, `Llegó el extracto de ${t}`, n ? `Te ${n === 1 ? 'falta 1 compra' : `faltan ${n} compras`} por anotar. Toca para revisar.` : Number(x.revisar) > 0 ? 'Hay algo que no cuadra con lo anotado. Toca para revisar.' : 'Todo cuadra con lo que tienes anotado.', `#extracto/${f.id}`);
+  return null;
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method === 'GET') return json({ ok: true, que: 'Aria · correo' });
@@ -181,8 +217,9 @@ Deno.serve(async (req) => {
   if (!ll) return json({ error: 'Esa clave no es de Aria: cópiala otra vez desde la app (Correo → Configurar)' }, 401);
   const uid = ll.user_id as string;
 
-  let p: { correos?: Correo[]; cuenta?: string };
+  let p: { correos?: Correo[]; cuenta?: string; extracto?: Extracto; extracto_leido?: { id?: string; tarjeta?: string; faltan?: number; revisar?: number } };
   try { p = await req.json(); } catch { return json({ error: 'JSON mal formado' }, 400); }
+  if (p.extracto_leido) { const error = await avisarLeido(uid, p.extracto_leido); return error ? json({ error }, 400) : json({ ok: true }); }
   const correos = (Array.isArray(p.correos) ? p.correos : []).filter((c) => c && c.id).slice(0, 60);
   const ahoraIso = new Date().toISOString();
   await sb.from('nexo_correo_llaves').update({ ultimo: ahoraIso }).eq('clave', clave);
@@ -197,12 +234,14 @@ Deno.serve(async (req) => {
   } else await sb.from('nexo_correo_cuentas').update({ ultimo: ahoraIso }).eq('user_id', uid).eq('cuenta', dir);
   const modo = cu.modo as string, nombre = (cu.nombre as string) || dir, propia = cu.propia !== false;
 
+  if (p.extracto) { const error = await recibirExtracto(uid, dir, propia, p.extracto); return error ? json({ error }, 400) : json({ ok: true }); }
+
   // lo que se pidió recuperar desde la app (el script lo saca de la papelera)
   const { data: rec } = await sb.from('nexo_correos').select('id').eq('user_id', uid).eq('accion', 'recuperar');
   const recuperar = (rec || []).map((r) => r.id as string);
   if (recuperar.length) await sb.from('nexo_correos').update({ accion: 'recuperado' }).eq('user_id', uid).in('id', recuperar);
 
-  if (!correos.length) return json({ acciones: [], recuperar, modo, cuenta: nombre });
+  if (!correos.length) return json({ acciones: [], recuperar, modo, cuenta: nombre, pedir: await porPedir(uid, dir, propia) });
 
   // los que ya se revisaron antes (por si el script los manda otra vez)
   const { data: ya } = await sb.from('nexo_correos').select('id, accion, tipo').eq('user_id', uid).in('id', correos.map((c) => c.id));
@@ -241,5 +280,6 @@ Deno.serve(async (req) => {
   const de = propia ? '' : ` de ${nombre}`;
   if (avisos.length) await avisar(uid, avisos.length === 1 ? `Aria · correo importante${de}` : `Aria · ${avisos.length} correos importantes${de}`,avisos.slice(0, 4).join('\n'));
   await sb.from('nexo_correos').delete().eq('user_id', uid).lt('recibido', new Date(ahora - 35 * 864e5).toISOString());
-  return json({ acciones, recuperar, modo, cuenta: nombre, revisados: filas.length });
+  await sb.from('nexo_extractos').delete().eq('user_id', uid).lt('creado', new Date(ahora - 120 * 864e5).toISOString());
+  return json({ acciones, recuperar, modo, cuenta: nombre, revisados: filas.length, pedir: await porPedir(uid, dir, propia) });
 });

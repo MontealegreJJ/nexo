@@ -14,14 +14,15 @@ async function cargarPdfjs() {
 }
 
 // Devuelve el texto por renglones (agrupa los pedazos que están a la misma altura)
-export async function lineasDePdf(buffer, pedirClave) {
+// `paginas`: hasta cuántas; `intentos`: cuántas claves se prueban
+export async function lineasDePdf(buffer, pedirClave, { paginas = 4, intentos = 4 } = {}) {
   const pdf = await cargarPdfjs();
   let password;
-  for (let intento = 0; intento < 4; intento++) {
+  for (let intento = 0; intento < intentos; intento++) {
     try {
       const doc = await pdf.getDocument({ data: new Uint8Array(buffer.slice(0)), password }).promise;
       const lineas = [];
-      for (let p = 1; p <= Math.min(doc.numPages, 4); p++) {
+      for (let p = 1; p <= Math.min(doc.numPages, paginas); p++) {
         const tc = await (await doc.getPage(p)).getTextContent();
         const filas = [];
         for (const it of tc.items) {

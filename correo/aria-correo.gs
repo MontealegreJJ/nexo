@@ -9,6 +9,10 @@
  * Sirve para varias cuentas: instálalo en cada Gmail (personal, profesional, universidad…) con la misma ARIA_CLAVE.
  * En Aria → Correo cada cuenta tiene su nombre y su modo (botar, solo marcar o solo avisar).
  * A Aria solo le llega el remitente, el asunto, los nombres de los adjuntos y el inicio del texto (700 letras).
+ * La excepción son los extractos de tus tarjetas: de esos manda también el PDF, tal como llegó (cerrado con su clave).
+ * Tu PC lo abre, lo lee y lo borra de la nube.
+ *
+ * Si ya lo tenías instalado: borra todo lo que hay, pega este archivo y guarda. No hay que volver a ejecutar "instalar".
  *
  * Cómo instalarlo (una sola vez):
  *   1. Abre script.google.com con tu cuenta de Gmail → Nuevo proyecto → borra lo que hay y pega este archivo.
@@ -76,8 +80,9 @@ function revisar() {
   for (const id of j.recuperar || []) {
     try { const h = GmailApp.getMessageById(id).getThread(); h.moveToInbox(); h.removeLabel(bas); } catch (e) { /* ya no existe */ }
   }
+  const pdfs = mandarExtractos_(j.pedir || [], yo, clave);
   if (j.reintentar) return { revisados: 0, reintentar: true, error: j.error };
-  let n = { importante: 0, papelera: 0, marcar: 0, nada: 0 };
+  let n = { importante: 0, papelera: 0, marcar: 0, nada: 0, extractos: pdfs };
   for (const a of j.acciones || []) {
     const h = porId[a.id];
     if (!h) continue;
@@ -87,6 +92,25 @@ function revisar() {
     if (a.accion === 'papelera') h.moveToTrash();
     cache.put('m:' + a.id, '1', 21600);
     n[a.accion] = (n[a.accion] || 0) + 1;
+  }
+  return n;
+}
+
+// Los PDF de los extractos que Aria pidió. Si el correo solo trae un enlace, se lo dice para que no lo vuelva a pedir.
+function mandarExtractos_(ids, yo, clave) {
+  let n = 0;
+  for (const id of ids) {
+    try {
+      const pdfs = GmailApp.getMessageById(id).getAttachments({ includeInlineImages: false })
+        .filter((a) => (/\.pdf$/i.test(a.getName()) || a.getContentType() === 'application/pdf') && a.getSize() < 4400000).slice(0, 3);
+      const envios = pdfs.length ? pdfs.map((a, i) => ({ id: id, n: i, nombre: a.getName(), datos: Utilities.base64Encode(a.getBytes()) })) : [{ id: id, nada: true }];
+      for (const x of envios) {
+        const manda = (e) => UrlFetchApp.fetch(URL_ARIA, { method: 'post', contentType: 'application/json', headers: { 'x-aria-clave': clave }, payload: JSON.stringify({ cuenta: yo, extracto: e }), muteHttpExceptions: true }).getResponseCode();
+        const cod = manda(x);
+        if (cod === 200 && !x.nada) n++;
+        else if (cod === 400 && x.n === 0) manda({ id: id, nada: true }); // no era un PDF de verdad: que no lo vuelva a pedir
+      }
+    } catch (e) { Logger.log('Extracto ' + id + ': ' + e); }
   }
   return n;
 }

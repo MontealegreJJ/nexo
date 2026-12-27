@@ -293,6 +293,37 @@ export async function correosLeidos(ids) {
   const c = await sb();
   await c.from('nexo_correos').update({ leido: true }).in('id', ids);
 }
+// ---- Extractos en PDF (nexo_extractos): el script de Gmail los trae, el PC los lee y los borra ----
+const COL_EXTRACTO = 'id,correo_id,de,asunto,fecha,nombre,estado,detalle,datos,descartados,cerrado,creado';
+export async function traerExtractos() {
+  if (!estado.usuario || navigator.onLine === false) return null;
+  const c = await sb();
+  const { data, error } = await c.from('nexo_extractos').select(COL_EXTRACTO).order('fecha', { ascending: false }).limit(40);
+  if (error) throw new Error(error.message);
+  return data;
+}
+export async function pdfExtracto(id) {
+  const c = await sb();
+  const { data, error } = await c.from('nexo_extractos').select('pdf').eq('id', id).maybeSingle();
+  if (error) throw new Error(error.message);
+  return data?.pdf || null;
+}
+export async function guardarExtracto(id, cambios) {
+  const c = await sb();
+  const { error } = await c.from('nexo_extractos').update(cambios).eq('id', id);
+  if (error) throw new Error(error.message);
+}
+// Al quitarlo, el script vuelve a traer el PDF en su próxima vuelta
+export async function quitarExtracto(id) {
+  const c = await sb();
+  const { error } = await c.from('nexo_extractos').delete().eq('id', id);
+  if (error) throw new Error(error.message);
+}
+export async function avisarExtracto(id, tarjeta, faltan, revisar = faltan) {
+  const { clave } = await correoLlave();
+  const r = await fetch(URL_CORREO, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-aria-clave': clave }, body: JSON.stringify({ extracto_leido: { id, tarjeta, faltan, revisar } }) });
+  if (!r.ok) throw new Error('No pude mandar el aviso del extracto');
+}
 // Aria en el reloj (función "reloj"): vincular con el código que muestra el reloj, ver y quitar relojes
 export async function vincularReloj(codigo) {
   const c = await sb();

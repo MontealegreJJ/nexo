@@ -98,13 +98,16 @@ class Ventana : Form
         ia.Click += delegate { bool si = !Ia.Puesta; ThreadPool.QueueUserWorkItem(delegate { try { Ia.Poner(si); } catch (Exception ex) { Anotar(ex); } }); };
         Ia.Cambio = delegate { try { BeginInvoke(new Action(delegate { ia.Checked = Ia.Puesta; bandeja.Text = Ia.Puesta ? "Aria" : "Aria · IA del PC apagada"; })); } catch { } };
         menu.Items.Add(ia);
+        menu.Items.Add("Contraseñas de los extractos…", null, delegate { Claves.Ventana(Icon); });
+        Claves.Cambio = delegate { MandarClaves(true); }; // hay una nueva: que intente otra vez los que no abrieron
         menu.Items.Add("Abrir la app", null, delegate { AbrirApp(BASE); });
         menu.Items.Add("Recargar", null, delegate { if (web.CoreWebView2 != null) web.CoreWebView2.Navigate(BASE + "#tablero"); });
         menu.Items.Add("Ver u ocultar la ventana", null, delegate { Ver(!seVe); });
         menu.Items.Add("Cerrar Aria", null, delegate { cerrando = true; Close(); });
         bandeja.Icon = Icon; bandeja.Text = Ia.Puesta ? "Aria" : "Aria · IA del PC apagada"; bandeja.ContextMenuStrip = menu; bandeja.Visible = true;
-        Apagado.Avisar = delegate(string t) { try { BeginInvoke(new Action(delegate { bandeja.ShowBalloonTip(20000, "Aria", t, ToolTipIcon.Warning); })); } catch { } };
-        bandeja.BalloonTipClicked += delegate { Apagado.Cancelar(); };
+        Apagado.Avisar = delegate(string t) { try { BeginInvoke(new Action(delegate { avisoClave = false; bandeja.ShowBalloonTip(20000, "Aria", t, ToolTipIcon.Warning); })); } catch { } };
+        bandeja.BalloonTipClicked += delegate { if (avisoClave) { avisoClave = false; Claves.Ventana(Icon); } else Apagado.Cancelar(); };
+        bandeja.BalloonTipClosed += delegate { avisoClave = false; };
         bandeja.DoubleClick += delegate { Hablar(); };
 
         reloj.Interval = 60000; // PhoneBox olvida lo que se le mandó si se reinicia
@@ -149,7 +152,9 @@ class Ventana : Form
                 if (!DeAria(e.Source)) return;
                 string t = e.WebMessageAsJson;
                 if (t == null || !t.StartsWith("{")) return;
-                if (t.StartsWith("{\"pc\":")) { if (t.Length < 200000) AlPC(t); } // los textos para la IA son largos
+                if (t.StartsWith("{\"claves\":")) MandarClaves(false);
+                else if (t.StartsWith("{\"falta_clave\":")) FaltaClave();
+                else if (t.StartsWith("{\"pc\":")) { if (t.Length < 200000) AlPC(t); } // los textos para la IA son largos
                 else if (t.Length <= 20000) { ultimo = t; AlPanel(); }
             };
             c.NavigationCompleted += delegate(object s, CoreWebView2NavigationCompletedEventArgs e)
@@ -248,6 +253,20 @@ class Ventana : Form
             }
             catch { } // PhoneBox cerrado: no pasa nada
         });
+    }
+
+    // Las contraseñas de los extractos, solo para la pagina de Aria de este programa
+    void MandarClaves(bool nueva)
+    {
+        if (cerrando || web.CoreWebView2 == null || !DeAria(web.CoreWebView2.Source)) return;
+        web.CoreWebView2.PostWebMessageAsJson(json.Serialize(new { claves = Claves.Leer(), nueva = nueva }));
+    }
+    bool avisoClave; DateTime pidioClave = DateTime.MinValue;
+    void FaltaClave()
+    {
+        if ((DateTime.Now - pidioClave).TotalHours < 12) return; // una o dos veces al dia, no cada vuelta
+        pidioClave = DateTime.Now; avisoClave = true;
+        bandeja.ShowBalloonTip(20000, "Aria", "Llegó un extracto y no lo pude abrir. Toca aquí para escribir la contraseña del PDF.", ToolTipIcon.Info);
     }
 
     // Una orden de Aria para el PC: {pc: numero, accion, ...} -> {pc: numero, r: {...}}

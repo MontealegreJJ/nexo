@@ -880,3 +880,6 @@ body.en-mando .nucleo { position: absolute; left: var(--mx, 50%); bottom: var(--
 .t-estudio { --tc: rgba(var(--prgbc), .75); } .t-proyecto { --tc: rgba(var(--prgbc), .5); } .t-ejercicio { --tc: rgba(var(--prgbf), .7); } .t-juego { --tc: rgba(var(--prgbf), .42); }
 .t-comida { --tc: rgba(var(--prgb), .22); } .t-traslado { --tc: rgba(var(--prgb), .28); } .t-sueno { --tc: rgba(var(--prgb), .12); }
 @media (prefers-reduced-motion: reduce) { .giro { animation: none; } }
+
+/* v78: revisar un extracto */
+.ex-bot { padding: 0 0 12px; border-bottom: 1px solid var(--borde); margin-bottom: 4px; } .item:has(+ .ex-bot) { border-bottom: 0; }
