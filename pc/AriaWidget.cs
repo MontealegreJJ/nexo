@@ -94,11 +94,15 @@ class Ventana : Form
             try { if (ap.Checked) File.Delete(SIN_APLAUSOS); else File.WriteAllText(SIN_APLAUSOS, "apagado"); } catch { }
         };
         menu.Items.Add(ap);
+        var ia = new ToolStripMenuItem("IA del PC (quítale el chulo para jugar)") { Checked = Ia.Puesta };
+        ia.Click += delegate { bool si = !Ia.Puesta; ThreadPool.QueueUserWorkItem(delegate { try { Ia.Poner(si); } catch (Exception ex) { Anotar(ex); } }); };
+        Ia.Cambio = delegate { try { BeginInvoke(new Action(delegate { ia.Checked = Ia.Puesta; bandeja.Text = Ia.Puesta ? "Aria" : "Aria · IA del PC apagada"; })); } catch { } };
+        menu.Items.Add(ia);
         menu.Items.Add("Abrir la app", null, delegate { AbrirApp(BASE); });
         menu.Items.Add("Recargar", null, delegate { if (web.CoreWebView2 != null) web.CoreWebView2.Navigate(BASE + "#tablero"); });
         menu.Items.Add("Ver u ocultar la ventana", null, delegate { Ver(!seVe); });
         menu.Items.Add("Cerrar Aria", null, delegate { cerrando = true; Close(); });
-        bandeja.Icon = Icon; bandeja.Text = "Aria"; bandeja.ContextMenuStrip = menu; bandeja.Visible = true;
+        bandeja.Icon = Icon; bandeja.Text = Ia.Puesta ? "Aria" : "Aria · IA del PC apagada"; bandeja.ContextMenuStrip = menu; bandeja.Visible = true;
         Apagado.Avisar = delegate(string t) { try { BeginInvoke(new Action(delegate { bandeja.ShowBalloonTip(20000, "Aria", t, ToolTipIcon.Warning); })); } catch { } };
         bandeja.BalloonTipClicked += delegate { Apagado.Cancelar(); };
         bandeja.DoubleClick += delegate { Hablar(); };
@@ -144,8 +148,9 @@ class Ventana : Form
             {
                 if (!DeAria(e.Source)) return;
                 string t = e.WebMessageAsJson;
-                if (t == null || !t.StartsWith("{") || t.Length > 20000) return;
-                if (t.StartsWith("{\"pc\":")) AlPC(t); else { ultimo = t; AlPanel(); }
+                if (t == null || !t.StartsWith("{")) return;
+                if (t.StartsWith("{\"pc\":")) { if (t.Length < 200000) AlPC(t); } // los textos para la IA son largos
+                else if (t.Length <= 20000) { ultimo = t; AlPanel(); }
             };
             c.NavigationCompleted += delegate(object s, CoreWebView2NavigationCompletedEventArgs e)
             {

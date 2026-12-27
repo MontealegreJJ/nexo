@@ -91,11 +91,11 @@ export async function mandarOrden(para, orden) {
   const { data: q } = await c.from('nexo_ordenes').update({ tomado: new Date().toISOString() }).eq('id', o.id).is('tomado', null).select('id');
   return q?.length ? { nadie: true } : { error: 'Se demoró mucho en contestar: revisa si lo hizo.' };
 }
-let atiende = null;
-/** Este aparato toma las órdenes que sean para él, las hace con `hacer(orden)` y deja el resultado. */
+const atiende = new Set();
+/** Este aparato toma las órdenes que sean para él, las hace con `hacer(orden)` y deja el resultado. Cada `para` es una fila aparte. */
 export async function atenderOrdenes(para, hacer) {
-  if (atiende || !estado.usuario) return;
-  atiende = para;
+  if (atiende.has(para) || !estado.usuario) return;
+  atiende.add(para);
   const c = await sb(), yo = estado.usuario;
   const revisar = async () => {
     const { data } = await c.from('nexo_ordenes').update({ tomado: new Date().toISOString() }).eq('user_id', yo).eq('para', para).is('tomado', null).gt('creado', new Date(Date.now() - 120000).toISOString()).select('id, orden');
@@ -105,7 +105,7 @@ export async function atenderOrdenes(para, hacer) {
       await c.from('nexo_ordenes').update({ resultado: r || {} }).eq('id', o.id);
     }
   };
-  c.channel('ordenes-' + yo)
+  c.channel(`ordenes-${para}-${yo}`)
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'nexo_ordenes', filter: `user_id=eq.${yo}` }, (p) => { if (p.new.para === para) revisar().catch(() => {}); })
     .subscribe((st) => { if (st === 'SUBSCRIBED') revisar().catch(() => {}); });
   setInterval(() => revisar().catch(() => {}), 20000); // por si se cayó el aviso al instante

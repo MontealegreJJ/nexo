@@ -1,5 +1,5 @@
 // Aria · función "correo": recibe lo nuevo de la bandeja de Gmail (lo manda el script de Google que Juan instala en su
-// propia cuenta), lo clasifica con Gemini y le contesta al script qué hacer con cada correo:
+// propia cuenta), lo clasifica (la IA del PC de Juan si está prendido; si no, Gemini) y le contesta al script qué hacer con cada correo:
 //   importante → estrella + etiqueta Aria/Importante, y aviso al celular
 //   extracto o factura → igual que importante, y Aria guarda total, mínimo y fecha límite
 //   basura (promociones, boletines, publicidad) → a la papelera (Gmail la guarda 30 días; se recupera desde Aria)
@@ -10,7 +10,8 @@
 // clave y manda su dirección en "cuenta". Cada cuenta tiene nombre, modo (botar | ensayo | avisar) y si es de Juan.
 // La primera cuenta toma el modo de la clave; las siguientes empiezan en "avisar" (no tocan nada hasta que Juan diga).
 // No usa sesión: el script manda el encabezado x-aria-clave. Por eso va con "Verify JWT" apagado.
-// Solo Gemini gratis: Juan no quiere gastar los créditos de Claude en correos (27 dic). Cada intento tiene límite de tiempo y, si
+// Primero la IA local del PC (nexo_ordenes, para = 'ia'; la atiende AriaWidget con Ollama): no gasta cupo. Si el PC está
+// apagado, ocupado (un juego) o contesta mal, sigue Gemini gratis. Nunca Claude: Juan no quiere gastar los créditos de Claude en correos (27 dic). Cada intento tiene límite de tiempo y, si
 // ningún modelo tiene cupo, los correos esperan a la próxima vuelta del script.
 // Secretos: GEMINI_API_KEY, VAPID_PUBLIC y VAPID_PRIVATE (ya están). Opcional: GEMINI_MODELO, GEMINI_RESPALDO.
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -76,15 +77,62 @@ async function modelosGemini(ai: GoogleGenAI) {
   return modelos;
 }
 
-async function clasificar(correos: Correo[], cuenta: string): Promise<Clase[]> {
-  const ai = new GoogleGenAI({ apiKey: Deno.env.get('GEMINI_API_KEY')! });
-  const texto = correos.map((c) => [
-    `id: ${c.id}`, `cuenta: ${cuenta}`, `de: ${c.de}`, `asunto: ${c.asunto}`,
+const comoTexto = (correos: Correo[], cuenta: string, id = (c: Correo, _i: number) => c.id) => correos.map((c, i) => [
+    `id: ${id(c, i)}`, `cuenta: ${cuenta}`, `de: ${c.de}`, `asunto: ${c.asunto}`,
     `pista de Gmail: ${c.promo ? 'promociones' : c.social ? 'redes sociales' : 'principal'}${c.conocido ? ' · Juan le ha escrito a este remitente' : ''}`,
     c.adjuntos?.length ? `adjuntos: ${c.adjuntos.slice(0, 5).join(', ')}` : '',
     `texto: ${String(c.texto || '').replace(/\s+/g, ' ').slice(0, 700)}`,
   ].filter(Boolean).join('\n')).join('\n---\n');
-  const leer = (t: string) => { const r = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)).r; if (!Array.isArray(r)) throw new Error('Respuesta sin lista'); return r as Clase[]; };
+const leer = (t: string) => { const r = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)).r; if (!Array.isArray(r)) throw new Error('Respuesta sin lista'); return r as Clase[]; };
+
+// ---------- la IA del PC ----------
+const TANDA = 10, TOMAR_MS = 6000, PC_MS = 45000; // el script de Google no espera mucho más de un minuto
+const cad = { type: 'string' };
+const FORMATO = { type: 'object', required: ['r'], properties: { r: { type: 'array', items: { type: 'object', required: ['id', 'tipo', 'seguro', 'resumen', 'quien', 'total', 'minimo', 'limite'], properties: {
+  id: cad, tipo: { type: 'string', enum: ['importante', 'extracto', 'factura', 'basura', 'normal'] }, seguro: { type: 'number' }, resumen: cad, quien: cad, total: cad, minimo: cad, limite: cad } } } } };
+// el modelo local se enreda al convertir el punto de miles: que copie el valor y el número lo saca pesos()
+const PROMPT_PC = PROMPT.replace('Montos en pesos como número (sin puntos).', 'Copia los montos EXACTAMENTE como están escritos ("$1.204.500"), sin convertirlos; si no hay, deja "".').replaceAll('null', '""');
+const dormir = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+/** Le pasa una tanda al PC. null = apagado, ocupado o contestó mal (sigue Gemini). La orden siempre se borra: lleva el texto de los correos. */
+async function conPC(uid: string, correos: Correo[], cuenta: string, hasta: number): Promise<Clase[] | null> {
+  const orden = { accion: 'ia', sistema: PROMPT_PC, texto: comoTexto(correos, cuenta, (_c, i) => `c${i}`), formato: FORMATO };
+  const { data: o, error } = await sb.from('nexo_ordenes').insert({ user_id: uid, para: 'ia', orden }).select('id').single();
+  if (error || !o) { console.warn('pc', error?.message); return null; }
+  const t0 = Date.now();
+  try {
+    for (let tomada = false; Date.now() < (tomada ? hasta : Math.min(hasta, t0 + TOMAR_MS));) {
+      await dormir(400);
+      const { data: r } = await sb.from('nexo_ordenes').select('tomado, resultado').eq('id', o.id).maybeSingle();
+      if (r?.resultado) {
+        if (r.resultado.error) { console.log('pc no pudo:', String(r.resultado.error).slice(0, 80)); return null; }
+        return leer(String(r.resultado.texto || '')).flatMap((k) => { const c = correos[Number(String(k.id).match(/^c(\d+)$/)?.[1] ?? -1)]; return c ? [{ ...k, id: c.id }] : []; });
+      }
+      tomada = !!r?.tomado;
+    }
+    return null;
+  } catch (e) { console.warn('pc contestó mal', String(e).slice(0, 100)); return null; }
+  finally { await sb.from('nexo_ordenes').delete().eq('id', o.id); }
+}
+
+/** El PC primero, por tandas; lo que falte, a Gemini. Solo falla si nadie clasificó nada. */
+async function clasificar(uid: string, correos: Correo[], cuenta: string): Promise<Clase[]> {
+  await sb.from('nexo_ordenes').delete().eq('user_id', uid).eq('para', 'ia').lt('creado', new Date(Date.now() - 600e3).toISOString());
+  const t0 = Date.now(), hechas: Clase[] = [];
+  for (let i = 0; i < correos.length && Date.now() - t0 < 30_000; i += TANDA) {
+    const r = await conPC(uid, correos.slice(i, i + TANDA), cuenta, t0 + PC_MS);
+    if (!r) break;
+    hechas.push(...r);
+  }
+  const listos = new Set(hechas.map((k) => k.id)), faltan = correos.filter((c) => !listos.has(c.id));
+  console.log(`correo: ${hechas.length} con el PC en ${Date.now() - t0} ms, ${faltan.length} para Gemini`);
+  if (!faltan.length) return hechas;
+  try { return [...hechas, ...(await conGemini(faltan, cuenta))]; }
+  catch (e) { if (hechas.length) return hechas; throw e; } // los que falten vuelven en la próxima vuelta
+}
+
+async function conGemini(correos: Correo[], cuenta: string): Promise<Clase[]> {
+  const ai = new GoogleGenAI({ apiKey: Deno.env.get('GEMINI_API_KEY')! });
+  const texto = comoTexto(correos, cuenta);
   let ultimo: unknown;
   const empezo = Date.now();
   for (const m of await modelosGemini(ai)) {
@@ -115,7 +163,12 @@ async function avisar(uid: string, titulo: string, texto: string) {
   }
 }
 
-const num = (x: unknown) => { const n = Number(String(x ?? '').replace(/[^\d.-]/g, '')); return Number.isFinite(n) && n > 0 ? Math.round(n) : null; };
+// "$1.204.500", "$ 98.000,00" o 1204500 → pesos
+const num = (x: unknown) => {
+  if (typeof x === 'number') return Number.isFinite(x) && x > 0 ? Math.round(x) : null;
+  const t = String(x ?? '').trim();
+  return /-\s*\$?\s*\d/.test(t) ? null : Number(t.replace(/[.,]\d{1,2}$/, '').replace(/\D/g, '')) || null;
+};
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
@@ -158,7 +211,7 @@ Deno.serve(async (req) => {
 
   let clases: Clase[] = [];
   if (nuevos.length) {
-    try { clases = await clasificar(nuevos, `${nombre}${propia ? ' (de Juan)' : ' (NO es de Juan)'}`); }
+    try { clases = await clasificar(uid, nuevos, `${nombre}${propia ? ' (de Juan)' : ' (NO es de Juan)'}`); }
     catch (e) { console.error('correo sin clasificar', String(e).slice(0, 300)); return json({ reintentar: true, error: 'La IA no respondió; se intenta en la próxima vuelta', recuperar, modo }, 200); }
   }
   const porId = new Map(clases.map((c) => [String(c.id), c]));

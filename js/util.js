@@ -101,10 +101,14 @@ Responde con el texto dicho y nada más, sin comillas ni comentarios.`;
 // Apagar el PC: solo con la frase completa, nunca porque la IA lo suponga. pc/Control.cs espera 20 segundos y no fuerza nada.
 const PC = '(?:el |mi )?(?:pc|computador|compu|computadora)';
 const APAGAR = new RegExp(`^apaga(?:me)? ${PC}(?: ya| ahora| de una)?$`), NO_APAGAR = new RegExp(`^(?:no (?:lo )?apagues(?: ${PC})?|no apagar|cancela el apagado|dejalo prendido|deja ${PC} prendido)$`);
+// La IA local del PC (pc/Ia.cs): apagada suelta la tarjeta de video y los correos siguen con Gemini
+const IA = '(?:la )?(?:ia|i a|inteligencia artificial)(?: (?:del|de el|de mi|en el) (?:pc|computador|compu)| local)?', JUEGO = '(?:el )?modo (?:de )?(?:juegos?|gamer|gaming)';
+const APAGAR_IA = new RegExp(`^(?:(?:(?:apaga|desactiva|quita|desconecta) ${IA})|(?:(?:activa|pon|ponte en|prende|entra (?:en|a)l?) )?${JUEGO}|(?:ya )?voy a jugar(?: ya| ahora)?)$`);
+const PRENDER_IA = new RegExp(`^(?:(?:(?:prende|enciende|activa|conecta) ${IA})|(?:quita|apaga|desactiva|sal de|sal del|termina) ${JUEGO}|ya (?:termine|acabe|deje) de jugar|ya no voy a jugar(?: mas)?)$`);
 /** Todo lo que se le puede pedir al PC o al PhoneBox desde cualquier aparato sin decir "en el PC". */
 export function ordenCasa(frase) {
   const n = pelada(frase);
-  return NO_APAGAR.test(n) ? { accion: 'no_apagar' } : APAGAR.test(n) ? { accion: 'apagar' } : ordenPhoneBox(frase);
+  return NO_APAGAR.test(n) ? { accion: 'no_apagar' } : APAGAR.test(n) ? { accion: 'apagar' } : APAGAR_IA.test(n) ? { accion: 'apagar_ia' } : PRENDER_IA.test(n) ? { accion: 'prender_ia' } : ordenPhoneBox(frase);
 }
 
 // ---------- ¿la IA escribió lo que se dijo o se lo inventó? ----------

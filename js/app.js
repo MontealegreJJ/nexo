@@ -2758,6 +2758,8 @@ function avisarPanel() {
 // El botón del panel (o el de la bandeja de Windows): escuchar, o callarse si está hablando
 if (enWidgetPC) {
   Nube.alEstado(() => Nube.atenderOrdenes('pc', atenderPC)); // lo que Juan le pide al PC desde el reloj o el celular
+  // la IA del PC (Ollama): en su propia fila, para que "abre YouTube" no espere a los correos
+  Nube.alEstado(() => Nube.atenderOrdenes('ia', ({ sistema = '', texto = '', formato = null }) => pedirPC('ia', { sistema, texto, formato }, 110000)));
   document.documentElement.classList.add('widget-pc');
   window.ariaHablar = (mic) => { // mic: parte del nombre del micrófono (el del celular del PhoneBox)
     if (ruta().r !== 'tablero') return;

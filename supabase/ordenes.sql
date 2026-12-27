@@ -3,7 +3,7 @@
 create table if not exists public.nexo_ordenes (
   id bigint generated always as identity primary key,
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
-  para text not null check (para in ('pc', 'celular', 'casa')),
+  para text not null check (para in ('pc', 'celular', 'casa', 'ia')),
   orden jsonb not null,
   creado timestamptz not null default now(),
   tomado timestamptz,
@@ -28,3 +28,7 @@ grant execute on function public.nexo_tomar_orden(uuid, text) to service_role;
 
 -- El PC se entera al instante
 alter publication supabase_realtime add table public.nexo_ordenes;
+
+-- 27 dic: 'ia' = encargos para la IA local del PC (pc/Ia.cs), en su propia fila. La función "correo" los borra al terminar.
+alter table public.nexo_ordenes drop constraint if exists nexo_ordenes_para_check;
+alter table public.nexo_ordenes add constraint nexo_ordenes_para_check check (para in ('pc', 'celular', 'casa', 'ia'));

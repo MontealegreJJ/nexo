@@ -1,6 +1,6 @@
 // Lo único que Aria puede hacer en el PC. Es una lista cerrada: abrir programas instalados y páginas https, cambiar
 // de ventana o pestaña, cerrarlas (como tocar la X: el programa pregunta si hay algo sin guardar), volumen, música y
-// bloquear; y en el PhoneBox, prender o apagar la pantalla y cambiar de pagina; y apagar el PC si Juan lo dice con todas las letras. No corre comandos, no borra archivos y no escribe con el teclado.
+// bloquear; y en el PhoneBox, prender o apagar la pantalla y cambiar de pagina; y apagar el PC si Juan lo dice con todas las letras. Tambien le pasa textos a la IA de este PC (Ia.cs). No corre comandos, no borra archivos y no escribe con el teclado.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -94,6 +94,8 @@ static class Control
             case "apagar": Apagado.En(20); return Bien();
             case "no_apagar": return new { ok = true, iba = Apagado.Cancelar() };
             case "red": return Red();
+            case "ia_poner": Ia.Poner(o.ContainsKey("puesta") && Equals(o["puesta"], true)); return Bien();
+            case "ia": return Ia.Pensar(Txt(o, "sistema"), Txt(o, "texto"), o.ContainsKey("formato") ? o["formato"] : null);
             case "volumen":
             {
                 int? poner = o.ContainsKey("poner") && o["poner"] != null ? (int?)Convert.ToInt32(o["poner"]) : null;

@@ -130,6 +130,8 @@ export async function hacer(o, pc = pedir) {
     case 'despertar': return r('despertar', {}, 'Listo, ya prendí la pantalla.');
     case 'apagar': return r('apagar', {}, 'En 20 segundos apago el PC. Si te arrepientes, dime "no lo apagues".');
     case 'no_apagar': return r('no_apagar', {}, (x) => (x.iba ? 'Listo, no lo apago.' : 'No lo iba a apagar.'));
+    case 'apagar_ia': return r('ia_poner', { puesta: false }, 'Listo, apagué la IA del PC: la tarjeta de video queda libre. Los correos siguen con Gemini.');
+    case 'prender_ia': return r('ia_poner', { puesta: true }, 'Listo, la IA del PC quedó prendida.');
     case 'pagina': return r('pagina', { que }, 'Listo, ahí está en el PhoneBox.');
     case 'pausa': case 'siguiente': case 'anterior': case 'escritorio': case 'bloquear': return r(o.accion, {}, 'Listo.');
   }
@@ -174,12 +176,12 @@ window.chrome?.webview?.addEventListener('message', (e) => {
   const f = esperan.get(e.data?.pc);
   if (f) { esperan.delete(e.data.pc); f(e.data.r || {}); }
 });
-export function pedir(accion, datos = {}) {
+export function pedir(accion, datos = {}, espera = 15000) {
   if (!window.chrome?.webview) return Promise.resolve({ error: 'Eso solo lo puedo hacer desde el PC o el PhoneBox.' });
   return new Promise((ok) => {
     const id = ++num;
     esperan.set(id, ok);
-    setTimeout(() => { if (esperan.delete(id)) ok({ error: 'El PC no me respondió. Intenta otra vez.' }); }, 15000);
+    setTimeout(() => { if (esperan.delete(id)) ok({ error: 'El PC no me respondió. Intenta otra vez.' }); }, espera);
     window.chrome.webview.postMessage({ pc: id, accion, ...datos });
   });
 }
