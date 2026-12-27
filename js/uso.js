@@ -40,10 +40,10 @@ export function datosUso(saldo, recarga) {
   return { gastado: ia.claude ? (ia.gasto?.total || 0) / 1e6 : null, recarga: Number(recarga) || 5, sinSaldo: !!ia.sinSaldo, usados: vz.usados, limite: vz.limite, hoy: vz.hoy, renueva: vz.renueva };
 }
 const mil = (n) => Math.round(n).toLocaleString('es-CO');
-export const dolar = (n) => 'US$' + (Number(n) || 0).toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-/** Lo que cabe en el indicador: [{ n, t, nivel }] */
+export const dolar = (n, d = 2) => 'US$' + (Number(n) || 0).toLocaleString('es-CO', { minimumFractionDigits: d, maximumFractionDigits: d });
+/** Lo que cabe en el indicador: [{ n, t, nivel }]. Claude va con 3 decimales: un mensaje cuesta como una décima de centavo. */
 export function partesUso(x) {
   const e = estadoUso(x);
-  return [e.claude && { n: 'Claude', t: dolar(e.claude.queda), nivel: e.claude.nivel }, e.voz && { n: 'Voz', t: mil(e.voz.queda), nivel: e.voz.nivel }, e.hoy && { n: 'Voz hoy', t: `${mil(e.hoy.va)}/${mil(e.hoy.cuota)}`, nivel: e.hoy.nivel }].filter(Boolean);
+  return [e.claude && { n: 'Claude', t: dolar(e.claude.queda, 3), nivel: e.claude.nivel }, e.voz && { n: 'Voz', t: mil(e.voz.queda), nivel: e.voz.nivel }, e.hoy && { n: 'Voz hoy', t: `${mil(e.hoy.va)}/${mil(e.hoy.cuota)}`, nivel: e.hoy.nivel }].filter(Boolean);
 }
 export const htmlUso = (x) => partesUso(x).map((p) => `<span class="${p.nivel}">${esc(p.n)} <b>${esc(p.t)}</b></span>`).join('');

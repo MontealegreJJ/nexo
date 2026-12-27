@@ -772,14 +772,15 @@ const vInicio = () => Mando.html(datosMando());
 // El indicador de lo que queda de Claude y de la voz: se pinta con lo último que se supo y se pone al día solo
 const usoAhora = () => Uso.datosUso(Nube.saldoVisto(), S.get().ajustes.aria?.recarga);
 let usoT = 0;
-function refrescarUso(espera = 0, cada = 600000) {
+const USO_CADA = enWidgetPC ? 110000 : 590000; // el PhoneBox siempre está a la vista; un poco menos que el reloj de abajo para no saltarse vueltas
+function refrescarUso(espera = 0, cada = USO_CADA) {
   setTimeout(() => {
     if (!Nube.estado.usuario || (document.hidden && !enWidgetPC) || Date.now() - usoT < cada) return;
     usoT = Date.now();
     Nube.saldo(true).then(() => { const el = $('#m-uso'); if (el) el.innerHTML = Uso.htmlUso(usoAhora()); avisarPanel(); }).catch(() => {});
   }, espera);
 }
-setInterval(refrescarUso, 600000);
+setInterval(() => refrescarUso(), USO_CADA + 10000);
 document.addEventListener('visibilitychange', () => refrescarUso());
 Nube.alEstado(() => refrescarUso());
 
@@ -2428,7 +2429,7 @@ async function ariaEnviar(texto, { porVoz = false } = {}) {
   });
   $('#aria-esc')?.remove();
   ariaOcupada = false;
-  refrescarUso(12000, 60000); // ya con lo que gastó esta respuesta y su audio
+  refrescarUso(12000, 5000); // ya con lo que gastó esta respuesta y su audio
   if (dichos.length && (porVoz || A.vozActiva())) {
     A.hablar(dichos.join(' '), { alEmpezar: () => ariaPoner('hablando'), alTerminar: () => ariaPoner('reposo') });
   } else ariaPoner('reposo');
