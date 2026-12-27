@@ -154,6 +154,7 @@ class Ventana : Form
                 if (t == null || !t.StartsWith("{")) return;
                 if (t.StartsWith("{\"claves\":")) MandarClaves(false);
                 else if (t.StartsWith("{\"falta_clave\":")) FaltaClave();
+                else if (t.StartsWith("{\"descargas\":")) MandarDescargas(t);
                 else if (t.StartsWith("{\"pc\":")) { if (t.Length < 200000) AlPC(t); } // los textos para la IA son largos
                 else if (t.Length <= 20000) { ultimo = t; AlPanel(); }
             };
@@ -260,6 +261,23 @@ class Ventana : Form
     {
         if (cerrando || web.CoreWebView2 == null || !DeAria(web.CoreWebView2.Source)) return;
         web.CoreWebView2.PostWebMessageAsJson(json.Serialize(new { claves = Claves.Leer(), nueva = nueva }));
+    }
+    // Los PDF recien descargados, por si uno es el desprendible: tampoco es una orden, solo lo pide esta pagina
+    void MandarDescargas(string t)
+    {
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            string resp = "{\"descargas\":[]}";
+            try
+            {
+                var j = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+                var vistos = new HashSet<string>();
+                foreach (var x in (System.Collections.ArrayList)j.Deserialize<Dictionary<string, object>>(t)["descargas"]) vistos.Add(Convert.ToString(x));
+                resp = j.Serialize(new { descargas = Descargas.Nuevos(vistos) });
+            }
+            catch (Exception ex) { Anotar(ex); }
+            try { BeginInvoke(new Action(delegate { if (!cerrando && web.CoreWebView2 != null && DeAria(web.CoreWebView2.Source)) web.CoreWebView2.PostWebMessageAsJson(resp); })); } catch { }
+        });
     }
     bool avisoClave; DateTime pidioClave = DateTime.MinValue;
     void FaltaClave()

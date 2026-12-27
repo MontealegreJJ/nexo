@@ -260,7 +260,7 @@ export async function correoLlave(nueva = false) {
 export async function correoCuentas() {
   if (!estado.usuario || navigator.onLine === false) return null;
   const c = await sb();
-  const { data, error } = await c.from('nexo_correo_cuentas').select('cuenta,nombre,modo,propia,ultimo').order('creado');
+  const { data, error } = await c.from('nexo_correo_cuentas').select('cuenta,nombre,modo,propia,ultimo,version').order('creado');
   if (error) throw new Error(sinTablaCorreo(error.message));
   return data;
 }
@@ -319,10 +319,18 @@ export async function quitarExtracto(id) {
   const { error } = await c.from('nexo_extractos').delete().eq('id', id);
   if (error) throw new Error(error.message);
 }
-export async function avisarExtracto(id, { titulo, texto }) {
+export const avisarExtracto = (id, { titulo, texto }) => alCorreo({ extracto_leido: { id, titulo, texto } });
+export const avisarme = (aviso) => alCorreo({ aviso }); // { titulo, texto, url: '#pagina' }
+// Las facturas de Claro, Movistar… comparadas con la del mes anterior
+export async function traerFacturas() {
+  if (!estado.usuario || navigator.onLine === false) return null;
+  const c = await sb(), { data } = await c.from('nexo_facturas').select('id,empresa,fecha,total,nota').order('fecha', { ascending: false }).limit(60);
+  return data;
+}
+async function alCorreo(cosa) {
   const { clave } = await correoLlave();
-  const r = await fetch(URL_CORREO, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-aria-clave': clave }, body: JSON.stringify({ extracto_leido: { id, titulo, texto } }) });
-  if (!r.ok) throw new Error('No pude mandar el aviso del extracto');
+  const r = await fetch(URL_CORREO, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-aria-clave': clave }, body: JSON.stringify(cosa) });
+  if (!r.ok) throw new Error('No pude mandar el aviso');
 }
 // Aria en el reloj (función "reloj"): vincular con el código que muestra el reloj, ver y quitar relojes
 export async function vincularReloj(codigo) {

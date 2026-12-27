@@ -559,6 +559,39 @@ export function novedades(D, d) {
 }
 
 // Pagos que ya debieron llegar y todavía no tienen desprendible
+// ---------- desprendibles que Juan descarga en el PC ----------
+const ES_NOMINA = /comprobante (?:de )?(?:pago (?:de )?)?n[oó]mina|desprendible de (?:pago|n[oó]mina)/i;
+/** Un PDF de Descargas ya leído: null si no es un desprendible o ya está; { reg } para guardarlo; { dudoso } si no cuadra. */
+export function deDescarga(D, lineas) {
+  if (!lineas.length || !(esKactus(lineas) || ES_NOMINA.test(lineas.join('\n')))) return null;
+  const x = analizarLineas(lineas);
+  const ya = x.fechaPago && (D.desprendibles || []).find((d) => Math.abs(diasEntre(d.fechaPago, x.fechaPago)) <= 3);
+  if (ya && (ya.conceptos || []).length) return null;
+  if (!x.fechaPago || !x.neto || !['alta', 'totales'].includes(x.confianza)) return { dudoso: true };
+  return { reg: { ...(ya || {}), fechaPago: ya?.fechaPago || x.fechaPago, desde: x.desde || null, neto: x.neto, devengado: x.devengado, deducciones: x.deducciones, conceptos: normalizarConceptos(D, x.conceptos), manual: false, revisado: false } };
+}
+export function avisoDesprendible(D, d) {
+  const n = novedades(D, d).filter((x) => x.nivel === 'amarillo'), dia = `${Number(d.fechaPago.slice(8))}/${Number(d.fechaPago.slice(5, 7))}`;
+  return n.length ? { titulo: `Revisa tu pago del ${dia}`, texto: n.slice(0, 2).map((x) => x.texto).join(' ') + (n.length > 2 ? ` Y ${n.length - 2} más.` : '') }
+    : { titulo: `Ya leí tu desprendible del ${dia}`, texto: `Te llegaron $${Math.round(d.neto).toLocaleString('es-CO')} y todo se ve normal.` };
+}
+/** Recordatorios para bajar el desprendible: el día de pago y, si sigue faltando, tres días después. */
+export function avisosNomina(D, dias = 35) {
+  const A = ajustesNomina(D), h = hoy(), out = [];
+  if (!A.activo && !(D.desprendibles || []).length) return out;
+  for (const k of [-1, 0, 1]) {
+    const [y, m] = moverPeriodo(h.slice(0, 7), k).split('-').map(Number);
+    for (const dia of A.dias || []) {
+      const f = iso(fechaDia(y, m, dia)), f3 = sumarDias(f, 3);
+      if ((D.desprendibles || []).some((d) => Math.abs(diasEntre(d.fechaPago, f)) <= 7)) continue;
+      const add = (fecha, id, titulo, texto) => { if (fecha >= h && diasEntre(h, fecha) <= dias) out.push({ id, fecha, turno: 'noche', titulo, texto, url: '#nomina' }); };
+      add(f, `nomina-${f}`, 'Hoy es día de pago', 'Descarga el desprendible en el PC y yo lo leo solo.');
+      add(f3, `nomina-falta-${f}`, 'Falta el desprendible', `No he visto el del pago del ${dia}. Descárgalo en el PC y te digo si trae algo raro.`);
+    }
+  }
+  return out;
+}
+
 export function pagosPendientes(D) {
   const A = ajustesNomina(D);
   if (!A.activo && !(D.desprendibles || []).length) return [];

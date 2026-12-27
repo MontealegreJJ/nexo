@@ -194,7 +194,7 @@ export function alertas(D) {
 
   // nómina: desprendibles que faltan y novedades del último
   for (const p of pagosPendientes(D)) {
-    out.push({ nivel: p.dias >= 3 ? 'amarillo' : 'info', ir: '#nomina', texto: p.dias === 0 ? 'Hoy es día de pago: cuando te llegue el desprendible, súbelo en Nómina.' : `Falta subir el desprendible del pago del ${Number(p.fecha.slice(8))}/${Number(p.fecha.slice(5, 7))} (hace ${p.dias} ${p.dias === 1 ? 'día' : 'días'}).` });
+    out.push({ nivel: p.dias >= 3 ? 'amarillo' : 'info', ir: '#nomina', texto: p.dias === 0 ? 'Hoy es día de pago: descarga el desprendible en el PC y yo lo leo (o súbelo en Nómina).' : `Falta subir el desprendible del pago del ${Number(p.fecha.slice(8))}/${Number(p.fecha.slice(5, 7))} (hace ${p.dias} ${p.dias === 1 ? 'día' : 'días'}).` });
   }
   const ultimo = [...(D.desprendibles || [])].sort((a, b) => b.fechaPago.localeCompare(a.fechaPago))[0];
   if (ultimo && diasEntre(ultimo.fechaPago, h) <= 20 && !ultimo.revisado) {

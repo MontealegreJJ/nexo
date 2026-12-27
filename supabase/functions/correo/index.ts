@@ -209,6 +209,107 @@ async function avisarLeido(uid: string, x: Leido): Promise<string | null> {
   return null;
 }
 
+// ---------- correos de un rato ----------
+// papelera: avisos de algo que ya pasó (3 días). soltar: pierde la estrella, no se borra (7 días). null: se queda.
+type Fila = { id: string; de: string | null; asunto: string | null; resumen?: string | null; fecha: string | null; tipo: string; accion: string; dato: Record<string, unknown> | null };
+const PASAJERO = /alerta de seguridad|(?:nuevo|new)\b.{0,20}(?:inicio de sesi[oó]n|acceso|login|sign.?in)|iniciaste (?:otra )?sesi[oó]n|clave de acceso|recuperaste correctamente|env[ií]o (?:con llave )?(?:fue )?exitoso|(?:compra|pedido|paquete)\b.{0,20}en camino/i;
+const SE_QUEDA = /resultado|laboratorio|f[oó]rmula|orden m[eé]dica|historia cl[ií]nica|incapacidad|contrato|certificad|matr[ií]cula/i;
+const PERSONA = /@(?:gmail|hotmail|outlook|live|yahoo|icloud)\./i, ESTUDIO = /@[\w.-]*\.edu\b/i;
+const PAGA_YA = /mant[eé]n al d[ií]a el pago|p[aá]gala ahora|ingresa en minutos/i; // publicidad del banco que parece un cobro
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+/** La fecha de la que habla el correo ("15 de enero", "15/01/2027"), en milisegundos; 0 si no dice */
+function diaDe(t: string, llego: number): number {
+  let m = t.match(/\b(\d{1,2})[/-](\d{1,2})[/-](20\d\d)\b/);
+  if (m) return Date.UTC(+m[3], +m[2] - 1, +m[1]);
+  m = t.toLowerCase().match(new RegExp(`\\b(\\d{1,2}) de (${MESES.join('|')})(?: de(?:l)? (20\\d\\d))?`));
+  if (!m) return 0;
+  const y = new Date(llego).getUTCFullYear(), f = (a: number) => Date.UTC(a, MESES.indexOf(m![2]), +m![1]);
+  return m[3] ? f(+m[3]) : f(y) < llego - 60 * 864e5 ? f(y + 1) : f(y);
+}
+function vence(c: Fila, ahora: number): 'papelera' | 'soltar' | null {
+  const t = Date.parse(c.fecha || ''), de = c.de || '', asunto = c.asunto || '', todo = `${asunto} ${c.resumen || ''}`;
+  if (!t || c.dato?.vencio || !['importante', 'nada'].includes(c.accion) || !['importante', 'normal'].includes(c.tipo)) return null;
+  if (ESTUDIO.test(de) || PERSONA.test(de) || SE_QUEDA.test(todo)) return null;
+  if (PASAJERO.test(asunto)) return ahora - t > 3 * 864e5 ? 'papelera' : null;
+  return c.accion === 'importante' && ahora - Math.max(t, diaDe(todo, t)) > 7 * 864e5 ? 'soltar' : null;
+}
+async function porVencer(uid: string, dir: string, modo: string) {
+  if (modo === 'avisar') return [];
+  const { data } = await sb.from('nexo_correos').select('id, de, asunto, resumen, fecha, tipo, accion, dato').eq('user_id', uid).eq('cuenta', dir).in('accion', ['importante', 'nada']);
+  const ahora = Date.now();
+  return ((data || []) as Fila[]).map((c) => ({ id: c.id, accion: vence(c, ahora) })).filter((x) => x.accion && (modo === 'botar' || x.accion === 'soltar')).slice(0, 40);
+}
+/** Lo que el script ya hizo: 'papelera' queda en Botados y se puede recuperar */
+async function yaVencidos(uid: string, dir: string, xs: { id?: string; accion?: string }[]) {
+  const { data } = await sb.from('nexo_correos').select('id, dato').eq('user_id', uid).eq('cuenta', dir).in('id', xs.slice(0, 60).map((x) => String(x.id || '')));
+  for (const c of data || []) await sb.from('nexo_correos').update({ accion: xs.find((x) => x.id === c.id)?.accion === 'papelera' ? 'papelera' : 'nada', leido: true, dato: { ...(c.dato || {}), vencio: true } }).eq('user_id', uid).eq('id', c.id);
+}
+
+// ---------- facturas de servicios ----------
+// El adjunto de una factura electrónica es un ZIP con un XML (formato de la DIAN): se lee con código, sin IA.
+type Linea = { n: string; v: number };
+type Factura = { id?: string; de?: string; asunto?: string; fecha?: string; xml?: string; nada?: boolean };
+const EMPRESAS: [RegExp, string][] = [[/\bclaro\b|comcel|@[\w.-]*claro\.com/i, 'Claro'], [/movistar|telef[oó]nica|colombia telecomunicaciones/i, 'Movistar'], [/\btigo\b|colombia m[oó]vil|@[\w.-]*tigo\.com/i, 'Tigo'], [/\betb\b|empresa de telecomunicaciones de bogot/i, 'ETB']];
+const empresaDe = (c: { de?: string | null; asunto?: string | null }) => EMPRESAS.find(([re]) => re.test(`${c.de || ''} ${c.asunto || ''}`))?.[1] || null;
+const servicioDe = (asunto: string) => { const p = asunto.split(';'); return p.length > 5 ? p.at(-1)!.trim().toUpperCase().slice(0, 40) : /hogar|internet|fibra/i.test(asunto) ? 'HOGAR' : /m[oó]vil/i.test(asunto) ? 'MOVIL' : ''; };
+const dominio = (de: string) => de.toLowerCase().match(/@([\w.-]+)/)?.[1] || '';
+function leerXml(x: string): { total: number | null; limite: string | null; lineas: Linea[] } {
+  const suelta = (t: string) => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+  const t = /<(?:\w+:)?LegalMonetaryTotal/.test(x) ? x : suelta(x);
+  const val = (s: string, tag: string) => s.match(new RegExp(`<(?:\\w+:)?${tag}(?:\\s[^>]*)?>\\s*(?:<!\\[CDATA\\[)?([^<\\]]+)`))?.[1].trim() ?? null;
+  const plata = (s: string | null) => (s && Number.isFinite(Number(s)) ? Math.round(Number(s)) : null);
+  const tot = t.match(/<(?:\w+:)?LegalMonetaryTotal[\s\S]*?<\/(?:\w+:)?LegalMonetaryTotal>/)?.[0] || '', lim = val(t, 'PaymentDueDate') || val(t, 'DueDate');
+  const lineas = [...t.matchAll(/<(?:\w+:)?InvoiceLine[\s>][\s\S]*?<\/(?:\w+:)?InvoiceLine>/g)].slice(0, 40).map((m) => ({ n: suelta(val(m[0], 'Description') || '').replace(/\s+/g, ' ').slice(0, 80), v: plata(val(m[0], 'LineExtensionAmount')) || 0 })).filter((l) => l.n);
+  return { total: plata(val(tot, 'PayableAmount')), limite: /^\d{4}-\d\d-\d\d$/.test(lim || '') ? lim : null, lineas };
+}
+const pesos = (n: number) => '$' + Math.round(n).toLocaleString('es-CO').replace(/,/g, '.');
+const igualN = (n: string) => n.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(new RegExp(MESES.join('|'), 'g'), '').replace(/\b(?:del?|al)\b|[\d/.-]+/g, '').replace(/\s+/g, ' ').trim();
+/** Qué cambió frente a la factura anterior; { nota, cambio } */
+function cambios(antes: { total: number | null; lineas: Linea[] | null } | null, f: { total: number | null; lineas: Linea[] }): { nota: string | null; cambio: boolean } {
+  if (!antes || antes.total == null || f.total == null) return { nota: null, cambio: false };
+  const dif = f.total - Number(antes.total), partes: string[] = [];
+  if (Math.abs(dif) >= 500) partes.push(`${dif > 0 ? 'subió' : 'bajó'} ${pesos(Math.abs(dif))} (de ${pesos(Number(antes.total))} a ${pesos(f.total)})`);
+  const a = antes.lineas || [];
+  if (a.length && f.lineas.length) {
+    const falta = (xs: Linea[], ys: Linea[]) => xs.filter((x) => x.v && !ys.some((y) => igualN(y.n) === igualN(x.n)));
+    const mas = falta(f.lineas, a), menos = falta(a, f.lineas);
+    if (mas.length) partes.push(`ahora cobran ${mas.slice(0, 3).map((l) => `“${l.n}” ${pesos(l.v)}`).join(', ')}`);
+    if (menos.length && partes.length) partes.push(`ya no sale ${menos.slice(0, 2).map((l) => `“${l.n}”`).join(', ')}`);
+  }
+  return partes.length ? { nota: `La factura ${partes.join('; ')}.`.slice(0, 300), cambio: true } : { nota: 'Igual a la anterior.', cambio: false };
+}
+async function guardarFactura(uid: string, dir: string, quien: string, f: { id: string; de: string; asunto: string; fecha: string }, d: { total: number | null; limite: string | null; lineas: Linea[] }): Promise<string | null> {
+  const { data: ya } = await sb.from('nexo_facturas').select('id').eq('user_id', uid).eq('id', f.id).maybeSingle();
+  if (ya) return null;
+  const empresa = empresaDe(f)!, servicio = servicioDe(f.asunto), t = Date.parse(f.fecha);
+  const { data: todas } = await sb.from('nexo_facturas').select('fecha, total, lineas').eq('user_id', uid).eq('cuenta', dir).eq('empresa', empresa).eq('servicio', servicio);
+  const antes = (todas || []).filter((x) => t - Date.parse(x.fecha) > 15 * 864e5).sort((a, b) => Date.parse(b.fecha) - Date.parse(a.fecha))[0] || null;
+  const c = cambios(antes, d);
+  const { error } = await sb.from('nexo_facturas').insert({ user_id: uid, id: f.id, cuenta: dir, empresa, servicio, fecha: f.fecha, total: d.total, limite: d.limite, lineas: d.lineas, nota: c.nota });
+  if (error) return error.message;
+  if (c.cambio && Date.now() - t < 10 * 864e5) await avisar(uid, `Cambió la factura de ${empresa}${quien}`, c.nota!); // las viejas solo sirven para comparar
+  return null;
+}
+async function recibirFactura(uid: string, dir: string, x: Factura): Promise<string | null> {
+  const id = String(x.id || ''), { data: c } = await sb.from('nexo_correos').select('id, de, asunto, fecha, tipo, dato').eq('user_id', uid).eq('cuenta', dir).eq('id', id).maybeSingle();
+  const f = { id, de: String(c?.de || x.de || '').slice(0, 200), asunto: String(c?.asunto || x.asunto || '').slice(0, 300), fecha: String(c?.fecha || x.fecha || '') };
+  if (!id || !empresaDe(f) || !Date.parse(f.fecha)) return 'Eso no es una factura de servicios';
+  const d = x.xml ? leerXml(String(x.xml).slice(0, 3_000_000)) : { total: null, limite: null, lineas: [] };
+  if (!c && d.total == null) return 'No encontré el total';
+  return guardarFactura(uid, dir, '', f, { total: d.total ?? (Number(c?.dato?.total) || null), limite: d.limite ?? ((c?.dato?.limite as string) || null), lineas: d.lineas });
+}
+/** Facturas de servicios que faltan por leer. En cuentas de otra persona solo se compara el valor que dice el correo. */
+async function porFacturar(uid: string, dir: string, propia: boolean, nombre: string) {
+  const { data: cs } = await sb.from('nexo_correos').select('id, de, asunto, fecha, dato').eq('user_id', uid).eq('cuenta', dir).eq('tipo', 'factura');
+  const suyas = (cs || []).filter((c) => empresaDe(c));
+  if (!suyas.length) return {};
+  const { data: ya } = await sb.from('nexo_facturas').select('id').eq('user_id', uid).in('id', suyas.map((c) => c.id));
+  const listas = new Set((ya || []).map((r) => r.id)), faltan = suyas.filter((c) => !listas.has(c.id));
+  if (propia) return { facturas: faltan.map((c) => c.id as string).slice(0, 4), historial: [...new Set(suyas.map((c) => dominio(c.de || '')).filter(Boolean))] };
+  for (const c of faltan) await guardarFactura(uid, dir, ` (${nombre})`, c, { total: Number(c.dato?.total) || null, limite: c.dato?.limite || null, lineas: [] });
+  return {};
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method === 'GET') return json({ ok: true, que: 'Aria · correo' });
@@ -220,11 +321,16 @@ Deno.serve(async (req) => {
   if (!ll) return json({ error: 'Esa clave no es de Aria: cópiala otra vez desde la app (Correo → Configurar)' }, 401);
   const uid = ll.user_id as string;
 
-  let p: { correos?: Correo[]; cuenta?: string; extracto?: Extracto; extracto_leido?: Leido };
+  let p: { correos?: Correo[]; cuenta?: string; extracto?: Extracto; extracto_leido?: Leido; v?: number; vencidos?: { id?: string; accion?: string }[]; factura?: Factura; aviso?: { titulo?: string; texto?: string; url?: string } };
   try { p = await req.json(); } catch { return json({ error: 'JSON mal formado' }, 400); }
+  if (p.aviso) { // del programa del PC: un desprendible nuevo
+    await avisar(uid, String(p.aviso.titulo || 'Aria').slice(0, 80), String(p.aviso.texto || '').slice(0, 300), /^#[\w/-]+$/.test(String(p.aviso.url || '')) ? p.aviso.url : '#inicio');
+    return json({ ok: true });
+  }
   if (p.extracto_leido) { const error = await avisarLeido(uid, p.extracto_leido); return error ? json({ error }, 400) : json({ ok: true }); }
   const correos = (Array.isArray(p.correos) ? p.correos : []).filter((c) => c && c.id).slice(0, 60);
   const ahoraIso = new Date().toISOString();
+  const version = Math.max(1, Math.min(99, Number(p.v) || 1)); // la del script de esa cuenta: la app dice cuáles faltan por actualizar
   await sb.from('nexo_correo_llaves').update({ ultimo: ahoraIso }).eq('clave', clave);
 
   // la cuenta de Gmail que manda (la crea la primera vez)
@@ -233,18 +339,22 @@ Deno.serve(async (req) => {
   if (!cu) {
     const { count } = await sb.from('nexo_correo_cuentas').select('cuenta', { count: 'exact', head: true }).eq('user_id', uid);
     cu = { cuenta: dir, nombre: count ? dir.split('@')[0] : 'Personal', modo: count ? 'avisar' : (ll.modo as string) || 'botar', propia: true };
-    await sb.from('nexo_correo_cuentas').upsert({ user_id: uid, ...cu, ultimo: ahoraIso });
-  } else await sb.from('nexo_correo_cuentas').update({ ultimo: ahoraIso }).eq('user_id', uid).eq('cuenta', dir);
+    await sb.from('nexo_correo_cuentas').upsert({ user_id: uid, ...cu, ultimo: ahoraIso, version });
+  } else await sb.from('nexo_correo_cuentas').update({ ultimo: ahoraIso, version }).eq('user_id', uid).eq('cuenta', dir);
   const modo = cu.modo as string, nombre = (cu.nombre as string) || dir, propia = cu.propia !== false;
 
   if (p.extracto) { const error = await recibirExtracto(uid, dir, propia, p.extracto); return error ? json({ error }, 400) : json({ ok: true }); }
+
+  if (p.factura) { const error = await recibirFactura(uid, dir, p.factura); return error ? json({ error }, 400) : json({ ok: true }); }
+  if (Array.isArray(p.vencidos)) { await yaVencidos(uid, dir, p.vencidos); return json({ ok: true }); }
+  const extra = async () => ({ pedir: await porPedir(uid, dir, propia), ...((p.v || 1) >= 2 ? { vencer: propia ? await porVencer(uid, dir, modo) : [], ...(await porFacturar(uid, dir, propia, nombre)) } : {}) });
 
   // lo que se pidió recuperar desde la app (el script lo saca de la papelera)
   const { data: rec } = await sb.from('nexo_correos').select('id').eq('user_id', uid).eq('accion', 'recuperar');
   const recuperar = (rec || []).map((r) => r.id as string);
   if (recuperar.length) await sb.from('nexo_correos').update({ accion: 'recuperado' }).eq('user_id', uid).in('id', recuperar);
 
-  if (!correos.length) return json({ acciones: [], recuperar, modo, cuenta: nombre, pedir: await porPedir(uid, dir, propia) });
+  if (!correos.length) return json({ acciones: [], recuperar, modo, cuenta: nombre, ...(await extra()) });
 
   // los que ya se revisaron antes (por si el script los manda otra vez)
   const { data: ya } = await sb.from('nexo_correos').select('id, accion, tipo').eq('user_id', uid).in('id', correos.map((c) => c.id));
@@ -268,6 +378,7 @@ Deno.serve(async (req) => {
     // la IA del PC confunde los recibos de pago con extractos (27 dic): si el correo no lo dice, no es
     const dice = `${c.asunto} ${c.texto || ''}`;
     if (tipo === 'extracto' && !/extracto|estado de (tu |su )?cuenta|statement/i.test(dice)) tipo = /recibo|receipt|comprobante|pagaste|recibimos tu pago/i.test(dice) ? 'normal' : 'factura';
+    if (tipo === 'importante' && PAGA_YA.test(dice)) tipo = 'normal';
     const pdf = (c.adjuntos || []).some((a) => /\.pdf$/i.test(a));
     const protegido = !!c.conocido || pdf || PROTEGIDO.test(`${c.asunto} ${String(c.texto || '').slice(0, 400)}`);
     let accion = 'nada';
@@ -287,5 +398,5 @@ Deno.serve(async (req) => {
   if (avisos.length) await avisar(uid, avisos.length === 1 ? `Aria · correo importante${de}` : `Aria · ${avisos.length} correos importantes${de}`,avisos.slice(0, 4).join('\n'));
   await sb.from('nexo_correos').delete().eq('user_id', uid).lt('recibido', new Date(ahora - 35 * 864e5).toISOString());
   await sb.from('nexo_extractos').delete().eq('user_id', uid).lt('creado', new Date(ahora - 120 * 864e5).toISOString());
-  return json({ acciones, recuperar, modo, cuenta: nombre, revisados: filas.length, pedir: await porPedir(uid, dir, propia) });
+  return json({ acciones, recuperar, modo, cuenta: nombre, revisados: filas.length, ...(await extra()) });
 });

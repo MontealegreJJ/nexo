@@ -173,6 +173,7 @@ export async function hacer(o, pc = pedir) {
 let num = 0;
 const esperan = new Map();
 window.chrome?.webview?.addEventListener('message', (e) => {
+  if (e.data?.descargas) { traeDescargas?.(e.data.descargas); return; }
   if (e.data?.claves) { if (e.data.nueva) alHaberClave(); else pideClaves?.(e.data.claves); return; }
   const f = esperan.get(e.data?.pc);
   if (f) { esperan.delete(e.data.pc); f(e.data.r || {}); }
@@ -180,6 +181,9 @@ window.chrome?.webview?.addEventListener('message', (e) => {
 // Las contraseñas de los extractos (Claves.cs): se quedan en este PC. Van aparte de las órdenes para que nada de la nube las pida.
 let pideClaves = null, alHaberClave = () => {};
 export const clavesPdf = () => new Promise((ok) => { pideClaves = ok; setTimeout(() => ok([]), 4000); window.chrome.webview.postMessage({ claves: 1 }); });
+// Los PDF nuevos de la carpeta Descargas (Descargas.cs), para encontrar el desprendible. También va aparte de las órdenes.
+let traeDescargas = null;
+export const pdfDescargados = (vistos) => new Promise((ok) => { traeDescargas = ok; setTimeout(() => ok([]), 20000); window.chrome.webview.postMessage({ descargas: vistos }); });
 export const alAgregarClave = (f) => { alHaberClave = f; };
 export const faltaClave = () => window.chrome.webview.postMessage({ falta_clave: 1 });
 export function pedir(accion, datos = {}, espera = 15000) {

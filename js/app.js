@@ -15,7 +15,7 @@ import { APARATOS } from './charla.js';
 import { revisarGasto } from './gastos.js';
 import { iniciarCosmos, PLANETAS } from './cosmos.js';
 import * as Tab from './tablero.js';
-import { pedir as pedirPC, atender as atenderPC, clavesPdf, alAgregarClave, faltaClave } from './pc.js';
+import { pedir as pedirPC, atender as atenderPC, clavesPdf, alAgregarClave, faltaClave, pdfDescargados } from './pc.js';
 import { TEMAS, ponerTema, esColor, tono, alCambiarTema } from './temas.js';
 import * as Menu from './menu.js';
 import * as Dm from './domicilios.js';
@@ -3310,7 +3310,7 @@ montar.salud = () => {
 // lo importante, los extractos y facturas, y lo que se botó (con "Recuperar").
 // =====================================================================
 const LLAVE_CORREO = 'nexo.correo';
-const correo = { filas: null, cuentas: null, llave: null, script: '', error: '', cargando: false, t: 0 };
+const correo = { filas: null, cuentas: null, facturas: [], llave: null, script: '', error: '', cargando: false, t: 0 };
 const MODOS_CORREO = { botar: 'Botar la basura', ensayo: 'Solo marcar', avisar: 'Solo avisar' };
 const correoGuardado = () => { try { return JSON.parse(localStorage.getItem(LLAVE_CORREO)) || null; } catch { return null; } };
 const copiarTexto = (txt) => navigator.clipboard?.writeText(txt).then(() => toast('Copiado'), () => toast('No pude copiar: mantén presionado el texto'));
@@ -3323,7 +3323,8 @@ async function traerCorreo(forzar = false) {
   correo.cargando = true;
   const antes = correoGuardado()?.noLeidos || 0;
   try {
-    const [filas, cuentas] = await Promise.all([Nube.traerCorreos(), Nube.correoCuentas()]);
+    const [filas, cuentas, facs] = await Promise.all([Nube.traerCorreos(), Nube.correoCuentas(), Nube.traerFacturas().catch(() => null)]);
+    if (facs) correo.facturas = facs;
     if (cuentas) correo.cuentas = cuentas;
     if (filas) {
       correo.filas = filas; correo.t = Date.now();
@@ -3402,6 +3403,8 @@ function vCorreo() {
         const app = Math.round(e.total), dif = d.total - app;
         cmp = Math.abs(dif) < 1000 ? `<small class="verde">Cuadra con la app (${plata(app)}).</small>` : `<small class="amarillo">La app esperaba ${plata(app)} para ese pago (${dif > 0 ? 'el banco cobra' : 'el banco cobra menos:'} ${plata(Math.abs(dif))}${dif > 0 ? ' más' : ''}). <a href="#tarjeta/${t.id}">Ver la ${esc(t.nombre)}</a></small>`;
       }
+      const nota = correo.facturas.find((x) => x.id === f.id)?.nota;
+      if (nota) cmp = `<small class="${/^Igual/.test(nota) ? 'verde' : 'amarillo'}">${esc(nota)}</small>`;
       return datos || cmp ? `<div class="correo-cuenta">${datos ? `<small>${datos}</small>` : ''}${cmp}</div>` : '';
     };
     cuerpo += imp.length ? `<section class="card"><h3>${ic('estrella')} Importantes</h3><div class="lista">${imp.slice(0, 30).map((f) => fila(f)).join('')}</div></section>` : `<section class="card"><h3>${ic('estrella')} Importantes</h3><p class="muted chico">Nada importante por ahora.</p></section>`;
@@ -3410,12 +3413,12 @@ function vCorreo() {
     const estadoBotado = (f) => (f.accion === 'recuperar' ? '<small>volviendo…</small>' : f.accion === 'recuperado' ? '<small class="verde">recuperado</small>' : f.accion === 'marcar' ? '<small>solo marcado</small>'
       : Date.now() - Date.parse(f.fecha || 0) < 29 * 864e5 ? `<button class="btn chico" data-recuperar="${esc(f.id)}">Recuperar</button>` : '');
     if (botados.length) cuerpo += `<section class="card"><details><summary><h3 class="en-linea">${ic('basura')} Botados (${botados.length})</h3></summary>
-      <p class="muted chico">Publicidad y boletines que Aria mandó a la papelera. Si algo no debía irse, toca <b>Recuperar</b> y vuelve a tu bandeja en máximo 15 minutos.</p>
+      <p class="muted chico">Publicidad, boletines y avisos viejos (inicios de sesión, envíos exitosos, compras en camino) que Aria mandó a la papelera. Si algo no debía irse, toca <b>Recuperar</b> y vuelve a tu bandeja en máximo 15 minutos.</p>
       <div class="lista">${botados.slice(0, 80).map((f) => fila(f, estadoBotado(f))).join('')}</div></details></section>`;
     cuerpo += `<p class="muted chico centro">${fs.length} correos revisados el último mes${otros > 0 ? ` · ${otros} normales que se quedaron en tu bandeja` : ''}.</p>`;
   }
   const tarjetaCuenta = (c) => `<div class="cuenta-correo" data-cuenta="${esc(c.cuenta)}">
-      <div class="fila"><input class="cc-nombre" value="${esc(c.nombre || '')}" placeholder="Nombre: Personal, Universidad, Mamá…" maxlength="30"><span class="tag ${c.ultimo && Date.now() - Date.parse(c.ultimo) < 3 * 3600e3 ? '' : 'amarillo'}">${c.ultimo ? haceRato(c.ultimo) : 'sin revisar'}</span></div>
+      <div class="fila"><input class="cc-nombre" value="${esc(c.nombre || '')}" placeholder="Nombre: Personal, Universidad, Mamá…" maxlength="30"><span class="tag ${c.ultimo && Date.now() - Date.parse(c.ultimo) < 3 * 3600e3 ? '' : 'amarillo'}">${c.ultimo ? haceRato(c.ultimo) : 'sin revisar'}</span>${(c.version || 1) < 2 ? '<span class="tag amarillo">script viejo</span>' : ''}</div>
       <small class="muted">${esc(c.cuenta)}</small>
       <div class="chips mini">${Object.entries(MODOS_CORREO).map(([k, v]) => `<button class="chip ${c.modo === k ? 'on' : ''}" data-cc-modo="${k}">${v}</button>`).join('')}</div>
       <label class="chico cc-propia"><input type="checkbox" ${c.propia !== false ? 'checked' : ''} data-cc-propia> Es mía (comparar sus extractos con mis tarjetas)</label>
@@ -3424,7 +3427,8 @@ function vCorreo() {
   cuerpo += `<section class="card" id="correo-config"><h3>${ic('ajustes')} Configuración</h3>
     <p class="chico">${ll?.ultimo ? `Última revisión: <b>${haceRato(ll.ultimo)}</b>.` : 'Todavía no ha llegado nada de tu Gmail.'}</p>
     ${cuentas.length ? `<h4 class="sub">Tus cuentas</h4>${cuentas.map(tarjetaCuenta).join('')}
-    <p class="muted chico"><b>Botar la basura</b>: la publicidad va a la papelera (se recupera aquí). <b>Solo marcar</b>: le pone la etiqueta Aria/Basura y no bota nada. <b>Solo avisar</b>: no toca nada, solo te avisa lo importante (lo mejor para el correo de otra persona). Las cuentas nuevas empiezan en Solo avisar.</p>` : ''}
+    <p class="muted chico"><b>Botar la basura</b>: la publicidad va a la papelera (se recupera aquí). <b>Solo marcar</b>: le pone la etiqueta Aria/Basura y no bota nada. <b>Solo avisar</b>: no toca nada, solo te avisa lo importante (lo mejor para el correo de otra persona). Las cuentas nuevas empiezan en Solo avisar.</p>
+    ${cuentas.some((c) => (c.version || 1) < 2) ? `<p class="chico"><b>Script viejo</b>: entra a script.google.com con esa cuenta, abre tu proyecto, borra todo el código, pega el nuevo y guarda con Ctrl + S. No hay que ejecutar nada.</p><div class="botones"><button class="btn chico" data-correo="script">Copiar el script</button></div>` : ''}` : ''}
     <details ${ll?.ultimo ? '' : 'open'}><summary class="chico">${cuentas.length ? 'Agregar otra cuenta (o reinstalar)' : 'Cómo instalarlo (una sola vez, mejor desde el PC)'}</summary>
     <p class="chico muted">Se hace una vez en cada Gmail que quieras que Aria revise, entrando con esa cuenta. Usa la misma clave en todas. Si es el correo de otra persona (tu mamá), pídele permiso: Aria leerá sus correos y te avisará a ti.</p>
     <ol class="chico pasos-reloj">
@@ -3445,7 +3449,7 @@ async function traerExtractos() {
   extractos.t = Date.now();
   const cuantos = () => (extractos.filas || []).filter((f) => !f.cerrado && f.estado === 'leido').length, antes = cuantos();
   try { extractos.filas = (await Nube.traerExtractos()) || extractos.filas; } catch (e) { console.error('extractos', e); }
-  if (enWidgetPC) leerExtractos().catch((e) => { console.error('extractos', e); });
+  if (enWidgetPC) { leerExtractos().catch((e) => { console.error('extractos', e); }); leerDescargas().catch((e) => console.error('descargas', e)); }
   const r = ruta().r;
   if (r === 'extracto' || r === 'correo' || (r === 'inicio' && cuantos() !== antes && !document.activeElement?.matches('input, textarea'))) render();
 }
@@ -3473,7 +3477,32 @@ async function leerExtractos() {
     }
   } finally { extractos.leyendo = false; }
 }
-if (enWidgetPC) alAgregarClave(() => leerExtractos().catch((e) => console.error('extractos', e)));
+// Solo en el PC: busca el desprendible entre los PDF recién descargados. El PDF no sale del PC; los demás se descartan.
+const LLAVE_DESCARGAS = 'nexo.descargas';
+let mirandoDescargas = false;
+async function leerDescargas(hayClaveNueva = false) {
+  if (mirandoDescargas || !Nube.estado.usuario) return;
+  mirandoDescargas = true;
+  try {
+    let vistos = {}; try { vistos = JSON.parse(localStorage.getItem(LLAVE_DESCARGAS)) || {}; } catch { /* vacío */ }
+    if (hayClaveNueva) for (const k in vistos) if (vistos[k] === 'clave') delete vistos[k];
+    for (const f of await pdfDescargados(Object.keys(vistos))) {
+      const claves = await clavesPdf(); let i = 0, lineas;
+      try { lineas = await N.lineasDePdf(Uint8Array.from(atob(f.datos), (c) => c.charCodeAt(0)).buffer, () => claves[i++] ?? null, { paginas: 2, intentos: claves.length + 1 }); }
+      catch (e) { if (/fetch|import|network|worker/i.test(e.message || '')) return; /* sin internet para el lector: a la próxima */ vistos[f.id] = /clave/i.test(e.message || '') ? 'clave' : 'no'; continue; }
+      finally { localStorage.setItem(LLAVE_DESCARGAS, JSON.stringify(vistos)); }
+      let r = N.deDescarga(S.get(), lineas);
+      if (r) { await Nube.sincronizar(); r = N.deDescarga(S.get(), lineas); } // tal vez ya lo subió desde el celular
+      vistos[f.id] = r ? 'si' : 'no'; localStorage.setItem(LLAVE_DESCARGAS, JSON.stringify(vistos));
+      if (!r) continue;
+      if (!r.reg) { await Nube.avisarme({ titulo: 'No pude leer bien el desprendible', texto: 'Descargaste uno, pero los valores no me cuadran. Súbelo en Nómina y lo revisas conmigo.', url: '#nomina' }); continue; }
+      const d = S.guardarDesprendible(r.reg);
+      await Nube.sincronizar();
+      if (Date.now() - Date.parse(d.fechaPago) < 25 * 864e5) await Nube.avisarme({ ...N.avisoDesprendible(S.get(), d), url: '#nomina' });
+    }
+  } finally { mirandoDescargas = false; }
+}
+if (enWidgetPC) alAgregarClave(() => { leerExtractos().catch((e) => console.error('extractos', e)); leerDescargas(true).catch((e) => console.error('descargas', e)); });
 const vExtracto = (id) => (extractos.filas || !Nube.estado.usuario ? ExV.htmlExtracto(S.get(), (extractos.filas || []).find((f) => f.id === id)) : `<a class="volver" href="#correo">${ic('atras')} Correo</a><section class="card"><p class="muted">Cargando el extracto…</p></section>`);
 montar.extracto = (id) => {
   if (!extractos.filas || Date.now() - extractos.t > 30000) traerExtractos(); // al llegar desde el aviso, lo que hay puede estar viejo
