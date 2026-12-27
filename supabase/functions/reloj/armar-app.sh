@@ -1,6 +1,6 @@
 #!/bin/sh
 # Empaqueta para la función "reloj" las cuentas de la app → app.js, lo que solo trabaja con texto → texto.js, y la función → dist/index.js.
-# Correr cada vez que cambie js/saber.js, finanzas.js, salud.js, memoria.js, gastos.js, agenda.js, moto.js, tiempo.js, store.js, util.js o nomina.js, y desplegar
+# Correr cada vez que cambie js/charla.js, saber.js, finanzas.js, salud.js, memoria.js, gastos.js, agenda.js, moto.js, tiempo.js, store.js, util.js o nomina.js, y desplegar
 # de nuevo "reloj" con 5 archivos: index.js (dist/index.js), ia.ts, shim.ts, app.js y texto.js. Cada uno debe pesar menos de 64 KB.
 # shim.ts va aparte y se importa ANTES que app.js: si se empaqueta dentro de index.js, app.js carga primero y falla.
 # Necesita deno: DENO=ruta/deno.exe sh armar-app.sh (TMP y TEMP en el mismo disco que DENO_DIR).
@@ -12,7 +12,8 @@ E2=../../../js/_entrada-texto.js
 trap 'rm -f "$E" "$E2"' EXIT
 cat > "$E2" <<'JS'
 import { directa, dudoso, moverPeriodo, msDeVoz, ordenCasa, paraDecir, partirVoz, reglasDictado } from './util.js';
-export const U = { directa, dudoso, moverPeriodo, msDeVoz, ordenCasa, paraDecir, partirVoz, reglasDictado };
+import { novedades, sellar, vivos } from './charla.js';
+export const U = { directa, dudoso, moverPeriodo, msDeVoz, ordenCasa, paraDecir, partirVoz, reglasDictado, novedades, sellar, vivos };
 JS
 cat > "$E" <<'JS'
 import { cajaHoy, cajaPorBolsillo, consejoDeseo, consejos, deudaPorPeriodo, estadoTarjeta, resumenMes, saldoDeuda } from './finanzas.js';

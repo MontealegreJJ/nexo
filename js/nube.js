@@ -67,8 +67,10 @@ async function empezar(usuario) {
   if (!canal) {
     canal = c.channel('nexo-' + usuario.id)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'nexo_datos', filter: `user_id=eq.${usuario.id}` }, () => sincronizar())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'nexo_reloj_chat', filter: `user_id=eq.${usuario.id}` }, () => avisarCharla())
       .subscribe();
   }
+  avisarCharla();
 }
 
 // ---------- órdenes entre los aparatos ("abre YouTube en el PC" dicho desde el celular) ----------
@@ -331,7 +333,18 @@ export async function reportesVistos(ids) {
   if (error) throw new Error(error.message);
 }
 // Trae lo que llegó del reloj en los últimos días: [{tipo, t, dato, recibido}] (en páginas de 1000)
-// La charla de un día con Aria en el reloj y la burbuja (para que aprenda). null si no hay conexión.
+// La charla del día es una sola en todos los aparatos: sube lo dicho aquí (js/charla.js) y trae todo: { vista, corte }.
+export async function charla(dia, items, corte) {
+  const { data, error } = await (await sb()).rpc('nexo_charla', { p_dia: dia, p_items: items, p_corte: corte });
+  if (error) throw new Error(error.message);
+  return data;
+}
+let oyenteCharla = () => {};
+/** f() se llama cuando puede haber algo nuevo: se habló en otro aparato, volvió la señal o se abrió la app */
+export const alCharla = (f) => { oyenteCharla = f; };
+const avisarCharla = () => { if (estado.usuario) oyenteCharla(); };
+
+// La charla de un día con Aria en todos los aparatos (para que aprenda). null si no hay conexión.
 export async function charlaReloj(dia) {
   if (!estado.usuario || navigator.onLine === false) return null;
   const c = await sb();
@@ -513,5 +526,5 @@ S.alGuardarLocal(() => {
   temporizador = setTimeout(sincronizar, 1500);
 });
 // Al volver a la app o recuperar la señal, revisa si hay cambios del otro dispositivo
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sincronizar(); });
-window.addEventListener('online', () => sincronizar());
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sincronizar(); avisarCharla(); } });
+window.addEventListener('online', () => { sincronizar(); avisarCharla(); });

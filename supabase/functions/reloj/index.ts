@@ -67,7 +67,8 @@ const nomCat = (id: string) => [...GASTOS, ...INGRESOS].find((c) => c[0] === id)
 // ---------- datos de Juan ----------
 type Item = Record<string, unknown> & { id: string; _m?: number };
 type Datos = Record<string, unknown> & { ajustes?: Record<string, any>; borrados?: Record<string, number> };
-type Ctx = { soy: Soy; user: string; D: Datos; resumen: Record<string, any> | null; resumenFecha: string | null; vista: { de: string; texto: string }[] };
+type Dicho = { de: string; texto: string; id?: string; t?: number; ap?: string; tu?: string };
+type Ctx = { soy: Soy; user: string; D: Datos; resumen: Record<string, any> | null; resumenFecha: string | null; vista: Dicho[] };
 
 function lista(D: Datos, k: string): Item[] {
   const b = D.borrados || {};
@@ -775,10 +776,12 @@ Deno.serve(async (req) => {
     const { data: a } = await sb.from('nexo_datos').select('aria:datos->ajustes->aria').eq('user_id', user).maybeSingle();
     return await darVoz(sb, user, dia, a?.aria as Record<string, string> | null, String(body.texto || ''), Number(body.parte) || 0, cors).catch((e) => { console.error('voz', e); return json({ error: 'No pude hacer el audio' }, 502); });
   }
-  const { data: chat } = await sb.from('nexo_reloj_chat').select('mensajes, vista').eq('user_id', user).eq('dia', dia).maybeSingle();
+  const { data: chat } = await sb.from('nexo_reloj_chat').select('mensajes, vista, vistos, corte').eq('user_id', user).eq('dia', dia).maybeSingle();
+  // la charla es una sola con la app (js/charla.js): `vista` es lo que se dijo en todos los aparatos; `vistos`, lo que esta IA ya leyó
+  const corte = Number(chat?.corte) || 0, antes: Dicho[] = U.vivos(chat?.vista || [], corte);
   if (body.accion === 'hoy') {
     const { data: a } = await sb.from('nexo_avisos').select('tema:resumen->tema').eq('user_id', user).maybeSingle();
-    return json({ vista: (chat?.vista || []).slice(-10), tema: a?.tema || null });
+    return json({ vista: antes.slice(-10), tema: a?.tema || null });
   }
   if (body.accion !== 'hablar') return json({ error: 'Acción desconocida' }, 400);
 
@@ -804,7 +807,7 @@ Deno.serve(async (req) => {
     if (!texto) return json({ error: 'No te escuché' }, 400);
   }
   const soy: Soy = body.soy === 'casa' ? 'casa' : body.puede === 'abrir_app' ? 'celular' : 'reloj';
-  const c: Ctx = { soy, user, D: fila.datos as Datos, resumen: av?.resumen || null, resumenFecha: av?.actualizado || null, vista: chat?.vista || [] };
+  const c: Ctx = { soy, user, D: fila.datos as Datos, resumen: av?.resumen || null, resumenFecha: av?.actualizado || null, vista: antes };
 
   // a quién se le pregunta: Claude (Haiku, más rápido) y Gemini de respaldo; con cerebro "gemini", al revés
   const hayG = !!Deno.env.get('GEMINI_API_KEY'), hayC = !!Deno.env.get('ANTHROPIC_API_KEY');
@@ -814,8 +817,12 @@ Deno.serve(async (req) => {
   const claveTope = `aria-${user}-${dia}`;
   const uso = loGastado(user, dia, c.D).catch(() => null), voz = vozDe(c.D.ajustes?.aria);
   const mensajes: Msg[] = recortar(chat?.mensajes || []);
-  mensajes.push({ role: 'user', content: [{ type: 'text', text: texto }, { type: 'text', text: `<contexto>\n${contexto(c, texto, await uso)}\n${X.BREVE}\n</contexto>` }] });
-  const vista = [...c.vista, { de: 'yo', texto }];
+  const nuevos: Dicho[] = [], decir = (de: string, texto: string) => { nuevos.push(U.sellar([...antes, ...nuevos], { de, texto: texto.slice(0, 2000) }, { ap: soy, tu: nuevos[0]?.id, corte })); };
+  decir('yo', texto);
+  const otros = U.novedades(antes, chat?.vistos || []);
+  const guardar = (m: Msg[] | null = null) => sb.rpc('nexo_charla_guardar', { p_user: user, p_dia: dia, p_items: nuevos, p_mensajes: m, p_vistos: m && [...(chat?.vistos || []), ...otros.ids, ...nuevos.map((x) => x.id)].slice(-400), p_corte: corte })
+    .then(({ error }: { error: { message: string } | null }) => { if (error) console.error('charla', error.message); });
+  mensajes.push({ role: 'user', content: [{ type: 'text', text: texto }, { type: 'text', text: `<contexto>\n${contexto(c, texto, await uso)}\n${otros.texto && otros.texto + '\n'}${X.BREVE}\n</contexto>` }] });
   const dichos: string[] = [], acciones: NonNullable<Salida['accion']>[] = [];
   // "abre YouTube", "cierra esa pestaña en el PC": no hace falta preguntarle a la IA
   const ap = paraAparato(texto, soy);
@@ -823,7 +830,8 @@ Deno.serve(async (req) => {
   if (directo?.noEntendi) directo = null;
   if (directo) {
     const dice = directo.texto || directo.error || '';
-    await sb.from('nexo_reloj_chat').upsert({ user_id: user, dia, mensajes: chat?.mensajes || [], vista: [...vista, { de: 'aria', texto: dice }].slice(-60), actualizado: new Date().toISOString() });
+    decir('aria', dice);
+    await guardar();
     return json({ texto: dice, acciones: directo.accion ? [directo.accion] : [], dicho: texto, voz, tema: c.resumen?.tema || null });
   }
   const herramientas = [...HERRAMIENTAS, ABRIR_APP, CONTROLAR_PC, PRENDER_PC];
@@ -850,14 +858,14 @@ Deno.serve(async (req) => {
     fallo = '';
     mensajes.push({ role: 'assistant', content: r.content, ...(r._gemini ? { _gemini: r._gemini } : {}) });
     const dicho = (r.content as Bloque[]).filter((b) => b.type === 'text').map((b) => b.text).join(' ').trim();
-    if (dicho) { dichos.push(dicho); vista.push({ de: 'aria', texto: dicho }); }
+    if (dicho) { dichos.push(dicho); decir('aria', dicho); }
     if (r.stop_reason !== 'tool_use') break;
     const resultados: Bloque[] = [];
     for (const b of (r.content as Bloque[]).filter((x) => x.type === 'tool_use')) {
       let out: Salida;
       try { out = EJECUTAR[b.name!] ? await EJECUTAR[b.name!](c, b.input || {}) : { error: `No conozco la herramienta ${b.name}` }; }
       catch (e) { out = { error: 'Falló: ' + ((e as Error).message || e) }; }
-      if (out.accion) { acciones.push(out.accion); vista.push({ de: 'accion', texto: `${out.accion.titulo}: ${out.accion.detalle}` }); }
+      if (out.accion) { acciones.push(out.accion); decir('accion', `${out.accion.titulo}: ${out.accion.detalle}`); }
       resultados.push({ type: 'tool_result', tool_use_id: b.id, content: out.error || out.texto || 'Hecho', ...(out.error ? { is_error: true } : {}) });
     }
     mensajes.push({ role: 'user', content: resultados });
@@ -866,12 +874,12 @@ Deno.serve(async (req) => {
   console.log('tiempos (ms):', pasos.join(', '));
   // si la IA falló sin decir nada, la conversación queda como estaba (lo anotado ya quedó guardado)
   if (fallo && !dichos.length) {
-    if (acciones.length) await sb.from('nexo_reloj_chat').upsert({ user_id: user, dia, mensajes: chat?.mensajes || [], vista, actualizado: new Date().toISOString() });
+    if (acciones.length) await guardar();
     return json({ error: fallo, acciones, dicho: texto }, 502);
   }
   // la conversación tiene que terminar en una respuesta de Aria (no en un resultado de herramienta)
   const pendiente = (m: Msg) => m.role === 'user' || (Array.isArray(m.content) && (m.content as Bloque[]).some((b) => b.type === 'tool_use'));
   while (mensajes.length && pendiente(mensajes[mensajes.length - 1])) mensajes.pop();
-  await sb.from('nexo_reloj_chat').upsert({ user_id: user, dia, mensajes, vista: vista.slice(-60), actualizado: new Date().toISOString() });
+  await guardar(mensajes);
   return json({ texto: dichos.join(' ') || 'Listo.', acciones, proveedor, dicho: texto, voz, tema: c.resumen?.tema || null });
 });

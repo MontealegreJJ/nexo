@@ -11,6 +11,7 @@ import { interpretar, leerMonto } from './parser.js';
 import { ic } from './icons.js';
 import { enWidgetPC, vozDisponible, escuchar, detener, cancelar, escuchando, mensajeError, ponerTranscriptor, ponerModo } from './voz.js';
 import * as A from './aria.js';
+import { APARATOS } from './charla.js';
 import { revisarGasto } from './gastos.js';
 import { iniciarCosmos, PLANETAS } from './cosmos.js';
 import * as Tab from './tablero.js';
@@ -2312,15 +2313,17 @@ ${reglasDictado([...palabras])}`;
 });
 
 function burbujaAria(it, k) {
-  if (it.de === 'yo') return `<div class="msg yo">${esc(it.texto)}</div>`;
+  const desde = it.ap && it.ap !== A.APARATO ? `<small class="msg-por">Desde ${esc(APARATOS[it.ap] || 'otro aparato')}</small>` : '';
+  if (it.de === 'yo') return `<div class="msg yo">${esc(it.texto)}${desde}</div>`;
   if (it.de === 'aria') return `<div class="msg ella">${esc(it.texto).replace(/\n/g, '<br>')}${it.por ? `<small class="msg-por">${esc(A.NOMBRE_IA[it.por] || it.por)}</small>` : ''}</div>`;
   if (it.de === 'error') return `<div class="msg error">${ic('alerta')} ${esc(it.texto)}${it.reintentar ? ` <button class="btn chico" data-aria-reintentar="${esc(it.reintentar)}">Reintentar</button>` : ''}</div>`;
   const a = it.accion;
+  if (!a) { const [t, ...d] = String(it.texto || '').split(': '); return `<div class="msg accion"><span class="acc-ic">${ic('check')}</span><span class="txt"><b>${esc(t)}</b><small>${esc(d.join(': '))}</small></span></div>`; } // lo hizo desde otro aparato
   const icono = { movimiento: 'rayo', recordatorio: 'reloj', tarea: 'reloj', evento: 'reloj', agenda: 'reloj', whatsapp: 'whatsapp', memoria: 'check', deseo: 'bolsa', mapa: 'moto', moto: 'moto', abono: 'check', pagoTarjeta: 'tarjeta', deuda: 'personas', traslado: 'billetera', ajustes: 'billetera' }[a.tipo] || 'check';
   const botones = a.tipo === 'abrir' ? (/^https:/.test(a.url) ? `<a class="btn chico primario" href="${esc(a.url)}" target="_blank" rel="noopener">Ver página</a>` : `<a class="btn chico primario" href="${esc(a.url)}">Revisar</a>`) : a.tipo === 'mapa' ? `<a class="btn chico primario" href="${esc(a.url)}" target="_blank" rel="noopener">Abrir Maps</a>` : a.tipo === 'whatsapp'
     ? `<a class="btn chico primario" href="${esc(a.url)}" target="_blank" rel="noopener">Abrir WhatsApp</a>`
     : a.deshecho ? '<span class="chico muted">Deshecho</span>'
-    : ['movimiento', 'recordatorio', 'tarea', 'evento', 'abono', 'pagoTarjeta', 'deuda', 'traslado', 'ajustes', 'agenda', 'moto'].includes(a.tipo) || (a.tipo === 'deseo' && a.id) ? `<button class="btn chico" data-aria-deshacer="${k}">Deshacer</button>` : a.tipo === 'deseo' ? '<a class="btn chico" href="#plan">Ver lista</a>' : '';
+    : ['movimiento', 'recordatorio', 'tarea', 'evento', 'abono', 'pagoTarjeta', 'deuda', 'traslado', 'ajustes', 'agenda', 'moto'].includes(a.tipo) || (a.tipo === 'deseo' && a.id) ? `<button class="btn chico" data-aria-deshacer="${it.id || k}">Deshacer</button>` : a.tipo === 'deseo' ? '<a class="btn chico" href="#plan">Ver lista</a>' : '';
   return `<div class="msg accion ${a.deshecho ? 'off' : ''}"><span class="acc-ic">${ic(icono)}</span><span class="txt"><b>${esc(a.titulo)}</b><small>${esc(a.detalle || '')}</small></span>${botones}</div>`;
 }
 
@@ -2673,7 +2676,7 @@ function montarAriaComun() {
     if (re) { re.remove(); ariaEnviar(re.dataset.ariaReintentar); return; }
     const b = e.target.closest('[data-aria-deshacer]');
     if (!b) return;
-    const it = A.vista()[Number(b.dataset.ariaDeshacer)];
+    const it = A.vista().find((x) => x.id === b.dataset.ariaDeshacer);
     if (!it?.accion || it.accion.deshecho) return;
     A.deshacer(it.accion);
     b.closest('.msg').outerHTML = burbujaAria(it);
@@ -2805,6 +2808,19 @@ if ('serviceWorker' in navigator) {
   const habia = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (habia && ruta().r === 'tablero' && !ariaOcupada && ariaEstado === 'reposo' && !$('#aria-txt')?.value) location.reload(); });
 }
+// Hablaste con Aria en otro aparato: se repinta solo la charla
+A.alCambiarCharla(() => {
+  const z = ariaZona();
+  if (ariaOcupada || !z) return;
+  const items = A.vista(), yo = items.map((x) => x.de).lastIndexOf('yo');
+  if (z.id === 'aria-sub') z.innerHTML = yo >= 0 ? items.slice(yo).map((it, j) => burbujaAria(it, yo + j)).join('') : `<div class="msg ella">${esc(A.saludo())}</div>`;
+  else {
+    const abajo = window.innerHeight + window.scrollY > document.body.scrollHeight - 120;
+    z.innerHTML = `<div class="msg ella">${esc(A.saludo())}</div>${items.map(burbujaAria).join('')}`;
+    if (!abajo) return;
+  }
+  ariaAbajo(); avisarPanel();
+});
 window.addEventListener('storage', (e) => { // hablaste con Aria en la otra ventana
   if (e.key === A.LLAVE_CHARLA && ruta().r === 'tablero' && !ariaOcupada && !$('#aria-txt')?.value) pintar(false);
 });

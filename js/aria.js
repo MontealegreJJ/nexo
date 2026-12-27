@@ -15,6 +15,7 @@ import { datosUso } from './uso.js';
 import * as U from './ubicacion.js';
 import * as Rp from './reportes.js';
 import * as Mem from './memoria.js';
+import * as C from './charla.js';
 import { revisarGasto, puedoGastar } from './gastos.js';
 import * as G from './agenda.js';
 import { hacer as hacerPC } from './pc.js';
@@ -31,9 +32,15 @@ const KENNEDY = { nombre: 'Kennedy, Bogotá', lat: 4.63, lon: -74.15 };
 const LLAVE_AYER = 'nexo.aria.ayer', LLAVE_APRENDIDO = 'nexo.aria.aprendido';
 export const LLAVE_CHARLA = LLAVE;
 let conv = cargar();
-function nueva() { return { dia: hoy(), system: '', mensajes: [], vista: [], uso: { entrada: 0, salida: 0, cache: 0 } }; }
+function nueva(corte = 0) { return { dia: hoy(), system: '', mensajes: [], vista: [], vistos: [], corte, uso: { entrada: 0, salida: 0, cache: 0 } }; }
+// lo hablado antes de la versión 76 no tiene id: se queda en este aparato y se da por leído
+function alDia(c) {
+  c.vista.forEach((x, k) => { if (!x.id) { x.id = 'v' + k; x.nube = 1; (c.vistos ||= []).push(x.id); } });
+  c.vistos ||= []; c.corte ||= 0;
+  return c;
+}
 function cargar() {
-  try { const c = JSON.parse(localStorage.getItem(LLAVE)); if (c && c.dia === hoy()) return c; archivar(c); } catch {}
+  try { const c = JSON.parse(localStorage.getItem(LLAVE)); if (c && c.dia === hoy()) return alDia(c); archivar(c); } catch {}
   return nueva();
 }
 // la charla del día que terminó queda guardada para que Aria aprenda de ella (ver aprender)
@@ -47,8 +54,41 @@ function guardar() {
 }
 export const vista = () => { if (conv.dia !== hoy()) { archivar(conv); conv = nueva(); guardar(); } return conv.vista; };
 // Con dos ventanas de Aria abiertas (la app y el widget del PC), la charla es la misma en las dos
-window.addEventListener('storage', (e) => { if (e.key === LLAVE && e.newValue) { try { const c = JSON.parse(e.newValue); if (c?.dia === hoy()) conv = c; } catch {} } });
-export function reiniciar() { conv = nueva(); guardar(); }
+window.addEventListener('storage', (e) => { if (e.key === LLAVE && e.newValue) { try { const c = JSON.parse(e.newValue); if (c?.dia === hoy()) conv = alDia(c); } catch {} } });
+// "Conversación nueva" vale para todos los aparatos: lo de antes del corte deja de mostrarse
+export function reiniciar() { conv = nueva(C.sellar(conv.vista, {}, { corte: conv.corte }).t); guardar(); return juntarCharla(); }
+
+// ---------- una sola charla en todos los aparatos (js/charla.js) ----------
+export const APARATO = /android|iphone|ipad|mobile/i.test(navigator.userAgent) ? 'app' : 'pc';
+let enTurno = false, juntando = null, juntaT = 0, alCambiar = () => {};
+/** f() se llama cuando llegó algo que se habló en otro aparato */
+export const alCambiarCharla = (f) => { alCambiar = f; };
+/** Pone algo recién dicho en la charla (it sigue siendo el mismo objeto, para Deshacer) */
+function poner(it, tu) { conv.vista.push(C.sellar(conv.vista, it, { ap: APARATO, tu, corte: conv.corte })); return it; }
+/** Sube lo dicho aquí y trae lo de los otros aparatos. Sin sesión o sin señal no hace nada: queda para la próxima. */
+export function juntarCharla() {
+  const seguir = () => unaJunta().catch((e) => { console.warn('La charla no se pudo juntar:', e?.message || e); });
+  return (juntando = juntando ? juntando.then(seguir) : seguir());
+}
+async function unaJunta() {
+  vista();
+  if (!Nube.estado.usuario || navigator.onLine === false) return;
+  const dia = conv.dia, items = C.paraSubir(conv.vista);
+  const r = await Nube.charla(dia, items, conv.corte);
+  if (!r || conv.dia !== dia) return;
+  const subidos = new Set(items.map((x) => x.id));
+  for (const x of conv.vista) if (subidos.has(x.id)) x.nube = 1;
+  if (r.corte > conv.corte) { // empezaron una conversación nueva en otro aparato
+    if (enTurno) return guardar();
+    Object.assign(conv, { corte: r.corte, mensajes: [], system: '', vistos: [] });
+  }
+  const antes = conv.vista.map((x) => x.id).join();
+  conv.vista = C.juntar(conv.vista, r.vista, conv.corte);
+  juntaT = Date.now();
+  guardar();
+  if (antes !== conv.vista.map((x) => x.id).join()) alCambiar();
+}
+Nube.alCharla(() => juntarCharla());
 export const uso = () => conv.uso;
 // 'basico' = entiende órdenes aquí mismo, gratis; 'gemini' / 'claude' = conversa de todo con la API (necesita la clave)
 // 'auto' = lo fácil lo hace el básico, lo demás Gemini y lo difícil Claude (si se acaba Claude, sigue con Gemini)
@@ -127,7 +167,7 @@ const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', '
 const horaTxt = (d = new Date()) => T.hora12(d.getHours() * 60 + d.getMinutes());
 
 // Lo que cambia en cada mensaje (va dentro del mensaje, no en el system, para no romper la caché)
-function contexto(texto = '') {
+function contexto(texto = '', otros = '') {
   const D = S.get(), d = new Date();
   const partes = [`Ahora: ${DIAS[d.getDay()]} ${fechaBonita(hoy())} de ${d.getFullYear()}, ${horaTxt(d)} (hora de Bogotá).`];
   partes.push(...Sb.resumen(D, { texto, uso: datosUso(Nube.saldoVisto(), D.ajustes.aria?.recarga) })); // lo mismo que saben el reloj y la burbuja
@@ -135,6 +175,7 @@ function contexto(texto = '') {
   if (u && U.minutos(u) <= 180) partes.push(`Dónde está (GPS del celular): ${U.texto(u)}.`);
   const rev = Rp.porVer();
   if (rev.length) partes.push(`Reportes de fallas que Claude ya revisó y Juan no ha visto (cuéntaselo con tacto si viene al caso): ${rev.slice(0, 3).map((r) => `"${r.texto.slice(0, 80)}" → ${Rp.ESTADOS[r.estado]?.nombre}: ${(r.respuesta || '').slice(0, 160)}`).join('; ')}.`);
+  if (otros) partes.push(otros);
   partes.push(Sb.BREVE);
   return partes.join('\n');
 }
@@ -859,8 +900,14 @@ export function deshacer(accion) {
 
 // ---------- un turno completo: Juan habla, Aria responde (con herramientas si hace falta) ----------
 // alPaso(item) se llama con cada cosa nueva que se muestra: { de: 'aria', texto } o { de: 'accion', accion }
-export async function enviar(texto, { alPaso = () => {}, alEstado = () => {} } = {}) {
+export async function enviar(texto, op = {}) {
+  enTurno = true;
+  try { await unTurno(texto, op); } finally { enTurno = false; juntarCharla(); }
+}
+async function unTurno(texto, { alPaso = () => {}, alEstado = () => {} } = {}) {
   vista();
+  // lo que se acaba de hablar en otro aparato (casi siempre ya llegó solo; si no, se espera poquito)
+  const fresca = Date.now() - juntaT < 20000 ? null : Promise.race([juntarCharla(), new Promise((ok) => setTimeout(ok, 1500))]);
   const cer = cerebro();
   const dificil = cer === 'auto' && esDificil(texto);
   // básico, o automático con algo fácil: se intenta aquí mismo, gratis y al instante
@@ -870,23 +917,26 @@ export async function enviar(texto, { alPaso = () => {}, alEstado = () => {} } =
     try { items = await responder(texto, EJECUTAR); } catch (e) { items = [{ de: 'error', texto: 'Algo falló: ' + (e.message || e) }]; }
     const noEntendio = items.length && items[items.length - 1].noEntendi;
     if (cer === 'basico' || !noEntendio || esRuta(texto)) {
-      conv.vista.push({ de: 'yo', texto });
-      for (const it of items) { if (cer === 'auto' && it.de === 'aria') it.por = 'basico'; conv.vista.push(it); alPaso(it); }
+      const solo = esRuta(texto) || items.some((it) => it.accion?.tipo === 'mapa') ? { solo: 1 } : {}; // las direcciones de los clientes no salen de este aparato
+      const { id: tu } = poner({ de: 'yo', texto, ...solo });
+      for (const it of items) { if (cer === 'auto' && it.de === 'aria') it.por = 'basico'; poner(Object.assign(it, solo), tu); alPaso(it); }
       guardar();
       alEstado('reposo');
       return;
     }
     // en automático, lo que el básico no entiende pasa a la IA
   }
+  if (fresca) { alEstado('pensando'); await fresca; }
   // si cambiaste de cerebro, la conversación con la IA empieza de nuevo (cada una tiene su formato)
-  if (conv.cerebro && conv.cerebro !== cerebro()) { conv.mensajes = []; conv.system = ''; }
+  if (conv.cerebro && conv.cerebro !== cerebro()) { conv.mensajes = []; conv.system = ''; conv.vistos = []; }
   // con una versión nueva de la app, Aria arranca con sus instrucciones nuevas
-  if (conv.version !== Rp.VERSION_APP) { conv.mensajes = []; conv.system = ''; conv.version = Rp.VERSION_APP; }
+  if (conv.version !== Rp.VERSION_APP) { conv.mensajes = []; conv.system = ''; conv.vistos = []; conv.version = Rp.VERSION_APP; }
   conv.cerebro = cerebro();
   if (!conv.system) conv.system = sistema();
-  const antes = conv.mensajes.length;
-  conv.vista.push({ de: 'yo', texto });
-  conv.mensajes.push({ role: 'user', content: [{ type: 'text', text: texto }, { type: 'text', text: `<contexto>\n${contexto(texto)}\n</contexto>` }] });
+  const antes = conv.mensajes.length, vistosAntes = conv.vistos, otros = C.novedades(conv.vista, conv.vistos);
+  const yo = poner({ de: 'yo', texto }), tu = yo.id;
+  const decir = (it) => { poner(it, tu); alPaso(it); };
+  conv.mensajes.push({ role: 'user', content: [{ type: 'text', text: texto }, { type: 'text', text: `<contexto>\n${contexto(texto, otros.texto)}\n</contexto>` }] });
   guardar();
   try {
     for (let vuelta = 0; vuelta < VUELTAS; vuelta++) {
@@ -899,11 +949,11 @@ export async function enviar(texto, { alPaso = () => {}, alEstado = () => {} } =
         conv.uso.salida += r.usage.output_tokens || 0;
       }
       const dicho = r.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
-      if (dicho) { const it = { de: 'aria', texto: dicho, ...(conv.cerebro === 'auto' && r.proveedor ? { por: r.proveedor } : {}) }; conv.vista.push(it); alPaso(it); }
+      if (dicho) decir({ de: 'aria', texto: dicho, ...(conv.cerebro === 'auto' && r.proveedor ? { por: r.proveedor } : {}) });
       guardar();
 
-      if (r.stop_reason === 'refusal') { const it = { de: 'aria', texto: 'Con eso no te puedo ayudar.' }; conv.vista.push(it); alPaso(it); break; }
-      if (r.stop_reason === 'max_tokens') { const it = { de: 'aria', texto: 'Se me fue muy larga la respuesta y se cortó. ¿Me lo pides más corto?' }; conv.vista.push(it); alPaso(it); break; }
+      if (r.stop_reason === 'refusal') { decir({ de: 'aria', texto: 'Con eso no te puedo ayudar.' }); break; }
+      if (r.stop_reason === 'max_tokens') { decir({ de: 'aria', texto: 'Se me fue muy larga la respuesta y se cortó. ¿Me lo pides más corto?' }); break; }
       if (r.stop_reason !== 'tool_use') break;
 
       alEstado('haciendo');
@@ -912,18 +962,21 @@ export async function enviar(texto, { alPaso = () => {}, alEstado = () => {} } =
         let out;
         try { out = EJECUTAR[b.name] ? await EJECUTAR[b.name](b.input || {}) : { error: `No conozco la herramienta ${b.name}` }; }
         catch (e) { out = { error: 'Falló: ' + (e.message || e) }; }
-        if (out.accion) { const it = { de: 'accion', accion: out.accion }; conv.vista.push(it); alPaso(it); }
+        if (out.accion) decir({ de: 'accion', accion: out.accion });
         resultados.push({ type: 'tool_result', tool_use_id: b.id, content: out.error || out.texto, ...(out.error ? { is_error: true } : {}) });
       }
       conv.mensajes.push({ role: 'user', content: resultados });
       guardar();
-      if (vuelta === VUELTAS - 1) { const it = { de: 'aria', texto: 'Me enredé con tantos pasos. ¿Me lo dices de otra forma?' }; conv.vista.push(it); alPaso(it); }
+      if (vuelta === VUELTAS - 1) decir({ de: 'aria', texto: 'Me enredé con tantos pasos. ¿Me lo dices de otra forma?' });
     }
+    conv.vistos = [...conv.vistos, ...otros.ids, ...conv.vista.filter((x) => x.tu === tu).map((x) => x.id)].slice(-400);
+    guardar();
   } catch (e) {
     // si falló a mitad, la conversación vuelve a como estaba antes de este mensaje (lo hecho queda en sus tarjetas)
-    conv.mensajes.length = antes;
-    const it = { de: 'error', texto: e.message || String(e), reintentar: texto };
-    conv.vista.push(it); alPaso(it);
+    conv.mensajes.length = antes; conv.vistos = vistosAntes;
+    // sin respuesta ni nada hecho, la pregunta tampoco sale de aquí (al reintentar quedaría repetida)
+    if (!conv.vista.some((x) => x.tu === tu && x.id !== tu)) yo.solo = 1;
+    decir({ de: 'error', texto: e.message || String(e), reintentar: texto });
     guardar();
   }
   alEstado('reposo');
@@ -1090,7 +1143,8 @@ export async function aprender() {
     let app = [];
     try { const a = JSON.parse(localStorage.getItem(LLAVE_AYER)); if (a?.dia === ayer) app = a.vista || []; } catch {}
     const reloj = await Nube.charlaReloj(ayer);
-    const { texto, deJuan } = Mem.charla(app, reloj || []);
+    // desde la versión 76 la de la nube trae también lo de la app: se junta por id para no leerlo dos veces
+    const { texto, deJuan } = Mem.charla(C.juntar(app, reloj || []), (reloj || []).filter((x) => !x.id));
     if (deJuan < 2) { localStorage.setItem(LLAVE_APRENDIDO, h); return 0; }
     const D = S.get();
     const sabe = [...(D.memoria || []).filter((m) => m.origen !== 'auto'), ...Mem.recientes(D.memoria, 100), ...Mem.alCaso(D.memoria, texto, new Set(Mem.recientes(D.memoria, 100).map((m) => m.id)), 80)];
