@@ -173,6 +173,7 @@ export async function hacer(o, pc = pedir) {
 let num = 0;
 const esperan = new Map();
 window.chrome?.webview?.addEventListener('message', (e) => {
+  if (e.data?.nomina) { alLlegarNomina?.(e.data.nomina); return; }
   if (e.data?.descargas) { traeDescargas?.(e.data.descargas); return; }
   if (e.data?.claves) { if (e.data.nueva) alHaberClave(); else pideClaves?.(e.data.claves); return; }
   const f = esperan.get(e.data?.pc);
@@ -184,6 +185,10 @@ export const clavesPdf = () => new Promise((ok) => { pideClaves = ok; setTimeout
 // Los PDF nuevos de la carpeta Descargas (Descargas.cs), para encontrar el desprendible. También va aparte de las órdenes.
 let traeDescargas = null;
 export const pdfDescargados = (vistos) => new Promise((ok) => { traeDescargas = ok; setTimeout(() => ok([]), 20000); window.chrome.webview.postMessage({ descargas: vistos }); });
+// El comprobante de la página de Alsea (Nomina.cs): se le dice cuáles pagos faltan y él devuelve el texto de la página.
+let alLlegarNomina = null;
+export const alLeerNomina = (f) => { alLlegarNomina = f; };
+export const nominaFalta = (fechas) => window.chrome.webview.postMessage({ nomina_faltan: fechas });
 export const alAgregarClave = (f) => { alHaberClave = f; };
 export const faltaClave = () => window.chrome.webview.postMessage({ falta_clave: 1 });
 export function pedir(accion, datos = {}, espera = 15000) {

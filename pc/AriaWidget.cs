@@ -99,15 +99,20 @@ class Ventana : Form
         Ia.Cambio = delegate { try { BeginInvoke(new Action(delegate { ia.Checked = Ia.Puesta; bandeja.Text = Ia.Puesta ? "Aria" : "Aria · IA del PC apagada"; })); } catch { } };
         menu.Items.Add(ia);
         menu.Items.Add("Contraseñas de los extractos…", null, delegate { Claves.Ventana(Icon); });
+        menu.Items.Add("Traer mi desprendible de Alsea…", null, delegate { TraerNomina(true); });
+        solo.Checked = File.Exists(NOMINA_SOLA); solo.CheckOnClick = true;
+        solo.CheckedChanged += delegate { try { if (solo.Checked) File.WriteAllText(NOMINA_SOLA, "si"); else File.Delete(NOMINA_SOLA); } catch { } };
+        menu.Items.Add(solo);
+        NominaAlsea.Registro = AnotarNomina;
         Claves.Cambio = delegate { MandarClaves(true); }; // hay una nueva: que intente otra vez los que no abrieron
         menu.Items.Add("Abrir la app", null, delegate { AbrirApp(BASE); });
         menu.Items.Add("Recargar", null, delegate { if (web.CoreWebView2 != null) web.CoreWebView2.Navigate(BASE + "#tablero"); });
         menu.Items.Add("Ver u ocultar la ventana", null, delegate { Ver(!seVe); });
         menu.Items.Add("Cerrar Aria", null, delegate { cerrando = true; Close(); });
         bandeja.Icon = Icon; bandeja.Text = Ia.Puesta ? "Aria" : "Aria · IA del PC apagada"; bandeja.ContextMenuStrip = menu; bandeja.Visible = true;
-        Apagado.Avisar = delegate(string t) { try { BeginInvoke(new Action(delegate { avisoClave = false; bandeja.ShowBalloonTip(20000, "Aria", t, ToolTipIcon.Warning); })); } catch { } };
-        bandeja.BalloonTipClicked += delegate { if (avisoClave) { avisoClave = false; Claves.Ventana(Icon); } else Apagado.Cancelar(); };
-        bandeja.BalloonTipClosed += delegate { avisoClave = false; };
+        Apagado.Avisar = delegate(string t) { try { BeginInvoke(new Action(delegate { avisoClave = avisoNomina = false; bandeja.ShowBalloonTip(20000, "Aria", t, ToolTipIcon.Warning); })); } catch { } };
+        bandeja.BalloonTipClicked += delegate { if (avisoClave) { avisoClave = false; Claves.Ventana(Icon); } else if (avisoNomina) { avisoNomina = false; TraerNomina(true); } else if (!avisoListo) Apagado.Cancelar(); avisoListo = false; };
+        bandeja.BalloonTipClosed += delegate { avisoClave = avisoNomina = avisoListo = false; };
         bandeja.DoubleClick += delegate { Hablar(); };
 
         reloj.Interval = 60000; // PhoneBox olvida lo que se le mandó si se reinicia
@@ -137,6 +142,7 @@ class Ventana : Form
         {
             var op = new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required --disable-features=CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows --disable-background-timer-throttling --disable-renderer-backgrounding", "es-CO");
             var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Carpeta, "perfil"), op);
+            entorno = env;
             await web.EnsureCoreWebView2Async(env);
             var c = web.CoreWebView2;
             c.Settings.IsStatusBarEnabled = false;
@@ -155,6 +161,7 @@ class Ventana : Form
                 if (t.StartsWith("{\"claves\":")) MandarClaves(false);
                 else if (t.StartsWith("{\"falta_clave\":")) FaltaClave();
                 else if (t.StartsWith("{\"descargas\":")) MandarDescargas(t);
+                else if (t.StartsWith("{\"nomina_faltan\":")) FaltaNomina(t);
                 else if (t.StartsWith("{\"pc\":")) { if (t.Length < 200000) AlPC(t); } // los textos para la IA son largos
                 else if (t.Length <= 20000) { ultimo = t; AlPanel(); }
             };
@@ -279,11 +286,76 @@ class Ventana : Form
             try { BeginInvoke(new Action(delegate { if (!cerrando && web.CoreWebView2 != null && DeAria(web.CoreWebView2.Source)) web.CoreWebView2.PostWebMessageAsJson(resp); })); } catch { }
         });
     }
+    // El desprendible de la pagina de Alsea (Nomina.cs). Solo lo busca solo si Juan lo uso una vez y salio bien.
+    static readonly string NOMINA_SOLA = Path.Combine(Carpeta, "nomina-sola.txt"), NOMINA_LOG = Path.Combine(Carpeta, "nomina.log");
+    readonly ToolStripMenuItem solo = new ToolStripMenuItem("Traer el desprendible solo cada quincena");
+    CoreWebView2Environment entorno; NominaAlsea alsea; string[] nominaFaltan = new string[0];
+    DateTime buscoNomina = DateTime.MinValue, pidioEntrar = DateTime.MinValue; bool avisoNomina, avisoListo;
+    void FaltaNomina(string t)
+    {
+        try
+        {
+            var xs = new List<string>();
+            foreach (var x in (System.Collections.ArrayList)json.Deserialize<Dictionary<string, object>>(t)["nomina_faltan"]) xs.Add(Convert.ToString(x));
+            nominaFaltan = xs.ToArray();
+        }
+        catch (Exception ex) { Anotar(ex); return; }
+        if (nominaFaltan.Length > 0 && solo.Checked && (DateTime.Now - buscoNomina).TotalHours > 6) TraerNomina(false);
+    }
+    void TraerNomina(bool aLaVista)
+    {
+        if (cerrando || entorno == null) return;
+        if (alsea != null) { if (aLaVista) alsea.Activate(); return; }
+        DateTime dia;
+        if (nominaFaltan.Length == 0 || !DateTime.TryParseExact(nominaFaltan[nominaFaltan.Length - 1], "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out dia))
+        {
+            var h = DateTime.Today; // el ultimo dia de pago
+            dia = h.Day >= 30 ? new DateTime(h.Year, h.Month, 30) : h.Day >= 15 ? new DateTime(h.Year, h.Month, 15) : new DateTime(h.Year, h.Month, 1).AddDays(-1);
+        }
+        buscoNomina = DateTime.Now;
+        AnotarNomina("--- " + dia.ToString("yyyy-MM-dd") + (aLaVista ? " (lo pidio Juan)" : ""));
+        alsea = new NominaAlsea(entorno, dia, aLaVista) { Icon = Icon };
+        alsea.FormClosed += delegate { alsea = null; };
+        alsea.Listo = delegate(string texto)
+        {
+            if (!cerrando && DeAria(web.CoreWebView2.Source)) web.CoreWebView2.PostWebMessageAsJson(json.Serialize(new { nomina = texto }));
+            if (!aLaVista) return;
+            solo.Checked = true;
+            avisoClave = avisoNomina = false; avisoListo = true;
+            bandeja.ShowBalloonTip(15000, "Aria", "Listo, ya tengo tu desprendible. De ahora en adelante lo busco solo cada quincena.", ToolTipIcon.Info);
+        };
+        alsea.Fallo = delegate(string por)
+        {
+            if (por == "entrar")
+            {
+                if ((DateTime.Now - pidioEntrar).TotalHours < 20) return;
+                pidioEntrar = DateTime.Now; avisoNomina = true; avisoClave = avisoListo = false;
+                bandeja.ShowBalloonTip(20000, "Aria", "Para traer tu desprendible, Microsoft pide que entres otra vez. Toca aquí.", ToolTipIcon.Info);
+            }
+            else if (aLaVista && por != "cerrada")
+            {
+                avisoClave = avisoNomina = false; avisoListo = true;
+                bandeja.ShowBalloonTip(15000, "Aria", por == "falta" ? "Ese desprendible todavía no sale en la página de Alsea." : "No pude llegar al desprendible. Intenta otra vez en un rato.", ToolTipIcon.Warning);
+            }
+        };
+        alsea.Show();
+    }
+    static void AnotarNomina(string s)
+    {
+        try
+        {
+            var l = new List<string>(File.Exists(NOMINA_LOG) ? File.ReadAllLines(NOMINA_LOG) : new string[0]);
+            l.Add(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss ") + s);
+            if (l.Count > 200) l.RemoveRange(0, l.Count - 200);
+            File.WriteAllLines(NOMINA_LOG, l);
+        }
+        catch { }
+    }
     bool avisoClave; DateTime pidioClave = DateTime.MinValue;
     void FaltaClave()
     {
         if ((DateTime.Now - pidioClave).TotalHours < 12) return; // una o dos veces al dia, no cada vuelta
-        pidioClave = DateTime.Now; avisoClave = true;
+        pidioClave = DateTime.Now; avisoClave = true; avisoNomina = avisoListo = false;
         bandeja.ShowBalloonTip(20000, "Aria", "Llegó un extracto y no lo pude abrir. Toca aquí para escribir la contraseña del PDF.", ToolTipIcon.Info);
     }
 

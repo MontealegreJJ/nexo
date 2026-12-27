@@ -322,7 +322,10 @@ export function cajaPorBolsillo(D, per = hoy().slice(0, 7)) {
   const mover = (id, v) => { b[id in b ? id : 'bbva'] += Number(v) || 0; };
   const nomina = D.ajustes?.bolsilloNomina || 'bbva';
   const movs = D.movimientos.filter((m) => !m.previa && enMes(m.fecha));
-  const desp = (D.desprendibles || []).filter((d) => enMes(d.fechaPago));
+  // Un desprendible que llega tarde (ya se había cuadrado ese bolsillo después del pago) no suma: esa plata ya estaba en el cuadre
+  const cuadres = D.movimientos.filter((m) => m.ajuste && m.metodo !== 'tarjeta' && bolsilloDe(m) === nomina);
+  const yaCuadrado = (d) => cuadres.some((m) => m.fecha > d.fechaPago && (m.creado || 0) < (d.creado || 0));
+  const desp = (D.desprendibles || []).filter((d) => enMes(d.fechaPago) && !yaCuadrado(d));
   const hayDesp = desp.length > 0;
   for (const d of desp) mover(nomina, d.neto || 0);
   for (const m of movs) {

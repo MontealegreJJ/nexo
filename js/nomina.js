@@ -561,6 +561,8 @@ export function novedades(D, d) {
 // Pagos que ya debieron llegar y todavía no tienen desprendible
 // ---------- desprendibles que Juan descarga en el PC ----------
 const ES_NOMINA = /comprobante (?:de )?(?:pago (?:de )?)?n[oó]mina|desprendible de (?:pago|n[oó]mina)/i;
+/** El texto de la página del comprobante → renglones como los del PDF */
+export const renglones = (t) => String(t).split('\n').map((l) => l.replace(/\u00a0/g, ' ').replace(/\s*\t[\s\t]*/g, '   ').trim()).filter(Boolean);
 /** Un PDF de Descargas ya leído: null si no es un desprendible o ya está; { reg } para guardarlo; { dudoso } si no cuadra. */
 export function deDescarga(D, lineas) {
   if (!lineas.length || !(esKactus(lineas) || ES_NOMINA.test(lineas.join('\n')))) return null;

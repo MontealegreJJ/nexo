@@ -15,7 +15,7 @@ import { APARATOS } from './charla.js';
 import { revisarGasto } from './gastos.js';
 import { iniciarCosmos, PLANETAS } from './cosmos.js';
 import * as Tab from './tablero.js';
-import { pedir as pedirPC, atender as atenderPC, clavesPdf, alAgregarClave, faltaClave, pdfDescargados } from './pc.js';
+import { pedir as pedirPC, atender as atenderPC, clavesPdf, alAgregarClave, faltaClave, pdfDescargados, alLeerNomina, nominaFalta } from './pc.js';
 import { TEMAS, ponerTema, esColor, tono, alCambiarTema } from './temas.js';
 import * as Menu from './menu.js';
 import * as Dm from './domicilios.js';
@@ -3491,17 +3491,23 @@ async function leerDescargas(hayClaveNueva = false) {
       try { lineas = await N.lineasDePdf(Uint8Array.from(atob(f.datos), (c) => c.charCodeAt(0)).buffer, () => claves[i++] ?? null, { paginas: 2, intentos: claves.length + 1 }); }
       catch (e) { if (/fetch|import|network|worker/i.test(e.message || '')) return; /* sin internet para el lector: a la próxima */ vistos[f.id] = /clave/i.test(e.message || '') ? 'clave' : 'no'; continue; }
       finally { localStorage.setItem(LLAVE_DESCARGAS, JSON.stringify(vistos)); }
-      let r = N.deDescarga(S.get(), lineas);
-      if (r) { await Nube.sincronizar(); r = N.deDescarga(S.get(), lineas); } // tal vez ya lo subió desde el celular
-      vistos[f.id] = r ? 'si' : 'no'; localStorage.setItem(LLAVE_DESCARGAS, JSON.stringify(vistos));
-      if (!r) continue;
-      if (!r.reg) { await Nube.avisarme({ titulo: 'No pude leer bien el desprendible', texto: 'Descargaste uno, pero los valores no me cuadran. Súbelo en Nómina y lo revisas conmigo.', url: '#nomina' }); continue; }
-      const d = S.guardarDesprendible(r.reg);
-      await Nube.sincronizar();
-      if (Date.now() - Date.parse(d.fechaPago) < 25 * 864e5) await Nube.avisarme({ ...N.avisoDesprendible(S.get(), d), url: '#nomina' });
+      vistos[f.id] = N.deDescarga(S.get(), lineas) ? 'si' : 'no'; localStorage.setItem(LLAVE_DESCARGAS, JSON.stringify(vistos));
+      await guardarNomina(lineas);
     }
   } finally { mirandoDescargas = false; }
+  nominaFalta(N.pagosPendientes(S.get()).map((p) => p.fecha)); // si Juan lo dejó puesto, el programa lo trae de la página de Alsea
 }
+async function guardarNomina(lineas) {
+  if (!N.deDescarga(S.get(), lineas)) return;
+  await Nube.sincronizar(); // tal vez ya lo subió desde el celular
+  const r = N.deDescarga(S.get(), lineas);
+  if (!r) return;
+  if (!r.reg) { await Nube.avisarme({ titulo: 'No pude leer bien el desprendible', texto: 'Los valores no me cuadran. Súbelo en Nómina y lo revisas conmigo.', url: '#nomina' }); return; }
+  const d = S.guardarDesprendible(r.reg);
+  await Nube.sincronizar();
+  if (Date.now() - Date.parse(d.fechaPago) < 25 * 864e5) await Nube.avisarme({ ...N.avisoDesprendible(S.get(), d), url: '#nomina' });
+}
+if (enWidgetPC) alLeerNomina((t) => guardarNomina(N.renglones(t)).catch((e) => console.error('nomina', e)));
 if (enWidgetPC) alAgregarClave(() => { leerExtractos().catch((e) => console.error('extractos', e)); leerDescargas(true).catch((e) => console.error('descargas', e)); });
 const vExtracto = (id) => (extractos.filas || !Nube.estado.usuario ? ExV.htmlExtracto(S.get(), (extractos.filas || []).find((f) => f.id === id)) : `<a class="volver" href="#correo">${ic('atras')} Correo</a><section class="card"><p class="muted">Cargando el extracto…</p></section>`);
 montar.extracto = (id) => {
