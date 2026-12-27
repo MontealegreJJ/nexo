@@ -261,7 +261,10 @@ Deno.serve(async (req) => {
     if (v) { acciones.push({ id: c.id, accion: v.accion === 'recuperado' ? 'nada' : v.accion, tipo: v.tipo }); continue; }
     const k = porId.get(c.id);
     if (!k) continue; // la IA no lo devolvió: se queda sin etiqueta y vuelve en la próxima vuelta
-    const tipo = ['importante', 'extracto', 'factura', 'basura', 'normal'].includes(k.tipo) ? k.tipo : 'normal';
+    let tipo = ['importante', 'extracto', 'factura', 'basura', 'normal'].includes(k.tipo) ? k.tipo : 'normal';
+    // la IA del PC confunde los recibos de pago con extractos (27 dic): si el correo no lo dice, no es
+    const dice = `${c.asunto} ${c.texto || ''}`;
+    if (tipo === 'extracto' && !/extracto|estado de (tu |su )?cuenta|statement/i.test(dice)) tipo = /recibo|receipt|comprobante|pagaste|recibimos tu pago/i.test(dice) ? 'normal' : 'factura';
     const pdf = (c.adjuntos || []).some((a) => /\.pdf$/i.test(a));
     const protegido = !!c.conocido || pdf || PROTEGIDO.test(`${c.asunto} ${String(c.texto || '').slice(0, 400)}`);
     let accion = 'nada';

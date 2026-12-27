@@ -68,11 +68,11 @@ function bogota(ls) {
 }
 const RE_BBVA = /^(\d{8}) \d{4,8} (.+?) (?:([\d.]*\d) (\d\d) DE (\d\d) (-?[\d,.]+) .*|- ?([\d,.]+))$/;
 function bbva(ls) {
-  const r = { banco: 'bbva', movs: [], total: null, minimo: null, corte: null, limite: null, dudas: 0 }, fs = [];
+  const r = { banco: 'bbva', movs: [], total: null, minimo: null, corte: null, limite: null, dudas: 0, raros: [] }, fs = [];
   for (const l of ls) {
     const m = l.match(RE_BBVA);
     if (m) { r.movs.push(m[7] ? mov(leerFecha(m[1]), m[2], -valor(m[7])) : mov(leerFecha(m[1]), m[2], valor(m[6]), m[4], m[5], Number(m[3]))); continue; }
-    if (/^\d{8} \d{4,8} \S/.test(l)) r.dudas++; // en dólares, por ejemplo
+    if (/^\d{8} \d{4,8} \S/.test(l)) { r.dudas++; r.raros.push(l); } // en dólares, por ejemplo
     else if (/^\d\d-\d\d-\d{4}$/.test(l)) fs.push(leerFecha(l));
   }
   const o = fs.filter(Boolean).sort();
@@ -92,7 +92,7 @@ const POR_PARTE = 30;
 const RE_FECHA = /\b(?:20\d\d[-/]\d\d[-/]\d\d|\d\d?[-/]\d\d?(?:[-/](?:20)?\d\d)?|20\d{6}|\d\d?(?: de |[-/ ])[a-z]{3,10}\.?(?:(?: del? |[-/ ])20\d\d)?|[a-z]{3} \d\d?,? 20\d\d)\b/;
 const pegado = (t) => sinTildes(t).replace(/[\s$]/g, '');
 async function conIA(ls, pensar) {
-  const r = { banco: null, movs: [], total: null, minimo: null, corte: null, limite: null, dudas: 0 }, crudos = [];
+  const r = { banco: null, movs: [], total: null, minimo: null, corte: null, limite: null, dudas: 0, raros: [] }, crudos = [];
   const utiles = ls.filter((l) => /\d|extracto/i.test(l)), todo = pegado(utiles.join(' '));
   const esta = (t) => { const p = pegado(t || ''); return p.length > 1 && todo.includes(p); };
   for (let i = 0; i < utiles.length; i += POR_PARTE) {
@@ -113,12 +113,15 @@ async function conIA(ls, pensar) {
     // el renglón del PDF de donde salió: su fecha manda sobre la que copió la IA
     const i = libres.findIndex((x) => x.f && pv && pd.length > 2 && x.p.includes(pv) && x.p.includes(pd));
     const f = i >= 0 ? libres.splice(i, 1)[0].f : esta(c.fecha) && esta(c.valor) ? leerFecha(c.fecha, ref) : null;
-    if (!v || !f) { r.dudas++; continue; }
+    if (!v || !f) { r.dudas++; r.raros.push(junta(`${c.fecha} ${c.descripcion} ${c.valor}`)); continue; }
     const q = String(c.cuota || '').match(/(\d+)\s*(?:\/|de)\s*(\d+)/i);
     r.movs.push(mov(f, c.descripcion || '', v, q?.[1], q?.[2]));
   }
   // renglones que empiezan con fecha y traen plata, pero la IA no devolvió
-  if (r.movs.length) r.dudas = Math.max(r.dudas, libres.filter((x) => x.f && sinTildes(x.l).search(RE_FECHA) === 0 && /\d[.,]\d{3}\b/.test(x.l) && !r.movs.some((m) => x.p.includes(pegado(m.desc).slice(0, 14)))).length);
+  const sobran = libres.filter((x) => x.f && sinTildes(x.l).search(RE_FECHA) === 0 && /\d[.,]\d{3}\b/.test(x.l) && !r.movs.some((m) => x.p.includes(pegado(m.desc).slice(0, 14)))).map((x) => x.l);
+  if (sobran.length) r.raros = sobran; // el renglón completo del PDF dice más que lo que copió la IA
+  r.dudas = Math.max(r.dudas, sobran.length);
+  r.raros = r.raros.slice(0, 12).map((l) => l.slice(0, 160));
   return r;
 }
 
