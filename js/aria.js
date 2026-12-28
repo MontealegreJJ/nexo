@@ -5,6 +5,7 @@
 import { esSaludo } from './saludo.js';
 import * as Ap from './aparatos.js';
 import { pideCobros } from './cobros.js';
+import * as Ps from './pasos.js';
 import * as S from './store.js';
 import * as F from './finanzas.js';
 import * as T from './tiempo.js';
@@ -150,6 +151,7 @@ Cómo trabajas:
 - Si dice cuánto debe de verdad una tarjeta según el banco ("la Daviplata debe 2.904.209"), usas cuadrar_tarjeta; no anotes gastos ni pagos para eso.
 - Si te pide revisar, verificar o buscar si algo está anotado, usas buscar_movimientos y le cuentas qué hay. No anotas nada a menos que él te lo pida después. Si anotar_movimiento te avisa que ya hay uno igual, se lo dices y no insistes.
 - Si dice "recuérdame…", usas crear_recordatorio con fecha y hora de Colombia. Si no dice la hora, le preguntas. "A las 12" dicho en la tarde o en la noche es la medianoche que viene: fecha del día siguiente, hora 00:00. Si dice "esta noche" y ya pasaron las 8 p. m., le preguntas la hora.
+- Si tiene un trabajo, parcial o entrega con fecha, usas crear_tarea con los pasos que tú le propones, y le dices en una frase cuántos pasos y horas son y cuándo empieza; no le leas la lista si no la pide. Si terminó una parte, cambiar_agenda con paso.
 - Si le cambia algo del día (el turno, a qué hora sale, una cita que se mueve o se cancela, algo que ya hizo o que hoy no va a hacer), usas cambiar_agenda y le cuentas qué se movió, con lo que diga la herramienta. Si la herramienta pregunta algo, se lo preguntas. Lo que él te pide lo haces de una; lo que se te ocurre a ti solo lo propones. Nunca le propones quitarle sueño.
 - Para mensajes de WhatsApp, preparas el texto con mensaje_whatsapp. Tú no lo puedes enviar: él toca el botón.
 - Si dice que quiere comprarse algo, lo anotas con agregar_deseo (no es un gasto todavía). Cuando lo compre, ahí sí anotar_movimiento.
@@ -333,11 +335,11 @@ export const HERRAMIENTAS = [
   },
   {
     name: 'crear_tarea',
-    description: 'Agrega una tarea o entrega con fecha límite. El planeador le reparte el tiempo en la semana.',
+    description: 'Agrega un trabajo, parcial, tarea o entrega con fecha límite, partido en pasos. El planeador los reparte en sus huecos libres antes de la entrega.',
     input_schema: {
       type: 'object',
-      properties: { titulo: { type: 'string' }, entrega: FECHA, dificultad: { type: 'integer', enum: [1, 2, 3], description: '1 fácil (~2 h), 2 media (~5 h), 3 difícil (~10 h)' }, horas: { type: 'number', description: 'Horas que cree que necesita, si lo dijo' }, desde: { type: 'string', description: 'AAAA-MM-DD desde cuándo se puede trabajar, si no es ya' } },
-      required: ['titulo', 'entrega'],
+      properties: { titulo: { type: 'string' }, entrega: FECHA, dificultad: { type: 'integer', enum: [1, 2, 3], description: '1 fácil (~2 h), 2 media (~5 h), 3 difícil (~10 h)' }, horas: { type: 'number', description: 'Horas que cree que necesita, si lo dijo' }, desde: { type: 'string', description: 'AAAA-MM-DD desde cuándo se puede trabajar, si no es ya' }, pasos: Ps.PASOS },
+      required: ['titulo', 'entrega', 'pasos'],
     },
   },
   {
@@ -358,11 +360,13 @@ export const HERRAMIENTAS = [
 - saltar: ese día no hace algo del plan (que: picap, ejercicio, estudio, proyecto, juegos o el nombre de la tarea).
 - hecho: ya hizo algo (que, y si lo dijo ini y fin).
 - entregada: ya entregó o terminó una tarea (que).
+- paso: terminó una parte de un trabajo, no todo (que: el trabajo; paso: cuál, con sus palabras; sin paso es el que toca).
+- partir: divide un trabajo que ya está en pasos, o le cambia los pasos o las horas (que, y pasos u horas).
 - mover: pasa una cita, tarea o recordatorio a otro día u hora (que, fecha, ini).
 - cancelar: quita una cita, tarea o recordatorio (que). Si es de todas las semanas: fecha para una sola, o todas=true.`,
     input_schema: {
       type: 'object',
-      properties: { accion: { type: 'string', enum: ['turno', 'sin_turno', 'salida', 'saltar', 'hecho', 'entregada', 'mover', 'cancelar'] }, que: { type: 'string', description: 'De qué habla, con sus palabras' }, fecha: FECHA, ini: { type: 'string', description: 'HH:MM en 24 horas' }, fin: { type: 'string', description: 'HH:MM en 24 horas' }, todas: { type: 'boolean' } },
+      properties: { accion: { type: 'string', enum: ['turno', 'sin_turno', 'salida', 'saltar', 'hecho', 'entregada', 'paso', 'partir', 'mover', 'cancelar'] }, paso: { type: 'string' }, pasos: Ps.PASOS, horas: { type: 'number', description: 'Horas en total, si las dijo' }, que: { type: 'string', description: 'De qué habla, con sus palabras' }, fecha: FECHA, ini: { type: 'string', description: 'HH:MM en 24 horas' }, fin: { type: 'string', description: 'HH:MM en 24 horas' }, todas: { type: 'boolean' } },
       required: ['accion'],
     },
   },
@@ -738,10 +742,7 @@ export const EJECUTAR = {
     };
   },
 
-  crear_tarea(i) {
-    const t = S.guardarTarea({ titulo: i.titulo, entrega: fechaOk(i.entrega), dificultad: [1, 2, 3].includes(i.dificultad) ? i.dificultad : 2, horas: Number(i.horas) || null, desde: i.desde && /^\d{4}-\d{2}-\d{2}$/.test(i.desde) ? i.desde : null, hecha: false, nota: '' });
-    return { texto: `Tarea "${t.titulo}" agregada con entrega el ${fechaBonita(t.entrega, { dia: true })}. El planeador ya le reparte el tiempo.`, accion: { tipo: 'tarea', id: t.id, titulo: 'Tarea', detalle: `${t.titulo} · entrega ${fechaBonita(t.entrega, { dia: true })}` } };
-  },
+  crear_tarea(i) { return EJECUTAR.cambiar_agenda({ ...i, accion: 'trabajo' }); },
 
   crear_evento(i) {
     const ini = horaOk(i.ini), fin = horaOk(i.fin);
@@ -753,7 +754,7 @@ export const EJECUTAR = {
   cambiar_agenda(i) {
     const D = S.get(), r = G.ordenar(D, i);
     if (r.error) return { error: r.error };
-    const movio = G.queSeMovio(D, r.D2);
+    const movio = r.nuevo ? [] : G.queSeMovio(D, r.D2);
     S.ponerCambios(r.cambios);
     Nube.sincronizar();
     return { texto: `Listo, ${r.hecho}${r.hecho.endsWith('.') ? '' : '.'}${movio.length ? ' ' + G.juntar(movio) : ''}`, accion: { tipo: 'agenda', cambios: r.cambios, titulo: 'Tu agenda', detalle: r.hecho.charAt(0).toUpperCase() + r.hecho.slice(1) } };
@@ -1135,6 +1136,20 @@ export function callar() {
 }
 // voces de la cuenta de ElevenLabs (para Ajustes)
 export const vocesEleven = () => Nube.voz({ listar: true });
+
+// ---------- partir un trabajo en pasos ----------
+/** { pasos, ia } · ia = false: los de siempre (sin internet, en modo básico o si la IA no contestó) */
+export async function partir(t) {
+  const horas = Number(t.horas) || null;
+  if (cerebro() !== 'basico' && Nube.estado.usuario && navigator.onLine !== false) {
+    try {
+      const r = await Nube.aria({ proveedor: 'auto', system: Ps.SISTEMA_PASOS, tools: [], messages: [{ role: 'user', content: [{ type: 'text', text: Ps.pedido(t) }] }] }, { tiempo: 25000 });
+      const pasos = Ps.limpiar(Ps.leer((r.content || []).filter((b) => b.type === 'text').map((b) => b.text).join(' ')), { horas, antes: t.pasos || [] });
+      if (pasos.length) return { pasos, ia: true };
+    } catch (e) { console.warn('No pude partir el trabajo:', e?.message || e); }
+  }
+  return { pasos: Ps.plantilla(t.titulo, horas || T.HORAS_DIFICULTAD[t.dificultad || 2]), ia: false };
+}
 
 // ---------- aprender de Juan (una vez al día, con la charla de ayer) ----------
 let aprendiendo = false;

@@ -1,5 +1,6 @@
 // Datos de la app: se guardan en este dispositivo (localStorage).
 // Fase 3: sincronizar con Supabase sin cambiar la forma de los datos.
+import { actual as pasoActual } from './pasos.js';
 import { uid, hoy } from './util.js';
 
 const KEY = 'nexo.datos.v1';
@@ -330,7 +331,8 @@ export function guardarTarea(t) { if (!t.creado) t.creado = Date.now(); return u
 export const borrarTarea = (id) => { datos.hechos = (datos.hechos || []).filter((h) => h.tareaId !== id); quitar('tareas', id); };
 export const guardarEvento = (e) => upsert('eventos', e);
 export const borrarEvento = (id) => quitar('eventos', id);
-export const marcarHecho = (h) => upsert('hechos', { ...h });
+// un rato de un trabajo con pasos queda en el paso que tocaba (js/pasos.js)
+export const marcarHecho = (h) => { const paso = h.paso || (h.tareaId && !h.salto ? pasoActual((datos.tareas || []).find((t) => t.id === h.tareaId))?.id : null); return upsert('hechos', { ...h, ...(paso ? { paso } : {}) }); };
 export const guardarRecordatorio = (r) => upsert('recordatorios', { hecho: false, ...r });
 export const borrarRecordatorio = (id) => quitar('recordatorios', id);
 export const guardarMemoria = (m) => upsert('memoria', { creado: Date.now(), ...m });

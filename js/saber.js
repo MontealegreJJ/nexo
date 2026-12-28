@@ -2,6 +2,7 @@
 // Solo cuentas con los datos (D): sin pantalla, sin red y sin guardar nada. La app lo usa en aria.js y la función "reloj"
 // lo lleva empaquetado en app.js (armar-app.sh). Lo que Aria aprenda a consultar se agrega AQUÍ, para que lo sepa en todas partes.
 export { BREVE, HABLA } from './habla.js';
+import * as Ps from './pasos.js';
 import * as F from './finanzas.js';
 import * as T from './tiempo.js';
 import * as G from './agenda.js';
@@ -97,7 +98,7 @@ export function verDia(D, f) {
   const conHorario = (D.turnos || []).some((t) => T.lunesDe(t.fecha) === T.lunesDe(f));
   const bloques = (d?.bloques || []).filter((x) => x.tipo !== 'libre' && !x.antes).map((x) => `${T.rango(x.ia, x.ib)} ${nomBloque(x)}${x.lleva ? ` (lleva ${x.lleva})` : ''}${x.hecho ? ' (hecho)' : ''}`);
   const recs = (D.recordatorios || []).filter((r) => !r.hecho && r.fecha === f).map((r) => `${T.hora12(T.hm(r.hora))} recordatorio: ${r.texto}`);
-  const tareas = (D.tareas || []).filter((t) => !t.hecha && t.entrega && t.entrega >= f).sort((a, b) => a.entrega.localeCompare(b.entrega)).slice(0, 4).map((t) => `${t.titulo} (entrega ${fechaBonita(t.entrega, { dia: true })})`);
+  const tareas = (D.tareas || []).filter((t) => !t.hecha && t.entrega && t.entrega >= f).sort((a, b) => a.entrega.localeCompare(b.entrega)).slice(0, 4).map((t) => `${t.titulo} (entrega ${fechaBonita(t.entrega, { dia: true })}${Ps.tiene(t) ? `; va en ${Ps.estado(t, D.hechos)}` : ''})`);
   return { texto: [
     `${DIAS[new Date(f + 'T12:00').getDay()]} ${fechaBonita(f)}:`,
     conHorario ? '' : "Ojo: esa semana aún no tiene el horario de Domino's cargado.",

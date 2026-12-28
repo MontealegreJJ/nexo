@@ -173,8 +173,8 @@ const HERRAMIENTAS: Herr[] = [
     input_schema: { type: 'object', properties: { texto: { type: 'string', description: 'Palabras de la nota o categoría' }, monto: { type: 'number' }, fecha: FECHA, tarjeta: { type: 'string' }, id: { type: 'string', description: 'El id que devolvió la primera llamada' }, confirmado: { type: 'boolean' } } } },
   { name: 'crear_recordatorio', description: 'Programa un aviso al celular de Juan a una fecha y hora exactas (llega con hasta 5 minutos de diferencia).',
     input_schema: { type: 'object', properties: { texto: { type: 'string', description: 'Lo que hay que recordarle, en segunda persona ("Llamar a Mabel")' }, fecha: FECHA, hora: { type: 'string', description: 'HH:MM en 24 horas' } }, required: ['texto', 'fecha', 'hora'] } },
-  { name: 'crear_tarea', description: 'Agrega una tarea o entrega con fecha límite.',
-    input_schema: { type: 'object', properties: { titulo: { type: 'string' }, entrega: FECHA, dificultad: { type: 'integer', enum: [1, 2, 3], description: '1 fácil, 2 media, 3 difícil' }, horas: { type: 'number' } }, required: ['titulo', 'entrega'] } },
+  { name: 'crear_tarea', description: 'Agrega un trabajo, parcial, tarea o entrega con fecha límite, partido en pasos. El planeador los reparte en sus huecos libres.',
+    input_schema: { type: 'object', properties: { titulo: { type: 'string' }, entrega: FECHA, dificultad: { type: 'integer', enum: [1, 2, 3], description: '1 fácil, 2 media, 3 difícil' }, horas: { type: 'number' }, pasos: U.PASOS }, required: ['titulo', 'entrega', 'pasos'] } },
   { name: 'cambiar_agenda', description: `Cambia la agenda de Juan y reacomoda la semana. Acciones:
 - turno: pone o cambia el turno de Domino's de un día (fecha, ini, fin). "Me cambiaron el turno del viernes, de 7 a 11".
 - sin_turno: ese día no trabaja (fecha).
@@ -182,9 +182,11 @@ const HERRAMIENTAS: Herr[] = [
 - saltar: ese día no hace algo del plan (que: picap, ejercicio, estudio, proyecto, juegos o el nombre de la tarea).
 - hecho: ya hizo algo (que, y si lo dijo ini y fin).
 - entregada: ya entregó o terminó una tarea (que).
+- paso: terminó una parte de un trabajo, no todo (que: el trabajo; paso: cuál; sin paso es el que toca).
+- partir: divide en pasos un trabajo que ya está, o le cambia los pasos o las horas (que, y pasos u horas).
 - mover: pasa una cita, tarea o recordatorio a otro día u hora (que, fecha, ini).
 - cancelar: quita una cita, tarea o recordatorio (que). Si es de todas las semanas: fecha para una sola, o todas=true.`,
-    input_schema: { type: 'object', properties: { accion: { type: 'string', enum: ['turno', 'sin_turno', 'salida', 'saltar', 'hecho', 'entregada', 'mover', 'cancelar'] }, que: { type: 'string', description: 'De qué habla, con sus palabras' }, fecha: FECHA, ini: { type: 'string', description: 'HH:MM en 24 horas' }, fin: { type: 'string', description: 'HH:MM en 24 horas' }, todas: { type: 'boolean' } }, required: ['accion'] } },
+    input_schema: { type: 'object', properties: { accion: { type: 'string', enum: ['turno', 'sin_turno', 'salida', 'saltar', 'hecho', 'entregada', 'paso', 'partir', 'mover', 'cancelar'] }, paso: { type: 'string' }, pasos: U.PASOS, horas: { type: 'number' }, que: { type: 'string', description: 'De qué habla, con sus palabras' }, fecha: FECHA, ini: { type: 'string', description: 'HH:MM en 24 horas' }, fin: { type: 'string', description: 'HH:MM en 24 horas' }, todas: { type: 'boolean' } }, required: ['accion'] } },
   { name: 'anotar_moto', description: 'Anota algo de la moto de Juan (Pulsar N160): el kilometraje, un mantenimiento que ya hizo o cuándo se vence un papel. Si dice cuánto le costó, además usa anotar_movimiento con categoría moto.',
     input_schema: { type: 'object', properties: { que: { type: 'string', enum: ['km', ...COSAS_MOTO, 'otro'], description: 'km = solo el kilometraje; aceite incluye su filtro; aire = filtro de aire; servicio = revisión general; arrastre = kit de arrastre; otro = lo demás, explicado en nota' }, km: { type: 'number', description: 'Kilometraje en ese momento, si lo dijo' }, fecha: FECHA, vence: { type: 'string', description: 'AAAA-MM-DD en que se vence el SOAT, la tecnomecánica o el impuesto, si lo dijo' }, monto: { type: 'number' }, nota: { type: 'string' } }, required: ['que'] } },
   { name: 'buscar_internet', description: 'Busca en internet (Google) y trae la respuesta con sus fuentes: noticias, precios, resultados, horarios de sitios, trámites, datos que cambian o que no sabes con seguridad. No sirve para los datos de Juan (plata, agenda, moto): esos tienen sus herramientas. Si Juan pide ABRIR una búsqueda en el PC o en el celular, no es esta.', input_schema: { type: 'object', properties: { pregunta: { type: 'string', description: 'Qué buscar, completo y claro. Nunca pongas datos personales de Juan (nombre, saldos, dirección).' } }, required: ['pregunta'] } },
@@ -433,14 +435,11 @@ const EJECUTAR: Record<string, (c: Ctx, i: any) => Promise<Salida>> = {
     return { texto: `Listo: recordatorio "${texto}" ${fecha === hoy() ? 'hoy' : 'el ' + fechaBonita(fecha)} a las ${hora12(hora)}. Le llega como aviso al celular.`, accion: { titulo: 'Recordatorio', detalle: `${fecha === hoy() ? 'Hoy' : fechaBonita(fecha)} · ${hora12(hora)} · ${texto}` } };
   },
 
-  async crear_tarea(c, i) {
-    const t = await agregar(c, 'tareas', { titulo: String(i.titulo || 'Tarea'), entrega: fechaOk(i.entrega), dificultad: [1, 2, 3].includes(i.dificultad) ? i.dificultad : 2, horas: Number(i.horas) || null, desde: null, hecha: false, nota: '', creado: Date.now() });
-    return { texto: `Tarea "${t.titulo}" agregada con entrega el ${fechaBonita(String(t.entrega))}.`, accion: { titulo: 'Tarea', detalle: `${t.titulo} · ${fechaBonita(String(t.entrega))}` } };
-  },
+  crear_tarea: (c, i) => EJECUTAR.cambiar_agenda(c, { ...i, accion: 'trabajo' }),
 
   async cambiar_agenda(c, i) {
     const D = limpio(c.D);
-    const r = calc(() => { const x = G.ordenar(D, i) as any; return x.error ? x : { ...x, movio: G.queSeMovio(D, x.D2, { max: 2 }) }; }) as any;
+    const r = calc(() => { const x = G.ordenar(D, i) as any; return x.error ? x : { ...x, movio: x.nuevo ? [] : G.queSeMovio(D, x.D2, { max: 2 }) }; }) as any;
     if (r.error) return { error: r.error };
     await guardarCambios(c, r.cambios);
     return { texto: `Listo, ${r.hecho}${r.hecho.endsWith('.') ? '' : '.'}${r.movio.length ? ' ' + G.juntar(r.movio) : ''}`, accion: { titulo: 'Tu agenda', detalle: r.hecho.charAt(0).toUpperCase() + r.hecho.slice(1) } };
@@ -642,6 +641,7 @@ Cómo trabajas:
 - Si pregunta por su correo, ver_correo. Si quiere comprarse algo, agregar_deseo; si pregunta qué quería comprar, ver_deseos.
 - Si pregunta por lo que cuestas tú, los tokens, la API o la voz, eso viene en el <contexto>: se lo dices con cifras y opinas con su plata en la mano.
 - "Recuérdame…": crear_recordatorio con fecha y hora de Colombia; si no dice la hora, pregúntala. "A las 12" dicho en la tarde o la noche es la medianoche que viene: fecha del día siguiente, hora 00:00. Si dice "esta noche" y ya son más de las 8 p. m., pregunta la hora.
+- Si tiene un trabajo, parcial o entrega con fecha, crear_tarea con los pasos que tú propones, y le dices en una frase cuántos pasos y horas son y cuándo empieza; no leas la lista si no la pide. Si terminó una parte, cambiar_agenda con paso.
 - Si le cambia algo del día (el turno, a qué hora sale, una cita que se mueve o cancela, algo que ya hizo o que hoy no hará), usas cambiar_agenda y le cuentas en una frase qué se movió. Si la herramienta pregunta algo, se lo preguntas. Nunca le propones quitarle sueño.
 - Si algo de la app, del reloj o tuyo está fallando, usas reportar_falla.
 - Plata en pesos ($25.000) y horas en formato de 12 horas (7:30 p. m.). Nunca pides ni guardas contraseñas ni claves. No das asesoría de inversiones.

@@ -6,6 +6,7 @@ import { sugerencia } from './agenda.js';
 import { avisosMoto } from './moto.js';
 import { avisosNomina } from './nomina.js';
 import { avisosHoras, festivo } from './horas.js';
+import * as Ps from './pasos.js';
 
 const DIA = 1440;
 const dos = (n) => String(n).padStart(2, '0');
@@ -211,11 +212,14 @@ export function planear(D, lunes, { desde = hoy() } = {}) {
   // 6. tareas: primero la que se entrega antes; se terminan el día anterior a la entrega
   const tareas = [];
   const pendientes = (D.tareas || []).filter((t) => !t.hecha && t.entrega).sort((a, b) => a.entrega.localeCompare(b.entrega));
+  // una semana que todavía no empieza: lo que ya quedó planeado en las de antes no se vuelve a repartir
+  const l0 = lunesDe(desde), previa = lunes > l0 && diasEntre(l0, lunes) <= 42 && pendientes.some((t) => t.entrega > lunes) ? planear(D, sumarDias(lunes, -7), { desde }) : null;
   const VT = [[10 * 60, 12 * 60 + 30], [13 * 60 + 30, 18 * 60], [8 * 60, 10 * 60], [19 * 60, 22 * 60 + 30]];
   for (const t of pendientes) {
-    const total = Math.round((Number(t.horas) || HORAS_DIFICULTAD[t.dificultad || 2]) * 60);
+    const pasos = Ps.pendientes(t, D.hechos), v = previa?.tareas.find((x) => x.tarea.id === t.id), antes = v ? v.antes + v.puesto : 0;
+    const total = Math.round((pasos ? Ps.suma(t.pasos) : Number(t.horas) || HORAS_DIFICULTAD[t.dificultad || 2]) * 60);
     const hecho = (D.hechos || []).filter((h) => h.tareaId === t.id && !h.salto).reduce((s, h) => s + h.b - h.a, 0);
-    const resta = Math.max(0, total - hecho);
+    const resta = Math.max(0, (pasos ? pasos.reduce((s, x) => s + x.min, 0) : total - hecho) - antes);
     const iEnt = idx(t.entrega);
     const urgente = t.entrega <= desde;
     const ultimoDia = urgente ? Math.min(6, iDesde) : Math.min(6, iEnt - 1);
@@ -236,7 +240,8 @@ export function planear(D, lunes, { desde = hoy() } = {}) {
         if (x) puesto += x.b - x.a;
       }
     }
-    tareas.push({ tarea: t, total, hecho, resta, cuota, puesto, falta: Math.max(0, cuota - puesto), urgente, semanas: iEnt > 7 });
+    if (pasos) Ps.rotular(bloques.filter((x) => x.tareaId === t.id && !x.hecho).sort((a, b) => a.a - b.a), pasos, antes);
+    tareas.push({ tarea: t, total, hecho, antes, resta, cuota, puesto, falta: Math.max(0, cuota - puesto), urgente, semanas: iEnt > 7 });
   }
 
   // 7. metas de la semana
@@ -397,8 +402,8 @@ export function avisosTiempo(D, dias = 10) {
   }
   for (const t of D.tareas || []) {
     if (t.hecha || !t.entrega) continue;
-    add(sumarDias(t.entrega, -3), 'manana', `tarea-${t.id}-3`, `Entregas ${t.titulo} el ${fechaBonita(t.entrega, { dia: true })}`, 'Abre la semana para ver cuándo te toca trabajarle.');
-    add(sumarDias(t.entrega, -1), 'manana', `tarea-${t.id}-1`, `Mañana entregas ${t.titulo}`, 'Si ya la terminaste, márcala como entregada en Aria.');
+    add(sumarDias(t.entrega, -3), 'manana', `tarea-${t.id}-3`, `Entregas ${t.titulo} el ${fechaBonita(t.entrega, { dia: true })}`, Ps.tiene(t) ? `Vas en ${Ps.estado(t, D.hechos)}.` : 'Abre la semana para ver cuándo te toca trabajarle.');
+    add(sumarDias(t.entrega, -1), 'manana', `tarea-${t.id}-1`, `Mañana entregas ${t.titulo}`, `${Ps.actual(t) ? `Vas en ${Ps.estado(t, D.hechos)}. ` : ''}Si ya la terminaste, márcala como entregada en Aria.`);
   }
   return out;
 }

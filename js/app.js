@@ -31,6 +31,8 @@ import * as Co from './cobros.js';
 import * as Mando from './mando.js';
 import * as Uso from './uso.js';
 import { cambioDeModo, metasDe } from './modo.js';
+import * as Ps from './pasos.js';
+import { primera } from './agenda.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -1723,8 +1725,9 @@ function vSemana() {
   <section class="card">
     <div class="fila"><h3>Tareas y entregas</h3><button class="btn chico" data-tarea-nueva>${ic('mas')} Tarea</button></div>
     ${P.tareas.length ? `<div class="lista">${P.tareas.map(({ tarea: t, total, hecho, falta, cuota, puesto, urgente }) => `<button class="item" data-tarea="${t.id}"><span class="txt"><b>${esc(t.titulo)}</b>
-      <small>Entrega ${fechaRelativa(t.entrega)} · ${hecho >= total ? 'lista para entregar' : `faltan ${T.duracion(total - hecho)}`}${puesto ? ` · ${T.duracion(puesto)} esta semana` : ''}${falta ? ` · <span class="rojo">${T.duracion(falta)} no caben</span>` : ''}${urgente && hecho < total ? ' · <span class="rojo">urgente</span>' : ''}</small>
-      ${barra(total ? hecho / total : 0)}</span></button>`).join('')}</div>` : '<p class="muted chico">Anota trabajos, parciales o cosas por estudiar con fecha: la app los parte en sesiones y los acomoda antes de la entrega.</p>'}
+      ${Ps.tiene(t) ? `<small>${t.pasos.filter((x) => x.ok).length} de ${t.pasos.length} pasos${Ps.actual(t) ? ` · sigue: ${esc(Ps.actual(t).t)}` : ''}</small>` : ''}
+      <small>Entrega ${fechaRelativa(t.entrega)} · ${queda(t, total, hecho) <= 0 ? 'lista para entregar' : `faltan ${T.duracion(queda(t, total, hecho))}`}${puesto ? ` · ${T.duracion(puesto)} esta semana` : ''}${falta ? ` · <span class="rojo">${T.duracion(falta)} no caben</span>` : ''}${urgente && queda(t, total, hecho) > 0 ? ' · <span class="rojo">urgente</span>' : ''}</small>
+      ${barra(Ps.tiene(t) ? t.pasos.filter((x) => x.ok).length / t.pasos.length : total ? hecho / total : 0)}</span></button>`).join('')}</div>` : '<p class="muted chico">Anota trabajos, parciales o cosas por estudiar con fecha: Aria los parte en pasos y los acomoda en tus huecos antes de la entrega.</p>'}
   </section>
 
   <div class="botones"><button class="btn" data-horario>${ic('plan')} Horario de Domino's</button><button class="btn" data-evento>${ic('mas')} Cita o clase</button></div>
@@ -1738,7 +1741,7 @@ montar.semana = () => {
   // el horario llega el domingo y es para la semana que viene: ese día no se abre la que se está acabando
   $$('[data-horario]').forEach((b) => (b.onclick = () => { const esta = T.lunesDe(hoy()); hojaHorario(semanaVista === esta && hoy() === sumarDias(esta, 6) ? sumarDias(esta, 7) : semanaVista); }));
   $$('[data-b]').forEach((b) => (b.onclick = () => hojaBloque(bloquesDia[Number(b.dataset.b)])));
-  $$('[data-tarea]').forEach((b) => (b.onclick = () => formTarea(S.get().tareas.find((t) => t.id === b.dataset.tarea))));
+  $$('[data-tarea]').forEach((b) => (b.onclick = () => hojaTarea(b.dataset.tarea)));
   $('[data-tarea-nueva]').onclick = () => formTarea();
   $('[data-evento]').onclick = () => formEvento();
   $('[data-ajustes-sem]').onclick = formAjustesSemana;
@@ -1898,6 +1901,10 @@ function hojaBloque(x) {
   if (flexible && x.hecho) {
     cuerpo = '<p class="muted chico">Lo marcaste como hecho.</p>';
     acciones = '<button class="btn" data-acc="deshacer">Desmarcar</button>';
+  } else if (x.paso) {
+    const t = D.tareas.find((y) => y.id === x.tareaId), fin = (t?.pasos || []).filter((p) => x.cierra.includes(p.id)).map((p) => `“${esc(p.t)}”`).join(' y ');
+    cuerpo = `<p class="chico">¿Terminaste ${fin}?</p><p class="muted chico">Se entrega ${fechaRelativa(t?.entrega)}. Si te falta, le busco otro rato.</p>`;
+    acciones = `<button class="btn primario" data-acc="terminado">${ic('check')} Sí, lo terminé</button><button class="btn" data-acc="hecho">Avancé, pero me falta</button><button class="btn" data-acc="saltar">${ic('saltar')} Hoy no</button><button class="btn" data-acc="ver-pasos">Ver todos los pasos</button>`;
   } else if (flexible) {
     const tarea = x.tareaId ? D.tareas.find((t) => t.id === x.tareaId) : null;
     cuerpo = tarea ? `<p class="muted chico">Sesión de la tarea, que se entrega ${fechaRelativa(tarea.entrega)}.</p>` : x.tipo === 'juego' ? `<p class="muted chico">Disfrútalo sin culpa: es tiempo tuyo. Pon una alarma para las <b>${T.hora12(x.rb)}</b> y para ahí; si te pasas, lo pagas en sueño.</p>` : x.tipo === 'picap' ? '<p class="muted chico">En tu horario bueno para Picap. Si al final no sales, toca "Hoy no" y lo paso a otro día.</p>' : '';
@@ -1923,8 +1930,15 @@ function hojaBloque(x) {
   }
   abrirHoja(`${cabHoja(nombre)}<p class="chico">${cuando}</p>${cuerpo}<div class="acciones col">${acciones}</div>`, (hj) => {
     hj.querySelector('[data-cerrar]').onclick = cerrarHoja;
-    const hecho = (extra = {}) => S.marcarHecho({ fecha: x.fecha, a: x.ra, b: x.rb, tipo: x.tipo, tareaId: x.tareaId || null, titulo: x.titulo, ...extra });
+    const hecho = (extra = {}) => S.marcarHecho({ fecha: x.fecha, a: x.ra, b: x.rb, tipo: x.tipo, tareaId: x.tareaId || null, titulo: x.titulo, ...(x.paso ? { paso: x.paso } : {}), ...extra });
     const acc = {
+      terminado: () => {
+        hecho();
+        const t = S.get().tareas.find((y) => y.id === x.tareaId), g = t && S.guardarTarea({ ...t, pasos: t.pasos.map((p) => (x.cierra.includes(p.id) ? { ...p, ok: true } : p)) });
+        cerrarHoja();
+        toast(!g || Ps.actual(g) ? `Bien. Sigue: ${Ps.actual(g)?.t || ''}` : 'Terminaste todos los pasos. Cuando lo entregues, márcalo.');
+      },
+      'ver-pasos': () => { cerrarHoja(); setTimeout(() => hojaTarea(x.tareaId), 230); },
       hecho: () => { hecho(); cerrarHoja(); toast('Hecho'); },
       picap: () => { hecho(); cerrarHoja(); setTimeout(() => hojaMovimiento({ linea: 'picap ' }), 260); },
       saltar: () => { S.marcarHecho({ fecha: x.fecha, a: 0, b: 0, tipo: x.tipo, tareaId: x.tareaId || null, salto: true, titulo: x.titulo }); cerrarHoja(); toast('Listo, lo paso a otro día'); },
@@ -1963,6 +1977,71 @@ function formHecho({ fecha = hoy(), a = null, b = null } = {}) {
   });
 }
 
+// Lo que falta de un trabajo, en minutos (con pasos, solo cuentan los que no ha terminado)
+const queda = (t, total, hecho) => Ps.pendientes(t, S.get().hechos)?.reduce((s, x) => s + x.min, 0) ?? total - hecho;
+const cuandoSigue = (id) => { const x = primera(S.get(), id); return x ? `${x.fecha === hoy() ? 'hoy' : x.fecha === sumarDias(hoy(), 1) ? 'mañana' : fechaBonita(x.fecha, { dia: true })}, ${T.rango(x.a, x.b)}` : ''; };
+
+// Un trabajo con sus pasos: un toque en cada uno cuando lo termina
+function hojaTarea(id) {
+  const t = S.get().tareas.find((x) => x.id === id);
+  if (!t) return;
+  const con = Ps.tiene(t), falta = con ? queda(t) : 0, listo = con && !Ps.actual(t), sig = listo ? '' : cuandoSigue(id);
+  abrirHoja(`${cabHoja(t.titulo)}<p class="chico">Se entrega ${fechaRelativa(t.entrega)}${falta ? ` · faltan ${T.duracion(falta)}` : ''}${sig ? `<br>Próximo rato: <b>${esc(sig)}</b>` : ''}</p>
+    ${t.nota ? `<p class="muted chico">${esc(t.nota)}</p>` : ''}
+    ${con ? `<div class="lista">${t.pasos.map((p) => `<button class="item paso" data-paso="${esc(p.id)}" aria-pressed="${!!p.ok}"><span class="check-redondo ${p.ok ? 'on' : ''}">${ic('check')}</span><span class="txt"><b>${esc(p.t)}</b><small>${T.duracion(p.h * 60)}</small></span></button>`).join('')}</div>` : '<p class="muted chico">Todavía no está partido en pasos.</p>'}
+    <div class="acciones col">${con ? '' : `<button class="btn primario" data-ht="pasos">${ic('chispa')} Partir en pasos</button>`}<button class="btn ${listo ? 'primario' : ''}" data-ht="entregue">${ic('check')} Ya lo entregué</button>${con ? '<button class="btn" data-ht="pasos">Cambiar los pasos</button>' : ''}<button class="btn" data-ht="editar">Cambiar fecha o nombre</button></div>`, (h) => {
+    h.querySelector('[data-cerrar]').onclick = cerrarHoja;
+    $$('[data-paso]', h).forEach((b) => (b.onclick = () => {
+      const y = S.get().tareas.find((x) => x.id === id);
+      const g = S.guardarTarea({ ...y, pasos: y.pasos.map((p) => (p.id === b.dataset.paso ? { ...p, ok: !p.ok } : p)) });
+      vibrar(15); hojaTarea(id);
+      if (!Ps.actual(g)) toast('Terminaste todos los pasos. Cuando lo entregues, márcalo.');
+    }));
+    const otra = (f) => { cerrarHoja(); setTimeout(f, 230); };
+    h.querySelectorAll('[data-ht]').forEach((b) => (b.onclick = () => ({
+      pasos: () => otra(() => hojaPasos(S.get().tareas.find((x) => x.id === id))),
+      editar: () => otra(() => formTarea(S.get().tareas.find((x) => x.id === id))),
+      entregue: () => { const y = S.get().tareas.find((x) => x.id === id); S.guardarTarea({ ...y, hecha: true }); cerrarHoja(); toast('Entregado. ¡Bien!', () => S.guardarTarea({ ...y, hecha: false })); },
+    })[b.dataset.ht]()));
+  });
+}
+
+// Los pasos para revisar y cambiar. Si no tiene, Aria los propone (A.partir).
+function hojaPasos(t) {
+  if (!t) return;
+  const fila = (p = {}) => `<div class="fila-paso" data-id="${esc(p.id || '')}" data-ok="${p.ok ? 1 : ''}"><input class="fp-t" maxlength="70" placeholder="¿Qué hay que hacer?" value="${esc(p.t || '')}" aria-label="Paso"><input class="fp-h" type="number" step="0.5" min="0.5" max="12" inputmode="decimal" value="${esc(p.h || 1)}" aria-label="Horas"><span>h</span><button type="button" class="icono" data-quitar aria-label="Quitar">${ic('cerrar')}</button></div>`;
+  abrirHoja(`${cabHoja('Pasos')}<p class="chico"><b>${esc(t.titulo)}</b>, para ${fechaRelativa(t.entrega).replace(/^en /, 'dentro de ')}</p><p class="muted chico" id="fp-estado"></p>
+    <div id="fp-lista"></div><div class="fila"><button type="button" class="btn chico" id="fp-mas">${ic('mas')} Agregar paso</button><span class="muted chico" id="fp-total"></span></div>
+    <div class="acciones"><button type="button" class="btn" id="fp-otros">${ic('chispa')} Proponer otros</button><button type="button" class="btn primario" id="fp-guardar">Así está bien</button></div>`, (h) => {
+    const q = (s) => h.querySelector(s), lista = q('#fp-lista'), est = q('#fp-estado');
+    const filas = () => $$('.fila-paso', h).map((f) => ({ id: f.dataset.id || uid(), t: f.querySelector('.fp-t').value.replace(/\s+/g, ' ').trim(), h: Math.max(0.5, Math.min(12, Number(f.querySelector('.fp-h').value) || 1)), ok: !!f.dataset.ok })).filter((x) => x.t);
+    const total = () => { const n = Ps.suma(filas()); q('#fp-total').textContent = n ? `${T.duracion(n * 60)} en total` : ''; };
+    const poner = (ps) => { lista.innerHTML = ps.map(fila).join(''); total(); };
+    const proponer = async () => {
+      est.textContent = 'Aria está pensando los pasos…'; q('#fp-otros').disabled = q('#fp-guardar').disabled = true;
+      const r = await A.partir(t);
+      if (!h.isConnected) return;
+      poner(r.pasos); q('#fp-otros').disabled = q('#fp-guardar').disabled = false;
+      est.textContent = r.ia ? 'Esto te propongo. Cambia lo que quieras.' : 'Estos son los pasos de siempre (ahora no pude pensarlos para este trabajo). Cambia lo que quieras.';
+    };
+    lista.addEventListener('input', total);
+    lista.addEventListener('click', (e) => { if (e.target.closest('[data-quitar]')) { e.target.closest('.fila-paso').remove(); total(); } });
+    q('[data-cerrar]').onclick = cerrarHoja;
+    q('#fp-mas').onclick = () => { lista.insertAdjacentHTML('beforeend', fila()); lista.lastElementChild.querySelector('.fp-t').focus(); total(); };
+    q('#fp-otros').onclick = proponer;
+    q('#fp-guardar').onclick = () => {
+      const pasos = filas(), y = S.get().tareas.find((x) => x.id === t.id);
+      if (!y) return cerrarHoja();
+      if (pasos.length === 1) return toast('Deja al menos 2 pasos, o quítalos todos');
+      S.guardarTarea({ ...y, pasos, horas: pasos.length ? Ps.suma(pasos) : y.horas });
+      cerrarHoja();
+      const c = cuandoSigue(t.id);
+      toast(c ? `Listo. Empiezas ${c}` : 'Listo', null, 5000);
+    };
+    if (Ps.tiene(t)) { poner(t.pasos); est.textContent = 'Cambia los nombres o las horas.'; } else proponer();
+  });
+}
+
 function formTarea(t = null) {
   formulario({
     titulo: t ? 'Tarea' : 'Tarea nueva',
@@ -1979,8 +2058,10 @@ function formTarea(t = null) {
     borrar: t ? () => S.borrarTarea(t.id) : null,
     guardar: (v) => {
       if (!v.titulo) return 'Ponle un nombre';
-      S.guardarTarea({ ...v, dificultad: Number(v.dificultad) || 2, horas: v.horas || null });
-      toast(t ? 'Tarea guardada' : 'Tarea anotada: la acomodo en tus huecos');
+      const cambio = Ps.tiene(t) && v.horas && v.horas !== t.horas; // más o menos horas: se reparten entre los mismos pasos
+      const g = S.guardarTarea({ ...v, dificultad: Number(v.dificultad) || 2, horas: v.horas || null, ...(cambio ? { pasos: Ps.limpiar(t.pasos, { horas: v.horas, antes: t.pasos }) } : {}) });
+      toast(t ? 'Tarea guardada' : 'Tarea anotada');
+      if (!t) setTimeout(() => hojaPasos(g), 260);
     },
   });
 }

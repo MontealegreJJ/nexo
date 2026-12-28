@@ -2,6 +2,7 @@
 // `ordenar` devuelve qué registros cambian y aria.js los guarda (y los puede deshacer).
 // El plan no está guardado: se calcula con turnos, tareas y citas. Para saber qué se movió se
 // compara el plan de antes con el de después.
+import * as Ps from './pasos.js';
 import { hoy, sumarDias, diasEntre, fechaBonita, sinTildes, uid } from './util.js';
 import * as T from './tiempo.js';
 
@@ -16,7 +17,7 @@ export const cuando = (f) => { const n = diasEntre(hoy(), f); return n === 0 ? '
 const deDia = (f) => cuando(f).replace(/^el /, 'del ').replace(/^(hoy|mañana|ayer)$/, 'de $1');
 const alDia = (f) => cuando(f).replace(/^el /, 'al ').replace(/^(hoy|mañana|ayer)$/, 'a $1');
 const largo = (t) => { const d = T.hm(t.finReal || t.fin) - T.hm(t.ini); return d > 0 ? d : d + DIA; };
-const nombre = (x) => (x.tipo === 'tarea' ? `"${x.titulo}"` : x.tipo === 'juego' ? 'juegos' : T.TIPOS[x.tipo]?.nombre || x.titulo);
+const nombre = (x) => (x.tipo === 'tarea' ? `"${x.tarea || x.titulo}"` : x.tipo === 'juego' ? 'juegos' : T.TIPOS[x.tipo]?.nombre || x.titulo);
 
 // ---------- qué se movió ----------
 function planes(D) { // lo flexible de aquí al otro domingo, por cosa y por día; y las noches
@@ -96,6 +97,35 @@ function una(D, que, op) {
   return xs[0];
 }
 
+/** ¿Lo que dijo es un paso de un trabajo? → { t, p } · { error } · null */
+function pasoDicho(D, frase) {
+  const con = (D.tareas || []).filter((t) => !t.hecha && Ps.actual(t));
+  if (!con.length || !frase) return null;
+  if (/\bpasos?\b/.test(sinTildes(String(frase)).toLowerCase())) {
+    const suyos = con.map((t) => ({ t, n: parecido(frase, t.titulo) })).sort((a, b) => b.n - a.n);
+    if (con.length > 1 && !(suyos[0].n > suyos[1].n)) return { error: `¿De cuál trabajo? Tienes ${con.map((t) => t.titulo).join(', ')}.` };
+    const t = suyos[0].t, p = Ps.porNumero(t, frase);
+    return p ? { t, p } : { error: `"${t.titulo}" tiene ${t.pasos.length} pasos.` };
+  }
+  // tiene que parecerse más al paso que al nombre de cualquier trabajo
+  const titulo = Math.max(...(D.tareas || []).filter((t) => !t.hecha).map((t) => parecido(frase, t.titulo)));
+  const xs = con.flatMap((t) => t.pasos.filter((p) => !p.ok).map((p) => ({ t, p, solo: parecido(frase, p.t), n: parecido(frase, `${p.t} ${t.titulo}`) }))).filter((x) => x.solo > 0 && x.n >= 0.6 && x.n > titulo).sort((a, b) => b.n - a.n || b.solo - a.solo);
+  if (!xs.length) return null;
+  const mejores = xs.filter((x) => x.n === xs[0].n && x.solo === xs[0].solo);
+  return mejores.length > 1 && mejores.some((x) => x.t !== mejores[0].t) ? { error: `¿De cuál trabajo? ${mejores.map((x) => x.t.titulo).join(' o ')}.` } : xs[0];
+}
+/** La próxima sesión de un trabajo: { fecha, a, b, titulo } o null */
+export function primera(D, id) {
+  const h = hoy(), ahora = minAhora();
+  for (let k = 0; k < 5; k++) {
+    for (const d of T.planear(D, sumarDias(T.lunesDe(h), 7 * k), { desde: h }).dias) {
+      const x = d.bloques.find((y) => y.tareaId === id && !y.hecho && !y.antes && (d.fecha > h || (d.fecha === h && y.ia >= ahora)));
+      if (x) return { fecha: d.fecha, a: x.ra, b: x.rb, titulo: x.titulo };
+    }
+  }
+  return null;
+}
+
 const TIPO = [['picap', /\bpicap\b/], ['ejercicio', /\b(ejercicio|gym|gimnasio|entrenar|entreno|entrenamiento|rutina)\b/], ['estudio', /\b(estudio|estudiar|estudie)\b/], ['proyecto', /\bproyecto\b/], ['juego', /\b(juegos?|jugar|jugue|series?)\b/]];
 export const tipoDe = (s) => TIPO.find(([, re]) => re.test(sinTildes(String(s || '')).toLowerCase()))?.[0] || null;
 
@@ -119,7 +149,44 @@ export function ordenar(D, o) {
   const fin = (hecho) => ({ D2: aplicado(D, cambios), cambios, hecho });
   const ini = esHora(o.ini) ? hora(o.ini) : null, hf = esHora(o.fin) ? hora(o.fin) : null;
 
+  const listo = (t, p) => {
+    const pasos = t.pasos.map((x) => (x.id === p.id ? { ...x, ok: true } : x)), sig = pasos.find((x) => !x.ok);
+    poner('tareas', t, { ...t, pasos });
+    return fin(sig ? `"${p.t}" queda terminado (${pasos.filter((x) => x.ok).length} de ${pasos.length}). Sigue ${sig.t}` : `terminaste todos los pasos de "${t.titulo}". Cuando lo entregues, me dices`);
+  };
+
   switch (o.accion) {
+    case 'paso': {
+      const con = (D.tareas || []).filter((t) => !t.hecha && Ps.actual(t));
+      let t = null;
+      if (o.que) { const c = una(D, o.que, { clases: ['tarea'] }); if (!c.error) t = c.x; else if (!pasoDicho(D, o.que)?.t) return c; }
+      if (t && !Ps.tiene(t)) return { error: `"${t.titulo}" no tiene pasos todavía. ¿Lo parto en pasos?` };
+      if (!t) {
+        const d = pasoDicho(D, o.paso || o.que);
+        if (d) return d.error ? d : listo(d.t, d.p);
+        if (con.length !== 1) return { error: con.length ? `¿De cuál trabajo? Tienes ${con.map((x) => x.titulo).join(', ')}.` : 'No tienes trabajos con pasos pendientes.' };
+        t = con[0];
+      }
+      const p = !o.paso ? Ps.actual(t) : Ps.porNumero(t, o.paso) || t.pasos.map((x) => ({ x, n: parecido(o.paso, x.t) })).filter((y) => y.n >= 0.5).sort((a, b) => b.n - a.n)[0]?.x;
+      return p ? listo(t, p) : { error: `No encontré ese paso. Los de "${t.titulo}" son: ${t.pasos.map((x) => x.t).join(', ')}.` };
+    }
+    case 'trabajo': { // uno nuevo: { titulo, entrega, dificultad, horas, desde, pasos }
+      if (!o.titulo) return { error: '¿Qué trabajo es?' };
+      if (!esFecha(o.entrega)) return { error: `¿Para cuándo es "${o.titulo}"?` };
+      const horas = Number(o.horas) || null, pasos = Ps.limpiar(o.pasos, { horas });
+      const t = { id: uid(), titulo: String(o.titulo).trim(), entrega: o.entrega, dificultad: [1, 2, 3].includes(o.dificultad) ? o.dificultad : 2, horas: pasos.length ? Ps.suma(pasos) : horas, desde: esFecha(o.desde) ? o.desde : null, hecha: false, nota: '', creado: Date.now(), ...(pasos.length ? { pasos } : {}) };
+      poner('tareas', null, t);
+      const x = primera(aplicado(D, cambios), t.id);
+      return { ...fin(`"${t.titulo}" es para ${cuando(t.entrega)}${pasos.length ? `, en ${pasos.length} pasos y ${T.duracion(Ps.suma(pasos) * 60)} en total: ${pasos.map((p) => p.t).join(', ')}` : ''}. ${x ? `Empieza ${cuando(x.fecha)}, ${T.rango(x.a, x.b)}` : 'No encontré un hueco libre antes de la entrega'}`), nuevo: true };
+    }
+    case 'partir': {
+      const c = una(D, o.que, { clases: ['tarea'] });
+      if (c.error) return c;
+      const pasos = Ps.limpiar(o.pasos?.length ? o.pasos : c.x.pasos, { horas: Number(o.horas) || null, antes: c.x.pasos || [] });
+      if (!pasos.length) return { error: `¿En qué pasos parto "${c.titulo}"?` };
+      poner('tareas', c.x, { ...c.x, pasos, horas: Ps.suma(pasos) });
+      return fin(`"${c.titulo}" queda en ${pasos.length} pasos, ${T.duracion(Ps.suma(pasos) * 60)} en total. ${Ps.actual({ pasos }) ? `Toca ${Ps.actual({ pasos }).t}` : ''}`.trim());
+    }
     case 'turno': {
       const dia = f || h;
       if (!ini || !hf) return { error: '¿De qué hora a qué hora es el turno?' };
@@ -169,10 +236,12 @@ export function ordenar(D, o) {
       }
       if (b <= a) b += DIA;
       if (b - a > 14 * 60) return { error: 'Esas horas no me cuadran. ¿De qué hora a qué hora fue?' };
-      poner('hechos', null, { id: uid(), fecha: dia, a, b, tipo: tipo || 'tarea', tareaId: tarea?.id || null, titulo: tarea?.titulo || T.TIPOS[tipo].nombre });
+      poner('hechos', null, { id: uid(), fecha: dia, a, b, tipo: tipo || 'tarea', tareaId: tarea?.id || null, ...(Ps.actual(tarea) ? { paso: Ps.actual(tarea).id } : {}), titulo: tarea?.titulo || T.TIPOS[tipo].nombre });
       return fin(`anoté ${tarea ? `"${tarea.titulo}"` : nombre({ tipo })} ${cuando(dia)} de ${T.rango(a, b)}`);
     }
     case 'entregada': {
+      const ps = pasoDicho(D, o.que); // "ya terminé de redactar" es un paso, no todo el trabajo
+      if (ps) return ps.error ? ps : listo(ps.t, ps.p);
       const c = una(D, o.que, { clases: ['tarea'] });
       if (c.error) return c;
       poner('tareas', c.x, { ...c.x, hecha: true });

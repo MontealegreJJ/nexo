@@ -891,3 +891,8 @@ body.en-mando .nucleo { position: absolute; left: var(--mx, 50%); bottom: var(--
 .ap:not(.prendido) > svg, .ap:not(.prendido) .ap-b { opacity: .45; }
 .ap-b { font-family: var(--mono, monospace); display: inline-flex; align-items: center; gap: 3px; } .ap-b svg { width: 13px; height: 13px; }
 .m-tiles .p-aparatos { grid-column: 1 / -1; }
+
+/* pasos de un trabajo */
+.fila-paso { display: grid; grid-template-columns: 1fr 64px auto 36px; gap: 6px; align-items: center; margin-bottom: 6px; }
+.item.paso .txt b { white-space: normal; }
+.item.paso[aria-pressed="true"] .txt b { text-decoration: line-through; opacity: .6; }
