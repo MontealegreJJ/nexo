@@ -65,9 +65,11 @@ const NUM = {
   setecientos: 700, setecientas: 700, ochocientos: 800, ochocientas: 800, novecientos: 900, novecientas: 900,
 };
 export function numerosEnPalabras(texto) {
-  const ws = String(texto).split(/\s+/);
-  const out = [];
   const esNum = (x) => x in NUM || x === 'mil' || /^mill?on(es)?$/.test(x);
+  // el dictado pone puntos y comas pegados ("a las doce."): se separan para reconocer el número
+  const ws = String(texto).split(/\s+/).flatMap((x) => { const m = x.match(/^(.+?)([.,;:!?]+)$/); return m && esNum(sinTildes(m[1])) ? [m[1], m[2]] : [x]; });
+  if (ws.length > 1 && /^[.,;:!?]+$/.test(ws[ws.length - 1])) ws.pop();
+  const out = [];
   for (let i = 0; i < ws.length; i++) {
     const w = sinTildes(ws[i]);
     if (!esNum(w)) { out.push(ws[i]); continue; }

@@ -68,11 +68,15 @@ function cortar(orig, norm, regexes) {
 }
 
 // ---- cuándo: "a las 5", "mañana a las 8 de la mañana", "en 20 minutos", "el lunes a las 3:30 pm" ----
-function leerCuando(n) {
-  let fecha = hoy(), hora = null, fechaDicha = false, manana = false, tarde = false;
-  const quitar = [];
-  if (/\b(de|en) la manana\b/.test(n)) { manana = true; quitar.push(/\b(de|en) la manana\b/); }
-  if (/\b(de la tarde|en la tarde|de la noche|en la noche|esta noche|esta tarde)\b/.test(n)) { tarde = true; quitar.push(/\b(de la tarde|en la tarde|de la noche|en la noche|esta noche|esta tarde)\b/); }
+// Devuelve { fecha, hora, dia, quitar } o null. dia = el día que dijo; fecha = el del aviso ("hoy a las 12 de la noche" ya es mañana a las 00:00).
+// hora null = dijo el día pero no la hora, o esa hora ya pasó: hay que preguntarla. base = el día que ya se sabía; ahora = minutos del día.
+const RE_NOCHE = /\b(de la|en la|por la|esta) noche\b/, RE_TARDE = /\b(de la|en la|por la|esta) tarde\b/, RE_MADRUGADA = /\b(de la|en la|por la|esta) madrugada\b/;
+const RE_MEDIANOCHE = /\b(?:a (?:la )?)?media ?noche\b/, RE_MEDIODIA = /\b(?:al? )?medio ?dia\b/;
+export function leerCuando(n, base = null, ahora = minAhora()) {
+  let fecha = hoy(), hora = null, fechaDicha = false;
+  const quitar = [], noche = RE_NOCHE.test(n), tarde = RE_TARDE.test(n), madrugada = RE_MADRUGADA.test(n), manana = /\b(de|en) la manana\b/.test(n);
+  if (manana) quitar.push(/\b(de|en) la manana\b/);
+  for (const [va, re] of [[noche, RE_NOCHE], [tarde, RE_TARDE], [madrugada, RE_MADRUGADA]]) if (va) quitar.push(re);
   const sinMan = n.replace(/\b(de|en) la manana\b/g, ' ');
   if (/\bpasado manana\b/.test(sinMan)) { fecha = sumarDias(hoy(), 2); fechaDicha = true; quitar.push(/\bpasado manana\b/); }
   else if (/\bmanana\b/.test(sinMan)) { fecha = sumarDias(hoy(), 1); fechaDicha = true; quitar.push(/\bmanana\b(?! *$)|(?<!la )\bmanana\b/); }
@@ -87,33 +91,42 @@ function leerCuando(n) {
     const k = rel[1] === 'media' ? 0.5 : /^un/.test(rel[1]) ? 1 : Number(rel[1]);
     const t = new Date(Date.now() + k * (/^h/.test(rel[2]) ? 60 : 1) * 60000);
     fecha = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
-    return { fecha, hora: `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`, quitar: [...quitar, /\ben (\d+|un|una|media) (minutos?|mins?|horas?)\b/] };
+    return { fecha, dia: fecha, hora: `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`, quitar: [...quitar, /\ben (\d+|un|una|media) (minutos?|mins?|horas?)\b/] };
   }
+  if (!fechaDicha && base) { fecha = base; fechaDicha = true; }
+  if (/\besta (noche|tarde)\b/.test(n)) fechaDicha = true;
+  const dia = fecha, preguntar = () => ({ fecha: dia, dia, hora: null, quitar });
   const ab = n.match(/\b(?:a las|a la|tipo|como a las|sobre las)\s+(\d{1,2})(?:(?::|\s?y\s?|\s)(\d{2}|media|cuarto))?\s*(am|pm|a ?m|p ?m)?\b/);
-  if (ab) {
-    let h = Number(ab[1]);
-    const m = ab[2] === 'media' ? 30 : ab[2] === 'cuarto' ? 15 : Number(ab[2] || 0);
-    const suf = (ab[3] || '').replace(/\s/g, '');
-    if (suf === 'pm' || tarde) { if (h < 12) h += 12; }
-    else if (suf === 'am' || manana) { if (h === 12) h = 0; }
+  const mn = !ab && RE_MEDIANOCHE.test(n), mdia = !ab && !mn && RE_MEDIODIA.test(n);
+  if (ab || mn || mdia) {
+    let h = ab ? Number(ab[1]) : 12, otroDia = false;
+    const m = !ab ? 0 : ab[2] === 'media' ? 30 : ab[2] === 'cuarto' ? 15 : Number(ab[2] || 0);
+    const suf = (ab?.[3] || '').replace(/\s/g, ''), am = suf === 'am' || manana || madrugada, pm = suf === 'pm' || tarde || mdia || /\bdel dia\b/.test(n);
+    if (h === 12) {
+      // la medianoche que viene: si dijo "de la noche", o "a las 12" cuando ya pasó el mediodía
+      if (mn || noche || (!am && !pm && dia === hoy() && 720 + m <= ahora)) { h = 0; otroDia = true; } else if (am) h = 0;
+    } else if (noche && h <= 4) otroDia = true; // "la 1 de la noche"
+    else if (pm || noche) { if (h < 12) h += 12; }
+    else if (am) { /* tal cual */ }
+    else if (h >= 1 && h <= 5 && base && base === hoy() && ahora >= 20 * 60) otroDia = true; // le preguntó a qué hora esta noche y dijo "2"
     else if (h >= 1 && h <= 6) h += 12; // "a las 5" casi siempre es de la tarde
-    else if (h < 12 && fecha === hoy() && h * 60 + m <= minAhora() && (h + 12) * 60 + m > minAhora()) h += 12;
+    else if (h < 12 && dia === hoy() && h * 60 + m <= ahora && (h + 12) * 60 + m > ahora) h += 12;
     if (h > 23 || m > 59) return null;
-    if (!fechaDicha && h * 60 + m <= minAhora()) fecha = sumarDias(hoy(), 1);
+    const min = h * 60 + m;
+    quitar.push(ab ? /\b(?:a las|a la|tipo|como a las|sobre las)\s+\d{1,2}(?:(?::|\s?y\s?|\s)(\d{2}|media|cuarto))?\s*(am|pm|a ?m|p ?m)?\b/ : mn ? RE_MEDIANOCHE : RE_MEDIODIA);
+    if (otroDia && dia === hoy() && ahora < 300 && min > ahora) otroDia = false; // ya es de madrugada: es la de ahorita
+    if (otroDia) fecha = sumarDias(dia, 1);
+    else if (dia === hoy() && min <= ahora) { if (fechaDicha && h >= 6) return preguntar(); fecha = sumarDias(hoy(), 1); }
     hora = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-    quitar.push(/\b(?:a las|a la|tipo|como a las|sobre las)\s+\d{1,2}(?:(?::|\s?y\s?|\s)(\d{2}|media|cuarto))?\s*(am|pm|a ?m|p ?m)?\b/);
   }
   if (!hora) {
     // solo la franja, sin hora exacta: noche 8 p. m., tarde 3 p. m., mañana (la franja) 8 a. m.
-    const franja = /\b(de la noche|en la noche|esta noche|por la noche)\b/.test(n) ? 20 * 60
-      : /\b(de la tarde|en la tarde|esta tarde|por la tarde)\b/.test(n) ? 15 * 60
-      : manana ? 8 * 60 : null;
-    if (franja == null) return fechaDicha ? { fecha, hora: null, quitar } : null;
-    if (!fechaDicha && franja <= minAhora()) fecha = sumarDias(hoy(), 1);
-    if (/\bpor la (noche|tarde)\b/.test(n)) quitar.push(/\bpor la (noche|tarde)\b/);
+    const franja = noche ? 20 * 60 : tarde ? 15 * 60 : manana ? 8 * 60 : null;
+    if (franja == null) return fechaDicha || madrugada ? preguntar() : null;
+    if (dia === hoy() && franja <= ahora) { if (fechaDicha) return preguntar(); fecha = sumarDias(hoy(), 1); }
     hora = `${String(franja / 60).padStart(2, '0')}:00`;
   }
-  return { fecha, hora, quitar };
+  return { fecha, dia, hora, quitar };
 }
 
 // ---- respuestas que leen datos ----
@@ -210,7 +223,7 @@ const minDe = (dd, w) => (dd ? Number(dd) : w === 'media' ? 30 : w === 'cuarto' 
 /** Convierte una frase en una orden para cambiar_agenda, o null si no habla de eso. n viene sin tildes y en minúsculas. */
 export function ordenAgenda(n) {
   const c = leerCuando(n), dicho = new RegExp(`\\b${DIA_RE}\\b`).test(n.replace(/\b(?:de|en) la manana\b/g, ' '));
-  const fecha = dicho ? c?.fecha : undefined;
+  const fecha = dicho ? c?.dia : undefined;
   const rg = n.match(RANGO);
   let m;
   // "mañana no trabajo", "el viernes tengo libre", "me dieron descanso el jueves"
@@ -246,7 +259,7 @@ export function ordenAgenda(n) {
   const COSA = /\b(?:cita|evento|clase|reunion|compromiso|tarea|entrega|recordatorio)\b/;
   const limpio = (s) => { let x = s; for (const re of c?.quitar || []) x = x.replace(re, ' '); return x.replace(/\b(?:para siempre|de todas las semanas|de la agenda|por favor|porfa)\b/g, ' ').replace(/\b(?:para|al|a|el|del|de)\s*$/g, '').replace(/\s+(?:para|al|del|de|a)\s*$/, '').replace(/\s+/g, ' ').trim(); };
   if ((m = n.match(/\b(?:cancela|cancelame|cancelaron|cancele|quita|quitame|borra|borrame|elimina)\s+(.+)$/)) && COSA.test(m[1])) return { accion: 'cancelar', que: limpio(m[1]), fecha, todas: /\b(?:para siempre|todas)\b/.test(n) || undefined };
-  if ((m = n.match(/\b(?:pasa|pasame|mueve|mueveme|corre|correme|cambia|cambiame|aplaza|aplazaron|movieron|pasaron|me pasaron|cambiaron)\s+(.+)$/)) && COSA.test(m[1]) && c) return { accion: 'mover', que: limpio(m[1]), fecha, ini: c.hora && /\ba las? \d|\d\s*(?:am|pm)/.test(n) ? c.hora : undefined };
+  if ((m = n.match(/\b(?:pasa|pasame|mueve|mueveme|corre|correme|cambia|cambiame|aplaza|aplazaron|movieron|pasaron|me pasaron|cambiaron)\s+(.+)$/)) && COSA.test(m[1]) && c) return { accion: 'mover', que: limpio(m[1]), fecha: dicho ? c.fecha : undefined, ini: c.hora && /\ba las? \d|\d\s*(?:am|pm)/.test(n) ? c.hora : undefined };
   return null;
 }
 
@@ -264,7 +277,7 @@ export async function responder(textoOriginal, EJECUTAR) {
     if (frase) di(frase(r)); return r;
   };
 
-  const crearRec = (texto, c) => usar('crear_recordatorio', { texto, fecha: c.fecha, hora: c.hora }, () => `Listo, te aviso ${c.fecha === hoy() ? 'hoy' : c.fecha === sumarDias(hoy(), 1) ? 'mañana' : 'el ' + fechaBonita(c.fecha, { dia: true })} a las ${T.hora12(T.hm(c.hora))}: ${texto.charAt(0).toLowerCase() + texto.slice(1)}.`);
+  const crearRec = (texto, c) => usar('crear_recordatorio', { texto, fecha: c.fecha, hora: c.hora }, () => `Listo, te aviso ${c.fecha === hoy() ? 'hoy' : c.fecha === sumarDias(hoy(), 1) ? (c.hora < '05:00' ? (c.hora < '01:00' ? 'esta noche' : 'esta madrugada') : 'mañana') : 'el ' + fechaBonita(c.fecha, { dia: true })} a las ${T.hora12(T.hm(c.hora))}: ${texto.charAt(0).toLowerCase() + texto.slice(1)}.`);
 
   // "¿cuánta carga tiene el reloj?", "¿dónde está mi celular?"
   if (Ap.pregunta(orig)) { di(Ap.responder(orig, (await EJECUTAR.ver_aparatos?.()) || [])); return out; }
@@ -287,9 +300,9 @@ export async function responder(textoOriginal, EJECUTAR) {
   if (recPendiente && Date.now() - recPendiente.t < 10 * 60000 && !RE_RECORDAR.test(n)) {
     const p = recPendiente;
     recPendiente = null;
-    const c = leerCuando(/^\d/.test(n) ? 'a las ' + n : n);
-    if (c?.hora) { await crearRec(p.texto, p.fecha && !/\b(hoy|manana|pasado|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/.test(n) ? { ...c, fecha: p.fecha } : c); return out; }
-    if (c) { recPendiente = { ...p, fecha: c.fecha, t: Date.now() }; di(`¿A qué hora ${c.fecha === sumarDias(hoy(), 1) ? 'mañana' : 'el ' + fechaBonita(c.fecha, { dia: true })}? Dime solo la hora, por ejemplo "9" o "9 de la noche".`); return out; }
+    const c = leerCuando(/^\d/.test(n) ? 'a las ' + n : n, p.fecha);
+    if (c?.hora) { await crearRec(p.texto, c); return out; }
+    if (c) { recPendiente = { ...p, fecha: c.fecha, t: Date.now() }; di(`¿A qué hora ${c.fecha === hoy() ? (minAhora() >= 18 * 60 ? 'esta noche' : 'hoy') : c.fecha === sumarDias(hoy(), 1) ? 'mañana' : 'el ' + fechaBonita(c.fecha, { dia: true })}? Dime solo la hora, por ejemplo "9" o "9 de la noche".`); return out; }
     recPerdido = p;
   } else if (recPendiente && RE_RECORDAR.test(n)) recPendiente = null;
 
@@ -320,11 +333,12 @@ export async function responder(textoOriginal, EJECUTAR) {
   if (RE_RECORDAR.test(n)) {
     const c = leerCuando(n); // con hora, o solo con el día ("mañana"): entonces se pregunta la hora
     let texto = cortar(orig, n, [RE_RECORDAR, /\ben la agenda\b/, /\b(aria|nexo|por favor|porfa)\b/, /\b(a lo que llegue|cuando llegue|apenas llegue|al llegar)\b/, ...(c ? c.quitar : [])]);
-    texto = cap(texto.replace(/^(que|de|para|a)\s+/i, '').replace(/[\s,.]+$/, '')) || 'Lo que me pediste';
+    texto = cap(texto.replace(/^[\s,.]+/, '').replace(/^(que|de|para|a)\s+/i, '').replace(/[\s,.]+$/, '')) || 'Lo que me pediste';
     if (!c?.hora) {
       recPendiente = { texto, fecha: c?.fecha, t: Date.now() };
       di(/\b(a lo que llegue|cuando llegue|apenas llegue|al llegar)\b/.test(n)
         ? `¿A qué hora más o menos llegas? Dime la hora (por ejemplo "11" o "11 y media") y te recuerdo: ${texto.charAt(0).toLowerCase() + texto.slice(1)}.`
+        : c?.fecha === hoy() && minAhora() >= 18 * 60 ? '¿A qué hora esta noche te lo recuerdo? Dime solo la hora, por ejemplo "11 y media" o "12".'
         : `¿A qué hora te lo recuerdo? Dime solo la hora, por ejemplo "5" o "mañana a las 8".`);
       return out;
     }
@@ -567,7 +581,7 @@ export async function responder(textoOriginal, EJECUTAR) {
     const c = leerCuando(n + ' a las 12') || { fecha: hoy() };
     let fecha = /\bpasado manana\b/.test(n) ? sumarDias(hoy(), 2) : /\bmanana\b/.test(n.replace(/\b(de|en) la manana\b/g, '')) ? sumarDias(hoy(), 1) : hoy();
     const md = n.match(new RegExp(`\\b(${DIAS.join('|')})\\b`));
-    if (md && fecha === hoy()) fecha = c.fecha;
+    if (md && fecha === hoy()) fecha = c.dia;
     di(diaTexto(fecha));
     return out;
   }
