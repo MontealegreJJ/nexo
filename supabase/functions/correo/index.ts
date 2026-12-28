@@ -20,6 +20,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { GoogleGenAI } from 'npm:@google/genai';
 import webpush from 'npm:web-push@3.6.7';
+import { avisoMovs, leerMov, pendientes, sinLeer } from './bancos.js'; // copia idéntica de js/bancos.js
 
 function llaveServicio() {
   const clasica = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
@@ -310,6 +311,18 @@ async function porFacturar(uid: string, dir: string, propia: boolean, nombre: st
   return {};
 }
 
+/** Lo que avisó el banco y no está anotado: un solo aviso por tanda. No guarda nada, eso lo hace Juan con un toque. */
+async function avisarMovs(uid: string, ids: Set<string>) {
+  const [{ data: d }, { data: fs }] = await Promise.all([
+    sb.from('nexo_datos').select('datos').eq('user_id', uid).maybeSingle(),
+    sb.from('nexo_correos').select('id, fecha, dato').eq('user_id', uid).not('dato->mov', 'is', null).gt('fecha', new Date(Date.now() - 20 * 864e5).toISOString()),
+  ]);
+  if (!d?.datos) return;
+  // si un correo de ese mismo pago ya había llegado, ya se avisó
+  const a = avisoMovs(pendientes(d.datos, fs || []).filter((p: { ids: string[]; t: number }) => p.ids.every((i) => ids.has(i)) && Date.now() - p.t < 36 * 3600e3));
+  if (a) await avisar(uid, a.titulo, a.texto, a.url);
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method === 'GET') return json({ ok: true, que: 'Aria · correo' });
@@ -385,7 +398,8 @@ Deno.serve(async (req) => {
     if (tipo === 'importante' || tipo === 'extracto' || tipo === 'factura') accion = 'importante';
     else if (tipo === 'basura' && !protegido && (k.seguro ?? 0) >= 0.8 && modo !== 'avisar') accion = modo === 'botar' ? 'papelera' : 'marcar';
     const dato = tipo === 'extracto' || tipo === 'factura' ? { total: num(k.total), minimo: num(k.minimo), limite: /^\d{4}-\d{2}-\d{2}$/.test(String(k.limite)) ? k.limite : null, quien: k.quien || null } : { quien: k.quien || null };
-    filas.push({ user_id: uid, id: c.id, cuenta: dir, de: String(c.de || '').slice(0, 200), asunto: String(c.asunto || '').slice(0, 300), fecha: c.fecha || null, tipo, resumen: String(k.resumen || '').slice(0, 300), dato, accion, leido: accion !== 'importante' });
+    const mov = propia ? leerMov(c) : null;
+    filas.push({ user_id: uid, id: c.id, cuenta: dir, de: String(c.de || '').slice(0, 200), asunto: String(c.asunto || '').slice(0, 300), fecha: c.fecha || null, tipo, resumen: String(k.resumen || '').slice(0, 300), dato: { ...dato, ...(mov ? { mov } : propia && sinLeer(c) ? { sinLeer: true } : {}) }, accion, leido: accion !== 'importante' });
     acciones.push({ id: c.id, accion, tipo });
     // aviso solo de lo reciente (la primera vuelta revisa una semana y no debe llenar el celular)
     if (accion === 'importante' && ahora - Date.parse(c.fecha || '') < 36 * 3600e3) avisos.push(`${propia ? '' : nombre + ': '}${k.resumen || `${k.quien || c.de}: ${c.asunto}`}`);
@@ -396,6 +410,8 @@ Deno.serve(async (req) => {
   }
   const de = propia ? '' : ` de ${nombre}`;
   if (avisos.length) await avisar(uid, avisos.length === 1 ? `Aria · correo importante${de}` : `Aria · ${avisos.length} correos importantes${de}`,avisos.slice(0, 4).join('\n'));
+  const conMov = new Set(filas.filter((f) => 'mov' in f.dato).map((f) => f.id));
+  if (conMov.size) await avisarMovs(uid, conMov).catch((e) => console.error('movimientos', String(e).slice(0, 200)));
   await sb.from('nexo_correos').delete().eq('user_id', uid).lt('recibido', new Date(ahora - 35 * 864e5).toISOString());
   await sb.from('nexo_extractos').delete().eq('user_id', uid).lt('creado', new Date(ahora - 120 * 864e5).toISOString());
   return json({ acciones, recuperar, modo, cuenta: nombre, revisados: filas.length, ...(await extra()) });

@@ -27,6 +27,8 @@ import * as U from './ubicacion.js';
 import * as Mo from './moto.js';
 import * as Ex from './extractos.js';
 import * as ExV from './extractos-vista.js';
+import * as Ba from './bancos.js';
+import * as Bv from './bancos-vista.js';
 import * as Co from './cobros.js';
 import * as Mando from './mando.js';
 import * as Uso from './uso.js';
@@ -58,7 +60,7 @@ function ruta() {
 // hacia un lado y la nueva entra por el otro (como deslizar); hacia Aria se acerca desde el orbe.
 ponerTema(S.get().ajustes.tema); // antes de dibujar nada, para que no se vea el dorado un momento
 const cosmos = iniciarCosmos($('#cosmos'));
-const GRUPO = { tarjeta: 'tarjetas', deuda: 'deudas', ajustes: 'plan', nomina: 'plan', salida: 'plan', resumen: 'semana', correo: 'inicio', extracto: 'inicio', cobros: 'inicio', reportes: 'plan' };
+const GRUPO = { tarjeta: 'tarjetas', deuda: 'deudas', ajustes: 'plan', nomina: 'plan', salida: 'plan', resumen: 'semana', correo: 'inicio', extracto: 'inicio', cobros: 'inicio', movs: 'inicio', reportes: 'plan' };
 const ORDEN = ['inicio', 'semana', 'domicilios', 'moto', 'salud', 'movimientos', 'tarjetas', 'deudas', 'plan', 'chat'];
 const ANIMS = ['sale', 'sale-izq', 'sale-der', 'aterriza', 'entra', 'entra-der', 'entra-izq'];
 let salto = null; // dónde tocaste (para que Aria se abra desde el orbe)
@@ -132,7 +134,7 @@ function pintar(viaje) {
   const { r, id, q } = ruta();
   if (r === 'aria' && q.get('t')) { const t = q.get('t'); history.replaceState(null, '', '#aria'); render(); ariaEnviar(t); return; }
   if (r === 'nuevo' || r === 'voz') { history.replaceState(null, '', '#inicio'); render(); hojaMovimiento({ linea: q.get('t') || '', voz: r === 'voz' }); return; }
-  const vistas = { inicio: vInicio, movimientos: vMovimientos, tarjetas: vTarjetas, tarjeta: vTarjeta, deudas: vDeudas, deuda: vDeuda, plan: vPlan, ajustes: vAjustes, nomina: vNomina, salida: vSalida, semana: vSemana, aria: vAria, chat: vChat, domicilios: vDomicilios, moto: vMoto, salud: vSalud, resumen: vResumen, correo: vCorreo, extracto: vExtracto, cobros: vCobros, reportes: vReportes, tablero: vTablero };
+  const vistas = { inicio: vInicio, movimientos: vMovimientos, tarjetas: vTarjetas, tarjeta: vTarjeta, deudas: vDeudas, deuda: vDeuda, plan: vPlan, ajustes: vAjustes, nomina: vNomina, salida: vSalida, semana: vSemana, aria: vAria, chat: vChat, domicilios: vDomicilios, moto: vMoto, salud: vSalud, resumen: vResumen, correo: vCorreo, extracto: vExtracto, cobros: vCobros, movs: vMovs, reportes: vReportes, tablero: vTablero };
   const f = vistas[r] || vInicio;
   const nueva = r !== pintar.ultima || id !== pintar.ultimoId;
   const y = nueva ? 0 : window.scrollY;
@@ -424,13 +426,15 @@ function filaBenef(b) {
 }
 
 // ---------- anotar rápido (la pieza más importante) ----------
-function hojaMovimiento({ linea = '', mov = null, tipo = null, auto = false, voz = false } = {}) {
+function hojaMovimiento({ linea = '', mov = null, tipo = null, auto = false, voz = false, sug = null } = {}) {
   const D = S.get();
   const ult = D.ajustes.ultimoMetodo || { metodo: 'efectivo', tarjetaId: null };
   const f = mov
     ? { ...mov, sub: null, bol: F.bolsilloDe(mov) }
     : { tipo: tipo || 'gasto', monto: 0, categoria: null, metodo: ult.metodo, tarjetaId: ult.tarjetaId, cuotas: 1, persona: '', deudaId: null, fecha: hoy(), nota: '', sub: 'meDeben', afectaCaja: true,
       bol: ult.metodo === 'tarjeta' ? 'efectivo' : (ult.bolsillo || (ult.metodo === 'efectivo' ? 'efectivo' : null)) };
+  if (sug) Object.assign(f, sug, { bol: sug.metodo === 'tarjeta' ? null : sug.bolsillo || null, manual: true }); // lo que avisó el banco, para corregirlo
+  const visto = () => { if (sug) verMovs(sug.correo); };
   if (f.metodo === 'tarjeta' && !D.tarjetas.some((t) => t.id === f.tarjetaId)) { f.metodo = 'efectivo'; f.tarjetaId = null; }
   const editando = !!mov;
   const tipos = [['gasto', 'Gasto'], ['ingreso', 'Ingreso'], ['prestamo', 'Préstamo'], ['abono', 'Abono']];
@@ -563,7 +567,7 @@ function hojaMovimiento({ linea = '', mov = null, tipo = null, auto = false, voz
         });
       };
       if (micH) micH.onclick = oir;
-      if (voz && micH) oir(); else lin.focus(); // en el mismo toque, para que el celular abra el teclado
+      if (voz && micH) oir(); else if (!sug) lin.focus(); // en el mismo toque, para que el celular abra el teclado
       if (linea) setTimeout(() => { aplicar(); if (auto) autoGuardar(); });
     }
 
@@ -605,11 +609,12 @@ function hojaMovimiento({ linea = '', mov = null, tipo = null, auto = false, voz
           metodo: f.tipo === 'gasto' && f.metodo === 'tarjeta' ? 'tarjeta' : f.bol === 'efectivo' ? 'efectivo' : 'cuenta', tarjetaId: f.tipo === 'gasto' && f.metodo === 'tarjeta' ? f.tarjetaId : null,
           ...(f.tipo === 'gasto' && f.metodo === 'tarjeta' ? {} : { bolsillo: f.bol }),
           cuotas: f.tipo === 'gasto' && f.metodo === 'tarjeta' ? f.cuotas : 1, previa: mov?.previa || false,
+          ...(sug ? { correo: sug.correo, origen: 'correo' } : {}),
         };
         // sueldo variable: se anota como pago de nómina (sin documento)
         if (!editando && m.tipo === 'ingreso' && m.categoria === 'sueldo' && ((D.desprendibles || []).length || !D.fijos.some((x) => x.tipo === 'ingreso' && x.categoria === 'sueldo'))) {
           const dsp = S.guardarDesprendible({ fechaPago: m.fecha, neto: m.monto, devengado: 0, deducciones: 0, conceptos: [], manual: true });
-          cerrarHoja();
+          visto(); cerrarHoja();
           toast(`Pago de nómina anotado: ${plata(m.monto)}. Sube el desprendible en Nómina para ver el detalle`, () => S.borrarDesprendible(dsp.id));
           return;
         }
@@ -622,7 +627,7 @@ function hojaMovimiento({ linea = '', mov = null, tipo = null, auto = false, voz
             const dif = m.monto - fijo.monto;
             let extra = null;
             if (Math.abs(dif) >= 1 && dif > 0) extra = S.guardarMovimiento({ ...m, monto: dif, nota: `Extra sobre el sueldo fijo${m.nota ? ' · ' + m.nota : ''}` });
-            cerrarHoja();
+            visto(); cerrarHoja();
             toast(`Marqué "${fijo.nombre}" como recibido${extra ? ` y anoté ${plata(dif)} extra` : ''}`, () => { S.marcarFijo(fijo.id, per, false); if (extra) S.borrarMovimiento(extra.id); });
             return;
           }
@@ -640,7 +645,7 @@ function hojaMovimiento({ linea = '', mov = null, tipo = null, auto = false, voz
         if (!f.persona) { toast('¿Con quién?'); h.querySelector('#hm-persona')?.focus(); return; }
         if (f.afectaCaja && !f.bol) { toast(f.sub === 'meDeben' ? '¿De dónde salió la plata?' : '¿A dónde entró la plata?'); return; }
         const d = S.guardarDeuda({ tipo: f.sub, persona: f.persona, concepto: f.nota, monto: f.monto, fecha: f.fecha, afectaCaja: f.afectaCaja, ...(f.afectaCaja ? { bolsillo: f.bol } : {}) });
-        cerrarHoja();
+        visto(); cerrarHoja();
         toast(f.sub === 'meDeben' ? `${f.persona} te debe ${plata(f.monto)}` : `Le debes ${plata(f.monto)} a ${f.persona}`, () => S.borrarDeuda(d.id));
         return;
       }
@@ -649,7 +654,7 @@ function hojaMovimiento({ linea = '', mov = null, tipo = null, auto = false, voz
         if (!d) { toast(f.persona ? `No encontré una deuda abierta con ${f.persona}` : 'Elige la deuda'); return; }
         if (!f.bol) { toast(d.tipo === 'meDeben' ? '¿A dónde te entró la plata?' : '¿De dónde salió la plata?'); return; }
         const a = S.abonar(d.id, f.monto, f.fecha, f.nota, f.bol);
-        cerrarHoja();
+        visto(); cerrarHoja();
         const queda = F.saldoDeuda(S.get().deudas.find((x) => x.id === d.id));
         toast(queda > 0 ? `Abono de ${plata(f.monto)}. ${d.tipo === 'meDeben' ? `${d.persona} aún debe` : 'Aún debes'} ${plata(queda)}` : `${d.tipo === 'meDeben' ? d.persona + ' quedó a paz y salvo' : 'Quedaste a paz y salvo con ' + d.persona}`, () => S.quitarAbono(d.id, a.id));
       }
@@ -769,7 +774,7 @@ function datosMando() {
     <p class="muted chico">Si tienes tu archivo de datos (nómina, tarjetas, gastos fijos y deudas), cárgalo aquí. Si no:</p>
     <ol><li><a href="#tarjetas">Agrega tus tarjetas</a> con su día de corte y de pago.</li>
     <li><a href="#nomina">Sube tu último desprendible</a> para saber tu sueldo, y <a href="#plan">pon tus gastos fijos</a> (arriendo, celular, suscripciones…).</li>
-    <li>Anota lo que gastes escribiéndole a Aria aquí mismo, o con el botón <b>+</b>.</li></ol></section>` : ''}${cardSugerencia()}${ExV.cardInicio(D, extractos.filas)}${Co.cardInicio(cobrosRaros())}${vCorreoInicio()}${vReportesInicio()}${cardsInicioExtra(D)}`;
+    <li>Anota lo que gastes escribiéndole a Aria aquí mismo, o con el botón <b>+</b>.</li></ol></section>` : ''}${cardSugerencia()}${Bv.cardInicio(porAnotar())}${ExV.cardInicio(D, extractos.filas)}${Co.cardInicio(cobrosRaros())}${vCorreoInicio()}${vReportesInicio()}${cardsInicioExtra(D)}`;
   return { D, R, bols, caja, cons, al, proximos, pic, ya, meDeben, debo, porDia, avisos, colorPct,
     ultimos: ultimos.map(filaMov).join(''), tab: sessionStorage.getItem('aria.tab') || 'hoy',
     fecha: new Date().toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/[.,]/g, ''),
@@ -2965,7 +2970,7 @@ function pintarTablero() {
   if (!el) return;
   avisarPanel();
   ponerTema(S.get().ajustes.tema);
-  el.innerHTML = cardEntrar() + Tab.htmlDatos(S.get(), cardSugerencia() + ExV.cardInicio(S.get(), extractos.filas) + Co.cardInicio(cobrosRaros()) + vCorreoInicio() + vReportesInicio());
+  el.innerHTML = cardEntrar() + Tab.htmlDatos(S.get(), cardSugerencia() + Bv.cardInicio(porAnotar()) + ExV.cardInicio(S.get(), extractos.filas) + Co.cardInicio(cobrosRaros()) + vCorreoInicio() + vReportesInicio());
   $('#tab-fecha').textContent = new Date().toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' });
 }
 montar.tablero = () => {
@@ -3505,7 +3510,7 @@ async function traerCorreo(forzar = false) {
   if (!S.get().ajustes.correo || !Nube.estado.usuario || correo.cargando) return;
   if (!forzar && Date.now() - correo.t < 5 * 60000) return;
   correo.cargando = true;
-  const antes = correoGuardado()?.noLeidos || 0;
+  const antes = correoGuardado()?.noLeidos || 0, porAntes = porAnotar().length;
   try {
     const [filas, cuentas, facs] = await Promise.all([Nube.traerCorreos(), Nube.correoCuentas(), Nube.traerFacturas().catch(() => null)]);
     if (facs) correo.facturas = facs;
@@ -3518,11 +3523,12 @@ async function traerCorreo(forzar = false) {
     correo.error = '';
   } catch (e) { correo.error = e.message || String(e); }
   correo.cargando = false;
+  await traerMovs();
   await traerExtractos();
   marcarCorreoArriba();
   const r = ruta().r;
   if (r === 'correo') render();
-  else if (r === 'inicio' && (correoGuardado()?.noLeidos || 0) !== antes && !document.activeElement?.matches('input, textarea')) render();
+  else if (r === 'inicio' && ((correoGuardado()?.noLeidos || 0) !== antes || porAnotar().length !== porAntes) && !document.activeElement?.matches('input, textarea')) render();
 }
 
 // El sobre de arriba (siempre a la vista): con un número si hay correos importantes sin leer
@@ -3705,6 +3711,58 @@ montar.cobros = () => {
     const rec = b.dataset.cobro === 'reclamar' ? S.guardarRecordatorio({ texto: Co.pendiente(x), fecha: sumarDias(hoy(), 1), hora: '10:00' }) : null;
     Nube.sincronizar();
     toast(rec ? 'Listo, te lo recuerdo mañana a las 10 a. m.' : 'Listo, no te vuelvo a preguntar', () => { S.guardarAjustes({ cobrosVistos: antes }); if (rec) S.borrarRecordatorio(rec.id); render(); }, 5000);
+    render();
+  }; });
+};
+// ---- "¿Anoto esto?": lo que avisaron los bancos por correo (bancos.js). Nada se guarda sin un toque ----
+const movs = { filas: null, t: 0 };
+const porAnotar = () => (movs.filas?.length ? Ba.pendientes(S.get(), movs.filas) : []);
+async function traerMovs() {
+  if (!Nube.estado.usuario) return;
+  movs.t = Date.now();
+  const antes = JSON.stringify(movs.filas);
+  try { movs.filas = (await Nube.traerMovs()) || movs.filas; } catch (e) { console.error('movimientos del correo', e); movs.filas ||= []; }
+  if (ruta().r === 'movs' && JSON.stringify(movs.filas) !== antes) render();
+}
+const vMovs = () => (movs.filas || !Nube.estado.usuario ? Bv.html(porAnotar()) : `<a class="volver" href="#inicio">Inicio</a><p class="muted centro">Cargando…</p>`);
+/** Estos correos ya no se preguntan más (los de más de 40 días se olvidan: ya no salen). Devuelve cómo deshacerlo. */
+function verMovs(ids) {
+  const antes = S.get().ajustes.movsVistos || {}, viejo = Date.now() - 40 * 864e5;
+  S.guardarAjustes({ movsVistos: { ...Object.fromEntries(Object.entries(antes).filter(([, t]) => t > viejo)), ...Object.fromEntries(ids.map((i) => [i, Date.now()])) } });
+  return () => { const m = { ...S.get().ajustes.movsVistos }; ids.forEach((i) => delete m[i]); S.guardarAjustes({ movsVistos: m }); };
+}
+/** Guarda uno y devuelve cómo deshacerlo */
+function anotarMov(p, op) {
+  const { que, x, plastico } = Ba.guardarComo(p, op), D = S.get(), des = [];
+  if (plastico) {
+    const [k, v] = plastico, antes = D.ajustes.plasticos || {};
+    if (antes[k] !== v) { S.guardarAjustes({ plasticos: { ...antes, [k]: v } }); des.push(() => { const m = { ...S.get().ajustes.plasticos }; if (antes[k]) m[k] = antes[k]; else delete m[k]; S.guardarAjustes({ plasticos: m }); }); }
+  }
+  if (que === 'movimiento') { const g = S.guardarMovimiento(x); des.push(() => S.borrarMovimiento(g.id)); }
+  else if (que === 'pago') { const g = S.pagarTarjeta(x); des.push(() => S.borrarPagoTarjeta(g.id)); }
+  else if (que === 'traslado') { const g = S.guardarTraslado(x); des.push(() => S.borrarTraslado(g.id)); }
+  else if (que === 'abono') { const a = S.abonar(x.deudaId, x.monto, x.fecha, '', x.bolsillo); if (a) { a.correo = x.correo; S.guardar(); des.push(() => S.quitarAbono(x.deudaId, a.id)); } }
+  else if (que === 'fijo') {
+    const f = { ...D.fijos.find((y) => y.id === x.fijoId) };
+    if (f.monto !== x.monto) { S.guardarFijo({ ...f, monto: x.monto }); des.push(() => S.guardarFijo({ ...f })); }
+    S.marcarFijo(f.id, x.per, true); des.push(() => S.marcarFijo(f.id, x.per, false), verMovs(x.correo));
+  } else if (que === 'anula') { const m = { ...D.movimientos.find((y) => y.id === x.movId) }; S.borrarMovimiento(m.id); des.push(() => S.guardarMovimiento({ ...m, id: uid() }), verMovs(x.correo)); }
+  return () => des.reverse().forEach((f) => f());
+}
+montar.movs = () => {
+  if (Date.now() - movs.t > 30000) traerMovs();
+  $$('[data-mv]').forEach((b) => { b.onclick = () => {
+    const q = b.dataset.mv, ps = porAnotar(), p = ps.find((x) => x.k === b.dataset.k);
+    if (q === 'todos') {
+      const des = ps.filter((x) => !x.falta && x.clase !== 'anula').map((x) => anotarMov(x));
+      toast(`Listo, anoté ${des.length}`, () => { des.reverse().forEach((f) => f()); render(); }, 6000);
+      return render();
+    }
+    if (!p) return render();
+    if (q === 'cambiar') { const { x } = Ba.guardarComo(p, p.falta === 'plastico' ? p.opciones[0].id : null); return hojaMovimiento({ sug: { ...x, lugar: undefined } }); }
+    const des = q === 'no' ? verMovs(p.ids) : anotarMov(p, b.dataset.op), alerta = q === 'si' && p.clase === 'gasto' ? revisarGasto(S.get(), S.get().movimientos.at(-1)) : null;
+    vibrar(15);
+    toast(q === 'no' ? 'Listo, no lo anoto' : `Listo, ${p.clase === 'anula' ? 'quitada' : 'anotado'}: ${plata(p.valor)}${alerta ? `. ${alerta.texto}` : ''}`, () => { des(); render(); }, alerta ? 9000 : 5000, alerta?.nivel);
     render();
   }; });
 };

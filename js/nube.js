@@ -288,6 +288,14 @@ export async function traerCorreos() {
   const ya = new Set(ult.data.map((f) => f.id));
   return [...ult.data, ...imp.data.filter((f) => !ya.has(f.id))].sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
 }
+// Movimientos que avisaron los bancos (los lee la función `correo`; aquí solo se comparan con lo anotado)
+export async function traerMovs() {
+  if (!estado.usuario || navigator.onLine === false) return null;
+  const c = await sb();
+  const { data, error } = await c.from('nexo_correos').select('id,fecha,dato').not('dato->mov', 'is', null).gt('fecha', new Date(Date.now() - 20 * 864e5).toISOString()).limit(500);
+  if (error) throw new Error(sinTablaCorreo(error.message));
+  return data;
+}
 // Pedir que un correo vuelva de la papelera (el script lo hace en su próxima vuelta, máximo 15 min)
 export async function recuperarCorreo(id) {
   const c = await sb();
