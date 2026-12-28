@@ -8,10 +8,12 @@ public class Aplausos
 {
     public const int MS = 10, CERCA = 180, LEJOS = 1100;
     const double MINIMO = 1800, VECES = 7, BRILLO = 0.10;
-    const int APAGA = 150, CALLA = 450, CASTIGO = 900;
+    const int APAGA = 150, CALLA = 450, CASTIGO = 900, TECLAS = 3;
     int t, golpe = -1, primero = -1, segundo = -1, sordo;
     double fondo = 200, a, b, c, pico, agudo, fuerza1;
     bool castigado;
+    readonly System.Collections.Generic.List<int> teclas = new System.Collections.Generic.List<int>(); int callado;
+    public int Duro; // ms desde el primer golpe hasta que avisa
     public string Nota = "";
 
     public bool Paso(short[] x, int desde, int n)
@@ -32,6 +34,7 @@ public class Aplausos
             if (t - golpe > APAGA) { Reiniciar(CASTIGO, "largo"); fondo = Math.Max(fondo, nivel * 0.5); }
             return false;
         }
+        if (t >= callado && nivel > 500 && nivel > fondo * 2 && nivel > previo * 2.2 && brillo >= 0.6 && (teclas.Count == 0 || t - teclas[teclas.Count - 1] > 40)) { teclas.Add(t); if (teclas.Count > 9) teclas.RemoveAt(0); }
         if (t < sordo)
         {
             if (castigado && nivel > MINIMO && nivel > fondo * VECES) sordo = t + CASTIGO; // sigue la bulla: hasta que haya silencio
@@ -40,13 +43,18 @@ public class Aplausos
         castigado = false;
         if (nivel > MINIMO && nivel > fondo * VECES && nivel > previo * 4) { golpe = t; pico = nivel; agudo = brillo; return false; }
         SeguirFondo(nivel);
-        if (segundo >= 0 && t - segundo >= CALLA) { Reiniciar(CASTIGO, "DOS APLAUSOS"); return true; }
+        if (segundo >= 0 && t - segundo >= CALLA)
+        {
+            int p = primero, s = segundo; Duro = t - p;
+            bool tecleando = teclas.FindAll(delegate(int x) { return x > p - 2000 && x != p && x != s; }).Count >= TECLAS;
+            Reiniciar(CASTIGO, tecleando ? "teclado" : "DOS APLAUSOS"); return !tecleando;
+        }
         if (segundo < 0 && primero >= 0 && t - primero > LEJOS) { primero = -1; Nota = "uno solo"; }
         return false;
     }
     void CerrarGolpe()
     {
-        int cuando = golpe; golpe = -1; sordo = t + 60;
+        int cuando = golpe; golpe = -1; sordo = t + 60; callado = t + 200;
         if (agudo < BRILLO) { Reiniciar(300, "golpe sordo " + (int)pico + " brillo " + (int)(agudo * 100)); return; }
         Nota = "golpe " + (int)pico + " fondo " + (int)fondo + " brillo " + (int)(agudo * 100);
         if (segundo >= 0) Reiniciar(CASTIGO, "mas de dos");
@@ -82,6 +90,7 @@ public class Oido
     bool Puesto { get { return ConAplausos || ConNombre; } }
     Palabra palabra;
     public Action<string> Registro;
+    public Func<double> Quieto; // segundos sin tocar el teclado ni el mouse: para aplaudir hay que soltarlos
     public double Maximo; // el nivel mas alto oido, para revisar que si llega sonido
 
     public Oido(string parte, Action<bool> avisar) { this.parte = parte; this.avisar = avisar; }
@@ -151,6 +160,7 @@ public class Oido
                         {
                             bool si = det.Paso(x, i, CUADRO);
                             for (int j = i; j < i + CUADRO; j++) if (Math.Abs((int)x[j]) > Maximo) Maximo = Math.Abs((int)x[j]);
+                            if (si && Quieto != null && Quieto() * 1000 < det.Duro + 400) { si = false; det.Nota = "teclado o mouse, no aplausos"; } // el sonido llega un poco tarde
                             if (det.Nota != "" && Registro != null) Registro(det.Nota);
                             if (si && ConAplausos) avisar(false);
                         }

@@ -19,6 +19,7 @@ class Aplausos {
         private const val APAGA = 150 // ms para bajar a la tercera parte
         private const val CALLA = 450 // ms sin otro golpe después del segundo
         private const val CASTIGO = 900
+        private const val TECLAS = 3 // con tantos golpecitos agudos antes (2 s) o en medio, es alguien tecleando
     }
 
     private var t = 0
@@ -33,6 +34,8 @@ class Aplausos {
     private var fuerza1 = 0.0
     private var segundo = -1
     private var castigado = false
+    private val teclas = ArrayDeque<Int>() // cuándo sonó cada golpecito
+    private var callado = 0 // hasta cuándo un golpecito puede ser el eco de un golpe
     private var sordo = 0 // hasta cuándo no se le para bolas a nada
     /** Lo último que pasó, para poder ajustarlo mirando el registro. */
     var nota = ""
@@ -56,6 +59,7 @@ class Aplausos {
             if (t - golpe > APAGA) { reiniciar(CASTIGO, "largo"); fondo = maxOf(fondo, nivel * 0.5) } // voz, música
             return false
         }
+        if (t >= callado && nivel > 500 && nivel > fondo * 2 && nivel > previo * 2.2 && brillo >= 0.6 && t - (teclas.lastOrNull() ?: -99) > 40) { teclas.addLast(t); if (teclas.size > 9) teclas.removeFirst() }
         if (t < sordo) {
             if (castigado && nivel > MINIMO && nivel > fondo * VECES) sordo = t + CASTIGO // sigue la bulla: hasta que haya silencio
             seguirFondo(nivel); return false
@@ -63,7 +67,10 @@ class Aplausos {
         castigado = false
         if (nivel > MINIMO && nivel > fondo * VECES && nivel > previo * 4) { golpe = t; pico = nivel; agudo = brillo; return false }
         seguirFondo(nivel)
-        if (segundo >= 0 && t - segundo >= CALLA) { reiniciar(CASTIGO, "DOS APLAUSOS"); return true }
+        if (segundo >= 0 && t - segundo >= CALLA) {
+            val tecleando = teclas.count { it > primero - 2000 && it != primero && it != segundo } >= TECLAS
+            reiniciar(CASTIGO, if (tecleando) "teclado" else "DOS APLAUSOS"); return !tecleando
+        }
         if (segundo < 0 && primero >= 0 && t - primero > LEJOS) { primero = -1; nota = "uno solo" }
         return false
     }
@@ -72,6 +79,7 @@ class Aplausos {
         val cuando = golpe
         golpe = -1
         sordo = t + 60 // el eco
+        callado = t + 200
         if (agudo < BRILLO) { reiniciar(300, "golpe sordo ${pico.toInt()}"); return false }
         nota = "golpe ${pico.toInt()} fondo ${fondo.toInt()} brillo ${(agudo * 100).toInt()}"
         when {

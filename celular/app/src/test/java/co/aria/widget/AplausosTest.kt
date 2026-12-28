@@ -48,6 +48,15 @@ class AplausosTest {
         val x = cuarto(4000); for (k in intArrayOf(0, 400)) x.aplauso(1000 + k, 1500.0, 0.004)
         assertEquals(0, veces(x))
     }
+    /** Teclear: muchos golpecitos agudos seguidos y, de pronto, dos teclas duras (medido con el teclado de Juan). */
+    @Test fun teclearDuroNo() {
+        val x = cuarto(6000, 600); for (k in 0 until 9) x.aplauso(2000 + k * 120, 3600.0 + 300 * (k % 3), 0.006)
+        assertEquals(0, veces(x.aplauso(3250, 12000.0, 0.008).aplauso(3600, 12000.0, 0.008)))
+    }
+    @Test fun aplaudirDespuesDeTeclearSi() {
+        val x = cuarto(8000, 600); for (k in 0 until 9) x.aplauso(1000 + k * 120, 3600.0, 0.006)
+        assertEquals(1, veces(x.aplauso(5000).aplauso(5400)))
+    }
     @Test fun golpesEnLaMesaNo() = assertEquals(0, veces(cuarto(3000).tono(1000, 200, 110.0, 16000.0, 0.03).tono(1400, 200, 110.0, 16000.0, 0.03)))
     @Test fun dosSilabasNo() = assertEquals(0, veces(cuarto(3000).tono(1000, 260, 900.0, 9000.0).tono(1450, 260, 900.0, 9000.0)))
     @Test fun dosVecesSeguidasCuentaDos() = assertEquals(2, veces(cuarto(8000).aplauso(1000).aplauso(1400).aplauso(5000).aplauso(5400)))
