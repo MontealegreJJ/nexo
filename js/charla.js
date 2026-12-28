@@ -2,7 +2,7 @@
 // Cada cosa dicha: { id, t, ap, tu, de: 'yo' | 'aria' | 'accion', texto }. Cada lado conserva su conversación con la IA
 // y recuerda en `vistos` qué partes de la charla ya leyó; lo que no, se le cuenta con novedades().
 // `solo` = no sale del aparato (direcciones de clientes, turnos que fallaron); `nube` = ya está en la nube.
-export const APARATOS = { app: 'la app', pc: 'el PC', reloj: 'el reloj', celular: 'la burbuja', casa: 'el Moto' };
+export const APARATOS = { app: 'la app', pc: 'el PC', reloj: 'el reloj', celular: 'la burbuja', casa: 'el Moto', telegram: 'Telegram' };
 const TOPE = 150;
 
 /** Le pone id, hora (siempre creciente, aunque el reloj del aparato esté atrasado), aparato y turno a algo recién dicho. */

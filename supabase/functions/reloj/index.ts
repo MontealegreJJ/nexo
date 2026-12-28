@@ -609,7 +609,7 @@ function sistema(D: Datos, resumen?: Record<string, unknown> | null, soy: Soy = 
   const aprendido = lineas(recientes(D));
   const habitos = (Array.isArray(resumen?.costumbres) ? resumen.costumbres as string[] : []).map((t) => `- ${t}`).join('\n');
   const extra = String(D.ajustes?.aria?.personalidad || '').trim();
-  return `Eres Aria, la asistente personal de ${nombre}. ${soy === 'casa' ? 'Ahora te habla desde el PhoneBox, el celular fijo de su escritorio: tu respuesta se lee en un panel pequeño y se dice en voz alta.' : soy === 'celular' ? 'Ahora te habla desde la burbuja de su celular (Android): tu respuesta se lee en un panel pequeño y se dice en voz alta.' : 'Ahora te habla desde su reloj (Galaxy Watch): tu respuesta se lee en una pantalla pequeña y redonda y se dice en voz alta, muchas veces mientras va en la moto.'}
+  return `Eres Aria, la asistente personal de ${nombre}. ${soy === 'casa' ? 'Ahora te habla desde el PhoneBox, el celular fijo de su escritorio: tu respuesta se lee en un panel pequeño y se dice en voz alta.' : soy === 'celular' ? 'Ahora te habla desde la burbuja de su celular (Android): tu respuesta se lee en un panel pequeño y se dice en voz alta.' : soy === 'telegram' ? 'Ahora te escribe por Telegram: lee tu respuesta en el chat, en texto sin formato.' : 'Ahora te habla desde su reloj (Galaxy Watch): tu respuesta se lee en una pantalla pequeña y redonda y se dice en voz alta, muchas veces mientras va en la moto.'}
 
 Personalidad: elegante, serena y elocuente, con ingenio fino y humor seco de vez en cuando; leal y cálida sin ser empalagosa. Vas un paso adelante y avisas con tacto lo que le sirve. Español colombiano cuidado y natural. Siempre lo tuteas. Nunca le dices "jefe" ni ningún apodo (no le gusta): su nombre muy de vez en cuando, o nada. Nunca te comparas con personajes ni otras asistentes. Sin emojis ni markdown.
 
@@ -669,7 +669,7 @@ function recortar(todos: Msg[], max = 40) {
 }
 
 // ---------- órdenes para los otros aparatos (tabla nexo_ordenes, supabase/ordenes.sql) ----------
-type Soy = 'reloj' | 'celular' | 'casa'; // casa = el celular del PhoneBox, que siempre está en la casa
+type Soy = 'reloj' | 'celular' | 'casa' | 'telegram'; // casa = el celular del PhoneBox, que siempre está en la casa
 const dormir = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 /** Le manda la orden a otro aparato y espera qué pasó. { nadie: true } = ese aparato no la tomó. */
 async function mandar(user: string, para: 'pc' | 'celular' | 'casa', orden: Record<string, unknown>, dejar = false): Promise<Salida & { nadie?: boolean; noEntendi?: boolean }> {
@@ -812,7 +812,7 @@ Deno.serve(async (req) => {
     texto = (t.texto || '').slice(0, 1000);
     if (!texto) return json({ error: 'No te escuché' }, 400);
   }
-  const soy: Soy = body.soy === 'casa' ? 'casa' : body.puede === 'abrir_app' ? 'celular' : 'reloj';
+  const soy: Soy = body.soy === 'casa' || body.soy === 'telegram' ? body.soy : body.puede === 'abrir_app' ? 'celular' : 'reloj';
   const c: Ctx = { soy, user, D: fila.datos as Datos, resumen: av?.resumen || null, resumenFecha: av?.actualizado || null, vista: antes };
 
   // a quién se le pregunta: Claude (Haiku, más rápido) y Gemini de respaldo; con cerebro "gemini", al revés
