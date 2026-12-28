@@ -135,6 +135,7 @@ class Ventana : Form
         menu.Items.Add("Cerrar Aria", null, delegate { cerrando = true; Close(); });
         bandeja.Icon = Icon; bandeja.Text = Ia.Puesta ? "Aria" : "Aria · IA del PC apagada"; bandeja.ContextMenuStrip = menu; bandeja.Visible = true;
         Apagado.Avisar = delegate(string t) { try { BeginInvoke(new Action(delegate { avisoClave = avisoNomina = false; bandeja.ShowBalloonTip(20000, "Aria", t, ToolTipIcon.Warning); })); } catch { } };
+        Apagado.Adios = delegate { try { BeginInvoke(new Action(delegate { if (web.CoreWebView2 != null) web.CoreWebView2.ExecuteScriptAsync("window.ariaAdios && window.ariaAdios()"); })); } catch { } };
         bandeja.BalloonTipClicked += delegate { if (avisoClave) { avisoClave = false; Claves.Ventana(Icon); } else if (avisoNomina) { avisoNomina = false; TraerNomina(true); } else if (!avisoListo) Apagado.Cancelar(); avisoListo = false; };
         bandeja.BalloonTipClosed += delegate { avisoClave = avisoNomina = avisoListo = false; };
         bandeja.DoubleClick += delegate { Hablar(); };

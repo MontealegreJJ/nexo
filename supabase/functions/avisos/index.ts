@@ -111,6 +111,24 @@ Deno.serve(async (req) => {
     return json({ enviados: n });
   }
 
+  // el PC se despidió: si en 75 segundos no vuelve a dar señales, quedó apagado. Se le cuenta a Juan, porque el PC ya no puede.
+  if (body.apagado) {
+    const jwt = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+    const { data } = await sb.auth.getUser(jwt);
+    if (!data?.user) return json({ error: 'Necesitas entrar con tu cuenta' }, 401);
+    const user = data.user.id, hora = new Date().toLocaleTimeString('es-CO', { timeZone: 'America/Bogota', hour: 'numeric', minute: '2-digit' });
+    const mirar = async () => {
+      await new Promise((ok) => setTimeout(ok, 75000));
+      const { data: pc } = await sb.from('nexo_aparatos').select('apagado').eq('user_id', user).eq('aparato', 'pc').maybeSingle();
+      await enviar(user, [pc?.apagado
+        ? { id: 'pc-apagado', titulo: 'El PC ya se apagó', texto: `Se apagó a las ${hora}.`, url: '#inicio' }
+        : { id: 'pc-apagado', titulo: 'El PC sigue prendido', texto: 'Quizás un programa abierto no lo dejó cerrar, o lo volviste a prender.', url: '#inicio' }]);
+    };
+    // @ts-ignore: EdgeRuntime solo existe en Supabase
+    EdgeRuntime.waitUntil(mirar().catch((e) => console.error('apagado', e)));
+    return json({ ok: true });
+  }
+
   // recordatorios a una hora exacta: la tarea programada llama cada 5 minutos con { turno: "hora" }
   if (body.turno === 'hora') {
     const ahora = new Date(Date.now() - 5 * 3600e3);

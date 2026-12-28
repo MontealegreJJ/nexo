@@ -128,7 +128,7 @@ export async function hacer(o, pc = pedir) {
     case 'activar_sonido': return r('volumen', { mudo: false }, (x) => `Listo, el volumen está en ${x.volumen}.`);
     case 'descansar': return r('descansar', {}, 'Listo, el PhoneBox queda con la pantalla apagada. Aplaude dos veces o dime "despierta" para prenderla.');
     case 'despertar': return r('despertar', {}, 'Listo, ya prendí la pantalla.');
-    case 'apagar': return r('apagar', {}, 'En 20 segundos apago el PC. Si te arrepientes, dime "no lo apagues".');
+    case 'apagar': return r('apagar', {}, 'En 20 segundos apago el PC y te aviso al celular cuando quede apagado. Si te arrepientes, dime "no lo apagues".');
     case 'no_apagar': return r('no_apagar', {}, (x) => (x.iba ? 'Listo, no lo apago.' : 'No lo iba a apagar.'));
     case 'apagar_ia': return r('ia_poner', { puesta: false }, 'Listo, apagué la IA del PC: la tarjeta de video queda libre. Los correos siguen con Gemini.');
     case 'prender_ia': return r('ia_poner', { puesta: true }, 'Listo, la IA del PC quedó prendida.');

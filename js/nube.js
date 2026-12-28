@@ -579,6 +579,13 @@ export async function traerAparatos() {
   } catch { /* queda lo último que se supo */ }
   return aparatos();
 }
+/** El PC se despide antes de apagarse; la función "avisos" espera, mira si volvió a dar señales y le avisa a Juan al celular. */
+export async function meApago() {
+  if (!estado.usuario) return;
+  const c = await sb();
+  await c.from('nexo_aparatos').upsert({ user_id: estado.usuario, aparato: 'pc', apagado: true, visto: new Date().toISOString() });
+  await c.functions.invoke('avisos', { body: { apagado: true } });
+}
 /** Este aparato sigue aquí (lo usa el programa del PC). */
 export async function aquiEstoy(aparato) {
   if (!estado.usuario || navigator.onLine === false) return;

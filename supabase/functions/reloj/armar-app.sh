@@ -11,12 +11,12 @@ E=../../../js/_entrada-reloj.js
 E2=../../../js/_entrada-texto.js
 trap 'rm -f "$E" "$E2"' EXIT
 cat > "$E2" <<'JS'
-import { directa, dudoso, moverPeriodo, msDeVoz, ordenCasa, paraDecir, partirVoz, reglasDictado } from './util.js';
+import { completar, directa, dudoso, moverPeriodo, msDeVoz, ordenCasa, paraDecir, partirVoz, reglasDictado } from './util.js';
 import { novedades, sellar, vivos } from './charla.js';
 import { registro, confirmar, resumen } from './moto.js';
 import { BREVE, HABLA } from './habla.js';
 import { linea as aparatos, pregunta, responder } from './aparatos.js';
-export const U = { aparatos, pregunta, responder, BREVE, HABLA, directa, dudoso, moverPeriodo, msDeVoz, ordenCasa, paraDecir, partirVoz, reglasDictado, novedades, sellar, vivos };
+export const U = { aparatos, pregunta, responder, BREVE, HABLA, completar, directa, dudoso, moverPeriodo, msDeVoz, ordenCasa, paraDecir, partirVoz, reglasDictado, novedades, sellar, vivos };
 export const M = { registro, confirmar, resumen }; // va aquí porque app.js ya no tiene espacio
 JS
 cat > "$E" <<'JS'

@@ -2834,6 +2834,8 @@ if (enWidgetPC) {
   let aquiT = 0;
   const aqui = () => { if (Nube.estado.usuario && Date.now() - aquiT > 50000) { aquiT = Date.now(); Nube.aquiEstoy('pc').catch(() => {}); } }; // el PC está prendido
   Nube.alEstado(aqui); setInterval(aqui, 60000);
+  // Control.cs lo llama justo antes de apagar. Si medio minuto después el PC sigue vivo, algo no lo dejó cerrar: vuelve a dar señales
+  window.ariaAdios = () => { aquiT = Date.now(); setTimeout(() => { aquiT = 0; aqui(); }, 30000); Nube.meApago().catch(() => {}); };
   window.ariaHablar = (mic) => { // mic: parte del nombre del micrófono (el del celular del PhoneBox)
     if (ruta().r !== 'tablero') return;
     if (ariaEstado === 'hablando') { A.callar(); ariaPoner('reposo'); return; }

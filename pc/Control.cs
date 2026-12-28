@@ -19,11 +19,12 @@ static class Apagado
     static int turno; static bool iba;
     public static Action<string> Avisar = delegate { };
     public static Action Ya = delegate { Process.Start(new ProcessStartInfo(Environment.SystemDirectory + @"\shutdown.exe", "/s /t 0") { UseShellExecute = false, CreateNoWindow = true }); };
+    public static Action Adios = delegate { }; // la página se despide: así Aria sabe que se apagó y le avisa a Juan al celular
     public static void En(int segundos)
     {
         int mio = Interlocked.Increment(ref turno); iba = true;
         Avisar("En " + segundos + " segundos apago el PC. Toca aquí para cancelar.");
-        new Thread(delegate() { Thread.Sleep(segundos * 1000); if (mio == turno && iba) { iba = false; Ya(); } }) { IsBackground = true }.Start();
+        new Thread(delegate() { Thread.Sleep(segundos * 1000); if (mio != turno || !iba) return; Adios(); Thread.Sleep(2500); if (mio == turno && iba) { iba = false; Ya(); } }) { IsBackground = true }.Start();
     }
     public static bool Cancelar() { bool x = iba; iba = false; Interlocked.Increment(ref turno); return x; }
 }

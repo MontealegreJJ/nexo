@@ -111,6 +111,16 @@ export function ordenCasa(frase) {
   return NO_APAGAR.test(n) ? { accion: 'no_apagar' } : APAGAR.test(n) ? { accion: 'apagar' } : APAGAR_IA.test(n) ? { accion: 'apagar_ia' } : PRENDER_IA.test(n) ? { accion: 'prender_ia' } : ordenPhoneBox(frase);
 }
 
+const ESO = /^(?:(?:pues|entonces|si|bueno|listo|dale|pero) )?(?:(apagalo)|(prendelo|enciendelo)|((?:ya )?(?:se apago|esta apagado|quedo apagado)))(?: ya| ahora| de una| del todo)?$/;
+/** "Apágalo", "préndelo" o "¿ya se apagó?" cuando lo último que se habló (vista: [{texto, t}]) fue del PC: la frase completa. Si no, la misma. */
+export function completar(frase, vista, ahora = Date.now()) {
+  const m = pelada(frase).match(ESO), u = m && (vista || []).filter((x) => x.texto && !x.solo).at(-1);
+  if (!u || ahora - u.t > 10 * 60000) return frase;
+  const t = sinTildes(u.texto).toLowerCase();
+  if (!/\b(pc|compu|computador|computadora)\b/.test(t) || /\b(ia|phone ?box|pantalla|musica|volumen)\b/.test(t)) return frase;
+  return m[1] ? 'apaga el PC' : m[2] ? 'prende el PC' : '¿está apagado el PC?';
+}
+
 // ---------- ¿la IA escribió lo que se dijo o se lo inventó? ----------
 /** Cuánto habló de verdad, en ms: pedazos de 50 ms por encima del ruido del cuarto (las pausas cortas cuentan). `pcm` en 16 bits. */
 export function msDeVoz(pcm, hz) {

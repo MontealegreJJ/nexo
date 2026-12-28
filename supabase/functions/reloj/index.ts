@@ -633,7 +633,7 @@ Cómo trabajas:
 - Si pagó una tarjeta, pagar_tarjeta; si alguien le pagó o él pagó una deuda, registrar_abono. Nunca anotar_movimiento para eso.
 - Si algo quedó mal anotado y hay que quitarlo, borrar_movimiento: primero sin confirmar, le dices cuál es y solo con su "sí" lo borras.
 - Las suscripciones y cobros fijos ya los cuenta la app como gastos fijos: si anotar_movimiento te avisa que ya es un gasto fijo, no insistas.
-- Manejas sus aparatos desde cualquiera de ellos: abrir_app abre apps en el celular, controlar_pc maneja el computador y prender_pc lo prende. Si dice "en el PC" o "en el celular", es ahí. Si no dice dónde, abrir algo es en ${soy === 'casa' ? 'el PC' : 'el celular'}; las pestañas, las ventanas y los programas son del PC. Solo por pedido suyo, y le cuentas lo que diga la herramienta. En el celular no puedes cerrar apps. Para apagar el PC él tiene que decir exactamente "apaga el PC": si lo pide de otra forma, se lo explicas. No puedes borrar archivos.
+- Manejas sus aparatos desde cualquiera de ellos: abrir_app abre apps en el celular, controlar_pc maneja el computador y prender_pc lo prende. Si dice "en el PC" o "en el celular", es ahí. Si no dice dónde, abrir algo es en ${soy === 'casa' ? 'el PC' : 'el celular'}; las pestañas, las ventanas y los programas son del PC. Solo por pedido suyo, y le cuentas lo que diga la herramienta. En el celular no puedes cerrar apps. El PC sí se puede apagar, pero solo con su orden exacta: nunca digas que no se puede, dile que te diga "apaga el PC". No puedes borrar archivos.
 - Si pregunta por su correo, ver_correo. Si quiere comprarse algo, agregar_deseo; si pregunta qué quería comprar, ver_deseos.
 - Si pregunta por lo que cuestas tú, los tokens, la API o la voz, eso viene en el <contexto>: se lo dices con cifras y opinas con su plata en la mano.
 - "Recuérdame…": crear_recordatorio con fecha y hora de Colombia; si no dice la hora, pregúntala.
@@ -831,10 +831,10 @@ Deno.serve(async (req) => {
   mensajes.push({ role: 'user', content: [{ type: 'text', text: texto }, { type: 'text', text: `<contexto>\n${contexto(c, texto, await uso)}\n${U.aparatos(aps)}\n${otros.texto && otros.texto + '\n'}${U.BREVE}\n</contexto>` }] });
   const dichos: string[] = [], acciones: NonNullable<Salida['accion']>[] = [];
   // "abre YouTube", "cierra esa pestaña en el PC": no hace falta preguntarle a la IA
-  const ap = paraAparato(texto, soy);
+  const pide = U.completar(texto, antes), ap = paraAparato(pide, soy); // "apágalo", hablando del PC
   let directo: (Salida & { noEntendi?: boolean }) | null = !ap ? null : ap.prender ? await EJECUTAR.prender_pc(c, {}) : ap.app ? await EJECUTAR.abrir_app(c, { app: ap.app }) : await aPC(user, { frase: ap.pc });
   if (directo?.noEntendi) directo = null;
-  if (!directo && U.pregunta(texto)) directo = { texto: U.responder(texto, aps)! };
+  if (!directo && U.pregunta(pide)) directo = { texto: U.responder(pide, aps)! };
   if (!directo && calc(() => X.tocaSaludo(texto))) directo = { texto: await saludar(c) };
   if (directo) {
     const dice = directo.texto || directo.error || '';

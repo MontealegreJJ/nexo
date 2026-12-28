@@ -6,7 +6,7 @@ export const APARATOS = [
   { id: 'reloj', nombre: 'Reloj', el: 'el reloj', calla: 90, re: /\breloj\b/ },
   { id: 'celular', nombre: 'Celular', el: 'el celular', calla: 90, re: /\b(cel|celu|celular|telefono|a56)\b/ },
   { id: 'casa', nombre: 'PhoneBox', el: 'el PhoneBox', calla: 6, fijo: true, re: /\b(phone ?box|fone ?box|moto g\w*)\b/ },
-  { id: 'pc', nombre: 'PC', el: 'el PC', calla: 4, fijo: true, enchufado: true, re: /\b(pc|compu|computador|computadora)\b/ },
+  { id: 'pc', nombre: 'PC', el: 'el PC', calla: 3, fijo: true, enchufado: true, re: /\b(pc|compu|computador|computadora)\b/ },
 ];
 
 const metros = (a, b) => { const k = Math.PI / 180, x = (b.lon - a.lon) * k * Math.cos(((a.lat + b.lat) / 2) * k), y = (b.lat - a.lat) * k; return 6371000 * Math.hypot(x, y); };
@@ -29,7 +29,7 @@ const como = (x) => (x.estado === 'prendido' ? 'está prendido' : x.estado === '
 const carga = (x) => (x.bateria == null ? '' : `${x.estado === 'prendido' ? 'tiene' : 'tenía'} ${x.bateria} % de carga${x.cargando ? ' y está cargando' : ''}`);
 const lugar = (x) => (!x.donde ? '' : `${x.estado === 'prendido' && x.desde < 60 ? 'está' : 'estaba'} ${/^en /.test(x.donde) ? x.donde : 'en ' + x.donde}${x.desde >= 60 ? ` ${hace(x.desde)}` : ''}`);
 
-const RE_LUGAR = /\b(donde (esta|estan|quedo|deje|anda)|ubicacion)\b/, RE_CARGA = /\b(carga|cargado|cargando|bateria|pila)\b/, RE_VIVO = /\b(prendid[oa]s?|encendid[oa]s?|apagad[oa]s?|conectad[oa]s?)\b/;
+const RE_LUGAR = /\b(donde (esta|estan|quedo|deje|anda)|ubicacion)\b/, RE_CARGA = /\b(carga|cargado|cargando|bateria|pila)\b/, RE_VIVO = /\b(se (?:apago|prendio)|prendid[oa]s?|encendid[oa]s?|apagad[oa]s?|conectad[oa]s?)\b/;
 const RE_TODOS = /\b(mis (aparatos|dispositivos|equipos)|(los|todos los) (aparatos|dispositivos|equipos)|estado de (los|mis))\b/;
 
 /** "¿Cuánta carga tiene el reloj?", "¿dónde está mi celular?", "¿el PC está prendido?", "¿cómo están mis aparatos?". null = no pregunta eso. */
