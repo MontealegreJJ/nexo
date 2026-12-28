@@ -11,8 +11,9 @@ android {
         applicationId = "co.aria.widget"
         minSdk = 26
         targetSdk = 35
-        versionCode = 15
-        versionName = "3.2"
+        versionCode = 16
+        versionName = "3.3"
+        testInstrumentationRunner = "co.aria.widget.PruebaMusica"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } // las librerías de "Hola Aria", solo para celulares de verdad
     }
     buildTypes {

@@ -60,6 +60,7 @@ class BurbujaActivity : Activity() {
 
     private var tts: TextToSpeech? = null
     private var locutor: Locutor? = null
+    private val foco by lazy { Foco(applicationContext) } // la música baja también mientras te escucho
     private var reconocedor: SpeechRecognizer? = null
     private var ocupado = false
     private var escuchando = false
@@ -115,7 +116,7 @@ class BurbujaActivity : Activity() {
                 nivel = { orbe.nivelObjetivo = it },
                 alEmpezar = { simulado -> orbe.modo = OrbeView.Modo.HABLANDO; orbe.simular = simulado },
                 alTerminar = { if (!ocupado) { orbe.modo = OrbeView.Modo.REPOSO; cerrarLuego() } },
-                voz = { Api.vozEscogida(applicationContext) }, pedir = { t, n -> Api.voz(applicationContext, t, n) })
+                voz = { Api.vozEscogida(applicationContext) }, pedir = { t, n -> Api.voz(applicationContext, t, n) }, foco = foco)
             if (ok) pendiente?.let { pendiente = null; locutor?.decir(it) } else vozSinArrancar()
         }
         abrir(intent)
@@ -145,13 +146,14 @@ class BurbujaActivity : Activity() {
         grabando = false
         principal.removeCallbacks(cerrar)
         locutor?.parar()
+        foco.soltar()
         reconocedor?.destroy()
         tts?.shutdown()
         hilo.shutdownNow()
         super.onDestroy()
     }
 
-    private fun cerrarLuego() { principal.removeCallbacks(cerrar); principal.postDelayed(cerrar, CERRAR_MS) }
+    private fun cerrarLuego() { foco.soltar(); principal.removeCallbacks(cerrar); principal.postDelayed(cerrar, CERRAR_MS) }
 
     // ---------- escuchar ----------
     private fun escuchar() {
@@ -160,6 +162,7 @@ class BurbujaActivity : Activity() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), PEDIR_MICROFONO); return
         }
+        foco.tomar()
         if (grabar()) return // la voz la entiende Gemini (el reconocedor del celular entendía otra cosa)
         if (!SpeechRecognizer.isRecognitionAvailable(this)) { escucharConGoogle(); return }
         val r = reconocedor ?: crearReconocedor().also { reconocedor = it }
@@ -258,6 +261,7 @@ class BurbujaActivity : Activity() {
     private fun noTeEscuche() {
         if (ocupado) return // un error tardío del dictado no tapa el "Pensando…"
         orbe.modo = OrbeView.Modo.REPOSO
+        foco.soltar()
         estado.text = "No te escuché. Toca el orbe y habla"
         cerrarLuego()
     }

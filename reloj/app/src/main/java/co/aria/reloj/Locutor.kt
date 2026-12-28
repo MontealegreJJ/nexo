@@ -2,7 +2,9 @@ package co.aria.reloj
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
 import android.media.MediaCodec
 import android.media.MediaExtractor
@@ -29,6 +31,25 @@ fun nombreVoz(voz: String, texto: String): String =
     MessageDigest.getInstance("SHA-1").digest("$voz|$texto".toByteArray()).joinToString("") { "%02x".format(it) } + ".mp3"
 
 /**
+ * Baja la música de las otras apps mientras Aria escucha o habla, y la devuelve al terminar.
+ * Espera un poquito para soltarla: así no sube y baja entre que escucha, piensa y contesta.
+ */
+class Foco(ctx: Context) {
+    companion object { val VOZ: AudioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build() }
+    private val audio = ctx.getSystemService(AudioManager::class.java)
+    private val principal = Handler(Looper.getMainLooper())
+    private val pedido = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(Foco.VOZ).build()
+    private var tengo = false
+    private val soltar = Runnable { if (tengo) { tengo = false; audio.abandonAudioFocusRequest(pedido) } }
+
+    fun tomar() {
+        principal.removeCallbacks(soltar)
+        if (!tengo) tengo = audio.requestAudioFocus(pedido) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED // si no lo dan (una llamada), Aria habla igual
+    }
+    fun soltar() { principal.removeCallbacks(soltar); principal.postDelayed(soltar, 500) }
+}
+
+/**
  * (Este archivo es igual en la app del celular y en la del reloj: si cambia uno, cambia el otro.)
  * Primero la voz natural (ElevenLabs, por la nube); si no llega, la voz de Android, que funciona así:
  * Hace hablar a Aria midiendo el volumen de su voz mientras suena, para que el orbe se mueva a ese ritmo.
@@ -45,6 +66,7 @@ class Locutor(
     private val voz: () -> String? = { "" },
     /** Pide a la nube la parte n del texto; null si no se pudo. Bloquea. */
     private val pedir: (texto: String, parte: Int) -> Trozo? = { _, _ -> null },
+    private val foco: Foco = Foco(ctx),
 ) {
     private val principal = Handler(Looper.getMainLooper())
     @Volatile private var actual: String? = null
@@ -68,6 +90,7 @@ class Locutor(
 
     fun decir(texto: String) {
         parar()
+        foco.tomar()
         if (voz() == "") { decirAndroid(texto); return }
         val id = "natural-" + System.nanoTime()
         actual = id
@@ -164,7 +187,7 @@ class Locutor(
     private fun abrir(hz: Int, canales: Int): AudioTrack {
         val canal = if (canales == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
         return AudioTrack.Builder()
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            .setAudioAttributes(Foco.VOZ)
             .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(hz).setChannelMask(canal).build())
             .setTransferMode(AudioTrack.MODE_STREAM)
             .setBufferSizeInBytes(AudioTrack.getMinBufferSize(hz, canal, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(2048))
@@ -214,12 +237,14 @@ class Locutor(
         try { tts.stop() } catch (_: Exception) { }
         pista?.let { try { it.pause(); it.flush() } catch (_: Exception) { } }
         nivel(0f)
+        foco.soltar()
     }
 
     private fun terminar(id: String) {
         if (actual != id) return // la pararon (o empezó otra): no se avisa que terminó
         actual = null
         nivel(0f)
+        foco.soltar()
         alTerminar()
     }
 
