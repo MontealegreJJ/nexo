@@ -1734,7 +1734,8 @@ function vSemana() {
 montar.semana = () => {
   $$('[data-sem]').forEach((b) => (b.onclick = () => { semanaVista = sumarDias(semanaVista, 7 * Number(b.dataset.sem)); diaVista = null; render(); }));
   $$('[data-dia]').forEach((b) => (b.onclick = () => { diaVista = b.dataset.dia; render(); }));
-  $$('[data-horario]').forEach((b) => (b.onclick = () => hojaHorario(semanaVista)));
+  // el horario llega el domingo y es para la semana que viene: ese día no se abre la que se está acabando
+  $$('[data-horario]').forEach((b) => (b.onclick = () => { const esta = T.lunesDe(hoy()); hojaHorario(semanaVista === esta && hoy() === sumarDias(esta, 6) ? sumarDias(esta, 7) : semanaVista); }));
   $$('[data-b]').forEach((b) => (b.onclick = () => hojaBloque(bloquesDia[Number(b.dataset.b)])));
   $$('[data-tarea]').forEach((b) => (b.onclick = () => formTarea(S.get().tareas.find((t) => t.id === b.dataset.tarea))));
   $('[data-tarea-nueva]').onclick = () => formTarea();
@@ -1746,8 +1747,10 @@ montar.semana = () => {
 // Horario de la semana: la foto arriba y un toque por día
 function hojaHorario(lunes) {
   const D = S.get();
-  const fechas = [...Array(7)].map((_, i) => sumarDias(lunes, i));
-  const actual = Object.fromEntries(fechas.map((f) => [f, D.turnos.find((t) => t.fecha === f && (t.tipo || 'dominos') === 'dominos')]));
+  const diasDe = (l) => [...Array(7)].map((_, i) => sumarDias(l, i));
+  const turnosDe = (fs) => Object.fromEntries(fs.map((f) => [f, D.turnos.find((t) => t.fecha === f && (t.tipo || 'dominos') === 'dominos')]));
+  let fechas = diasDe(lunes), actual = turnosDe(fechas), tocado = false;
+  const esta = T.lunesDe(hoy()), semanas = [esta, sumarDias(esta, 7)];
   const cuenta = {};
   for (const t of D.turnos) { const k = `${t.ini}-${t.fin}`; cuenta[k] = (cuenta[k] || 0) + 1; }
   let sug = Object.entries(cuenta).sort((a, b) => b[1] - a[1]).map(([k]) => k).slice(0, 4);
@@ -1757,12 +1760,13 @@ function hojaHorario(lunes) {
     const t = actual[f];
     const v = t ? `${t.ini}-${t.fin}` : '';
     const otro = v && !sug.includes(v);
-    return `<div class="hz-dia" data-f="${f}" data-v="${v}"><div class="hz-nom"><b>${NOMBRE_DIA[i]}</b> ${Number(f.slice(8))}</div>
+    return `<div class="hz-dia" data-f="${f}" data-v="${v}"><div class="hz-nom"><b>${NOMBRE_DIA[i]}</b> <span>${Number(f.slice(8))}</span></div>
       <div class="chips mini"><button type="button" class="chip ${!v ? 'on' : ''}" data-v="">Descanso</button>${sug.map((k) => `<button type="button" class="chip ${v === k ? 'on' : ''}" data-v="${k}">${etiqueta(k)}</button>`).join('')}<button type="button" class="chip ${otro ? 'on' : ''}" data-v="otro">Otro</button></div>
       <div class="hz-otro" ${otro ? '' : 'hidden'}><input type="time" step="300" class="hz-ini" value="${t?.ini || '19:00'}"><span>a</span><input type="time" step="300" class="hz-fin" value="${t?.fin || '23:00'}"></div></div>`;
   };
   abrirHoja(`${cabHoja('Horario de la semana')}
-    <p class="muted chico">${fechaBonita(fechas[0])} – ${fechaBonita(fechas[6])}. Sube la foto del horario y toca <b>Leer mi turno</b>: busco tu fila (MENDOZA, JUAN) y lleno los días. Revisa y guarda.</p>
+    ${semanas.includes(lunes) ? `<div class="seg">${semanas.map((l, i) => `<button type="button" data-hz-sem="${l}" class="${l === lunes ? 'on' : ''}">${i ? 'La que viene' : 'Esta semana'}<br><small>${fechaBonita(l)} – ${fechaBonita(sumarDias(l, 6))}</small></button>`).join('')}</div>` : ''}
+    <p class="muted chico">${semanas.includes(lunes) ? '' : `${fechaBonita(fechas[0])} – ${fechaBonita(fechas[6])}. `}Sube la foto del horario y toca <b>Leer mi turno</b>: busco tu fila (MENDOZA, JUAN) y lleno los días. Revisa y guarda.</p>
     <div class="botones"><label class="btn">${ic('subir')} Foto del horario<input type="file" accept="image/*" id="hz-archivo" hidden></label><button type="button" class="btn primario" id="hz-leer" hidden>${ic('chispa')} Leer mi turno</button><button type="button" class="btn" id="hz-girar" hidden>Girar</button></div>
     <p class="chico" id="hz-estado" hidden></p>
     <div class="hz-img" id="hz-img" hidden><img alt="Foto del horario"></div>
@@ -1770,6 +1774,16 @@ function hojaHorario(lunes) {
     <p class="muted chico">Si sales más tarde por extras, después tocas el turno en la semana y pones a qué hora saliste.</p>
     <div class="acciones"><button class="btn primario" id="hz-guardar">Guardar horario</button></div>`, (hj) => {
     hj.querySelector('[data-cerrar]').onclick = cerrarHoja;
+    // cambiar de semana: si ya llenaste algo (o leyó la foto), eso mismo pasa a la otra semana
+    $$('[data-hz-sem]', hj).forEach((b) => (b.onclick = () => {
+      const l = b.dataset.hzSem;
+      if (l === fechas[0]) return;
+      if (!tocado) { hojaHorario(l); return; }
+      fechas = diasDe(l); actual = turnosDe(fechas);
+      $$('.hz-dia', hj).forEach((d, i) => { d.dataset.f = fechas[i]; d.querySelector('.hz-nom span').textContent = Number(fechas[i].slice(8)); });
+      $$('[data-hz-sem]', hj).forEach((x) => x.classList.toggle('on', x === b));
+    }));
+    $$('.hz-otro input', hj).forEach((x) => x.addEventListener('input', () => { tocado = true; }));
     const img = hj.querySelector('#hz-img img');
     hj.querySelector('#hz-archivo').onchange = (e) => {
       const f = e.target.files[0];
@@ -1828,7 +1842,7 @@ function hojaHorario(lunes) {
       $$('.chip', d).forEach((c) => (c.onclick = () => {
         $$('.chip', d).forEach((x) => x.classList.remove('on')); c.classList.add('on');
         d.querySelector('.hz-otro').hidden = c.dataset.v !== 'otro';
-        d.dataset.v = c.dataset.v;
+        d.dataset.v = c.dataset.v; tocado = true;
         vibrar(8);
       }));
     });
@@ -1843,9 +1857,10 @@ function hojaHorario(lunes) {
         const antes = actual[d.dataset.f];
         lista.push({ fecha: d.dataset.f, ini, fin, ...(antes && antes.ini === ini && antes.fin === fin ? { finReal: antes.finReal || null, iniReal: antes.iniReal || null, salidaOk: !!antes.salidaOk } : {}) });
       }
+      semanaVista = fechas[0]; diaVista = null; // para que veas la semana que quedó guardada
       S.guardarTurnosSemana(fechas, lista);
       cerrarHoja();
-      toast(`Horario guardado: ${lista.length} turno${lista.length === 1 ? '' : 's'}`);
+      toast(`Horario del ${fechaBonita(fechas[0])} al ${fechaBonita(fechas[6])}: ${lista.length} turno${lista.length === 1 ? '' : 's'}`);
     };
   });
 }
