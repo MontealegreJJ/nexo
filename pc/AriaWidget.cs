@@ -86,6 +86,8 @@ class Ventana : Form
         menu.Items.Add("Hablarle a Aria", null, delegate { Hablar(); });
         oido = new Oido("CABLE Output", delegate(bool nombre) { try { BeginInvoke(new Action(delegate { Llamaron(nombre); })); } catch { } }) { ConAplausos = !File.Exists(SIN_APLAUSOS), Vosk = VOSK, ConNombre = Palabra.Hay(VOSK) && !File.Exists(SIN_NOMBRE) };
         var notas = new Queue<string>(); // los ultimos golpes oidos (solo que tan fuertes fueron), para poder ajustarlo
+        try { foreach (var l in File.ReadAllLines(Path.Combine(Carpeta, "aplausos.log"))) notas.Enqueue(l); while (notas.Count > 59) notas.Dequeue(); } catch { } // lo de antes de reiniciar no se pierde
+        notas.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff ") + "--- abrio el " + DateTime.Now.ToString("dd/MM"));
         oido.Registro = delegate(string n)
         {
             notas.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff ") + n); if (notas.Count > 60) notas.Dequeue();

@@ -37,7 +37,8 @@ class Palabra(modelo: File) : AutoCloseable {
         val x = ShortArray(crudo.size) { (crudo[it] * g).coerceIn(-32768.0, 32767.0).toInt().toShort() }
         System.arraycopy(cola, x.size, cola, 0, cola.size - x.size); System.arraycopy(x, 0, cola, cola.size - x.size, x.size)
         if (rec.acceptWaveForm(x, x.size)) { seguidos = 0; return confirma(rec.result) }
-        seguidos = if ("hola aria" in rec.partialResult) seguidos + 1 else 0
+        val va = rec.partialResult
+        seguidos = if (COMO.any { "hola $it" in va }) seguidos + 1 else 0
         if (seguidos < 4) return false
         seguidos = 0
         return confirma(rec.finalResult) // no espera a que termine de hablar
@@ -82,13 +83,16 @@ class Palabra(modelo: File) : AutoCloseable {
 
 fun nivel(x: ShortArray): Double { var e = 0.0; for (v in x) e += v.toDouble() * v; return if (x.isEmpty()) 0.0 else sqrt(e / x.size) }
 
+/** Dicho rápido, "Aria" suena "área": también vale si va pegado a "hola". */
+private val COMO = setOf("aria", "área", "haría")
+
 /** Qué tan segura fue la frase "hola aria" en lo que devolvió Vosk (0 = no está). */
 fun seguridad(json: String): Double {
     val ws = try { JSONObject(json).optJSONArray("result") } catch (_: Exception) { null } ?: return 0.0
     var mejor = 0.0
     for (i in 1 until ws.length()) {
         val a = ws.getJSONObject(i - 1); val b = ws.getJSONObject(i)
-        if (a.optString("word") == "hola" && b.optString("word") == "aria") mejor = max(mejor, min(a.optDouble("conf", 0.0), b.optDouble("conf", 0.0)))
+        if (a.optString("word") == "hola" && b.optString("word") in COMO) mejor = max(mejor, min(a.optDouble("conf", 0.0), b.optDouble("conf", 0.0)))
     }
     return mejor
 }

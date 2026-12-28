@@ -10,6 +10,11 @@ class PalabraTest {
     private fun json(vararg p: Pair<String, Double>) = p.joinToString(",", """{"result":[""", """],"text":""}""") { """{"conf":${it.second},"word":"${it.first}"}""" }
 
     @Test fun `la frase vale lo que valga su palabra menos segura`() = assertEquals(0.7, seguridad(json("hola" to 0.9, "aria" to 0.7)), 1e-9)
+    @Test fun `también vale cuando suena área, pero solo después de hola`() {
+        assertEquals(0.8, seguridad(json("hola" to 0.9, "área" to 0.8)), 1e-9)
+        assertEquals(0.0, seguridad(json("la" to 1.0, "área" to 1.0)), 1e-9)
+        assertEquals(0.0, seguridad(json("hola" to 1.0, "maría" to 1.0)), 1e-9)
+    }
     @Test fun `las dos palabras tienen que ir seguidas`() = assertEquals(0.0, seguridad(json("hola" to 1.0, "una" to 1.0, "aria" to 1.0)), 1e-9)
     @Test fun `sin palabras o con algo raro no hay frase`() { assertEquals(0.0, seguridad("""{"text":""}"""), 1e-9); assertEquals(0.0, seguridad("nada"), 1e-9) }
 

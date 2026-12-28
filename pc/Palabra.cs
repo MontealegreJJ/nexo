@@ -10,6 +10,8 @@ public class Palabra : IDisposable
 {
     // Las demas palabras son rivales: sin ellas, "hola Maria" o "la historia" terminan pareciendose a "hola aria".
     public const string GRAMATICA = "[\"hola aria\",\"hola\",\"maría\",\"hola maría\",\"área\",\"historia\",\"la historia\",\"arriba\",\"haría\",\"habría\",\"ahora\",\"diaria\",\"mariana\",\"adriana\",\"aire\",\"una\",\"sola\",\"señora\",\"[unk]\"]";
+    // Dicho rapido, "Aria" suena "área": tambien vale si va pegado a "hola".
+    static readonly string[] COMO = { "aria", "área", "haría" };
     public const double SEGURA = 0.6; // de 0 a 1, la menos segura de las dos palabras
     const int ESPERA = 4;             // pedazos de 50 ms seguidos con la frase antes de confirmar (por si iba a decir otra cosa)
 
@@ -53,7 +55,8 @@ public class Palabra : IDisposable
         if (n >= cola.Length) return false;
         Array.Copy(cola, n, cola, 0, cola.Length - n); Array.Copy(x, 0, cola, cola.Length - n, n);
         if (vosk_recognizer_accept_waveform_s(rec, x, n) != 0) { seguidos = 0; return Confirma(Leer(vosk_recognizer_result(rec))); }
-        seguidos = Leer(vosk_recognizer_partial_result(rec)).Contains("hola aria") ? seguidos + 1 : 0;
+        string va = Leer(vosk_recognizer_partial_result(rec));
+        seguidos = Array.Exists(COMO, delegate(string c) { return va.Contains("hola " + c); }) ? seguidos + 1 : 0;
         if (seguidos < ESPERA) return false;
         seguidos = 0;
         return Confirma(Leer(vosk_recognizer_final_result(rec))); // no espera a que termine de hablar
@@ -62,14 +65,15 @@ public class Palabra : IDisposable
     static readonly Regex PALABRA = new Regex("\"conf\"\\s*:\\s*([\\d.]+).*?\"word\"\\s*:\\s*\"([^\"]*)\"", RegexOptions.Singleline | RegexOptions.Compiled);
     bool Confirma(string json)
     {
-        double mejor = 0, antes = 0; string previa = "";
+        double mejor = 0, antes = 0, hola = 0; string previa = "";
         foreach (Match m in PALABRA.Matches(json))
         {
             double c = double.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture); string p = m.Groups[2].Value;
-            if (previa == "hola" && p == "aria") mejor = Math.Max(mejor, Math.Min(antes, c));
+            if (p == "hola") hola = Math.Max(hola, c);
+            if (previa == "hola" && Array.IndexOf(COMO, p) >= 0) mejor = Math.Max(mejor, Math.Min(antes, c));
             previa = p; antes = c;
         }
-        if (mejor == 0) return false;
+        if (mejor == 0) { if (hola >= SEGURA) Nota = "hola, pero no el nombre"; return false; }
         bool si = mejor >= SEGURA && Segunda();
         Nota = (si ? "HOLA ARIA " : "parecido a hola aria ") + (int)(mejor * 100);
         return si;
