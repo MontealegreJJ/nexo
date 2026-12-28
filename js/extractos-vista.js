@@ -39,12 +39,23 @@ export function linea(D, f) {
   const mio = esMio(D, f);
   if (mio !== true) return `<small><a href="${enlace(f)}">${mio === false ? 'No es tuyo: quedó aparte' : '¿Es tuyo? Dime'}</a></small>`;
   if (f.datos.clase === 'cuenta') return `<small><a href="${enlace(f)}">${enCuenta(D, f)}</a></small>`;
+  if (!f.datos.movs?.length && !f.datos.raros?.length) return `<small><a href="${enlace(f)}">No trae compras</a></small>`;
   const n = pendientes(D, f);
   return `<small><a href="${enlace(f)}">${!revisar(D, f) ? '¿De cuál tarjeta es? Dime' : n ? `Tienes ${n} ${n === 1 ? 'cosa' : 'cosas'} por revisar` : 'Sus compras cuadran con lo anotado'}</a></small>`;
 }
+const nombre = (D, f) => { const n = (f.datos ? tarjetaDe(D, f)?.nombre : '') || String(f.de || '').replace(/<.*/, '').replace(/"/g, '').trim() || 'Extracto'; return f.datos?.clase === 'cuenta' ? `Cuenta de ahorros · ${n}` : n; };
+const pregunta = (D, f) => f.estado === 'leido' && !f.datos?.otro && esMio(D, f) === null;
+/** Todos los extractos en un solo lugar (página Correo): primero los que esperan una respuesta de Juan */
+export function lista(D, filas) {
+  const xs = (filas || []).map((f) => ({ f, l: linea(D, f), p: pregunta(D, f) })).filter((x) => x.l);
+  xs.sort((a, b) => b.p - a.p || String(b.f.fecha || '').localeCompare(String(a.f.fecha || '')));
+  return xs.length ? `<section class="card"><h3>${ic('tarjeta')} Tus extractos</h3><div class="lista">${xs.map(({ f, l }) => `<div class="item"><span class="txt"><b>${esc(nombre(D, f))}</b>${l}</span><span class="val"><small>${f.fecha ? fechaBonita(f.fecha.slice(0, 10)) : ''}</small></span></div>`).join('')}</div></section>` : '';
+}
 export function cardInicio(D, filas) {
+  const dudas = (filas || []).filter((f) => pregunta(D, f)).slice(0, 2).map((f) => `<a class="card enlace" href="${enlace(f)}"><div class="fila"><h3>${ic('tarjeta')} ¿Este extracto es tuyo?</h3><span class="tag amarillo">falta tu respuesta</span></div>
+    <p class="chico">${esc(nombre(D, f))}${f.fecha ? `, del ${fechaBonita(f.fecha.slice(0, 10))}` : ''}. No vi tu nombre en el PDF. Toca para decirme.</p></a>`).join('');
   const xs = (filas || []).filter((f) => !f.cerrado).map((f) => ({ f, r: revisar(D, f), n: pendientes(D, f) })).filter((x) => x.n);
-  return xs.slice(0, 3).map(({ f, r, n }) => `<a class="card enlace" href="${enlace(f)}"><div class="fila"><h3>${ic('tarjeta')} Extracto de ${esc(r.t.nombre)}</h3><span class="tag amarillo">${n} por revisar</span></div>
+  return dudas + xs.slice(0, 3).map(({ f, r, n }) => `<a class="card enlace" href="${enlace(f)}"><div class="fila"><h3>${ic('tarjeta')} Extracto de ${esc(r.t.nombre)}</h3><span class="tag amarillo">${n} por revisar</span></div>
     <p class="chico">${r.c.faltan.length ? `Te ${r.c.faltan.length === 1 ? 'falta 1 compra' : `faltan ${r.c.faltan.length} compras`} por anotar.` : 'Hay algo que no cuadra con lo anotado.'}</p></a>`).join('');
 }
 

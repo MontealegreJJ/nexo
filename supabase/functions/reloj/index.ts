@@ -481,12 +481,14 @@ const EJECUTAR: Record<string, (c: Ctx, i: any) => Promise<Salida>> = {
   },
   async ver_correo(c, i) {
     if (!c.D.ajustes?.correo) return { texto: 'El correo no está configurado todavía: se hace en la app, en Ajustes → Correo.' };
-    const [{ data: fs, error }, { data: ctas }] = await Promise.all([
-      sb.from('nexo_correos').select('id,cuenta,de,asunto,fecha,tipo,resumen,dato,accion,leido').eq('user_id', c.user).order('fecha', { ascending: false }).limit(400),
+    const pedir = () => sb.from('nexo_correos').select('id,cuenta,de,asunto,fecha,tipo,resumen,dato,accion,leido').eq('user_id', c.user).order('fecha', { ascending: false });
+    const [{ data: fs, error }, { data: bot }, { data: ctas }] = await Promise.all([
+      pedir().in('tipo', ['extracto', 'factura', 'importante']).limit(150),
+      pedir().eq('accion', 'papelera').in('tipo', ['basura', 'normal']).limit(400),
       sb.from('nexo_correo_cuentas').select('cuenta,nombre,propia').eq('user_id', c.user).order('creado'),
     ]);
     if (error) return { error: 'No pude ver el correo ahora' };
-    const r = X.verCorreo(fs || [], ctas || [], i.buscar);
+    const r = X.verCorreo([...fs || [], ...bot || []], ctas || [], i.buscar);
     return { texto: r.texto, accion: { titulo: 'Correo', detalle: `${r.nuevos} importantes sin leer` } };
   },
   async responder_sugerencia(c, i) {

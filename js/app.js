@@ -3490,6 +3490,7 @@ function vCorreo() {
     <span class="val"><small>${cuando(f)}</small>${extra}</span></div>`;
   let cuerpo = '';
   if (correo.error) cuerpo += `<p class="alerta amarillo">${ic('alerta')}<span>${esc(correo.error)}</span></p>`;
+  cuerpo += ExV.lista(D, extractos.filas);
   if (!fs) cuerpo += `<section class="card"><p class="muted chico">${correo.cargando || !correo.error ? 'Cargando lo que Aria vio en tu correo…' : 'No pude traer el correo.'}</p></section>`;
   else {
     const imp = fs.filter((f) => f.tipo === 'importante' && f.accion === 'importante');
@@ -3511,14 +3512,13 @@ function vCorreo() {
       return datos || cmp ? `<div class="correo-cuenta">${datos ? `<small>${datos}</small>` : ''}${cmp}</div>` : '';
     };
     cuerpo += imp.length ? `<section class="card"><h3>${ic('estrella')} Importantes</h3><div class="lista">${imp.slice(0, 30).map((f) => fila(f)).join('')}</div></section>` : `<section class="card"><h3>${ic('estrella')} Importantes</h3><p class="muted chico">Nada importante por ahora.</p></section>`;
-    const pdfs = (f) => { const xs = (extractos.filas || []).filter((x) => x.correo_id === f.id).map((x) => ExV.linea(D, x)).filter(Boolean); return xs.length ? `<div class="correo-cuenta">${xs.join('')}</div>` : ''; };
-    if (facturas.length) cuerpo += `<section class="card"><h3>${ic('tarjeta')} Extractos y facturas</h3><div class="lista">${facturas.slice(0, 20).map((f) => fila(f) + comparar(f) + pdfs(f)).join('')}</div></section>`;
+    if (facturas.length) cuerpo += `<section class="card"><h3>${ic('tarjeta')} Extractos y facturas</h3><div class="lista">${facturas.slice(0, 20).map((f) => fila(f) + comparar(f)).join('')}</div></section>`;
     const estadoBotado = (f) => (f.accion === 'recuperar' ? '<small>volviendo…</small>' : f.accion === 'recuperado' ? '<small class="verde">recuperado</small>' : f.accion === 'marcar' ? '<small>solo marcado</small>'
       : Date.now() - Date.parse(f.fecha || 0) < 29 * 864e5 ? `<button class="btn chico" data-recuperar="${esc(f.id)}">Recuperar</button>` : '');
     if (botados.length) cuerpo += `<section class="card"><details><summary><h3 class="en-linea">${ic('basura')} Botados (${botados.length})</h3></summary>
       <p class="muted chico">Publicidad, boletines y avisos viejos (inicios de sesión, envíos exitosos, compras en camino) que Aria mandó a la papelera. Si algo no debía irse, toca <b>Recuperar</b> y vuelve a tu bandeja en máximo 15 minutos.</p>
       <div class="lista">${botados.slice(0, 80).map((f) => fila(f, estadoBotado(f))).join('')}</div></details></section>`;
-    cuerpo += `<p class="muted chico centro">${fs.length} correos revisados el último mes${otros > 0 ? ` · ${otros} normales que se quedaron en tu bandeja` : ''}.</p>`;
+    cuerpo += `<p class="muted chico centro">Los últimos ${fs.length} correos que revisé${otros > 0 ? ` · ${otros} normales se quedaron en tu bandeja` : ''}.</p>`;
   }
   const tarjetaCuenta = (c) => `<div class="cuenta-correo" data-cuenta="${esc(c.cuenta)}">
       <div class="fila"><input class="cc-nombre" value="${esc(c.nombre || '')}" placeholder="Nombre: Personal, Universidad, Mamá…" maxlength="30"><span class="tag ${c.ultimo && Date.now() - Date.parse(c.ultimo) < 3 * 3600e3 ? '' : 'amarillo'}">${c.ultimo ? haceRato(c.ultimo) : 'sin revisar'}</span>${(c.version || 1) < 2 ? '<span class="tag amarillo">script viejo</span>' : ''}</div>

@@ -280,9 +280,13 @@ export async function quitarCuentaCorreo(cuenta) {
 export async function traerCorreos() {
   if (!estado.usuario || navigator.onLine === false) return null;
   const c = await sb();
-  const { data, error } = await c.from('nexo_correos').select('id,cuenta,de,asunto,fecha,tipo,resumen,dato,accion,leido').order('fecha', { ascending: false }).limit(400);
+  const pedir = () => c.from('nexo_correos').select('id,cuenta,de,asunto,fecha,tipo,resumen,dato,accion,leido').order('fecha', { ascending: false });
+  // los extractos, facturas e importantes van aparte: entre cientos de correos quedaban por fuera de los últimos 400
+  const [ult, imp] = await Promise.all([pedir().limit(400), pedir().in('tipo', ['extracto', 'factura', 'importante']).limit(150)]);
+  const error = ult.error || imp.error;
   if (error) throw new Error(sinTablaCorreo(error.message));
-  return data;
+  const ya = new Set(ult.data.map((f) => f.id));
+  return [...ult.data, ...imp.data.filter((f) => !ya.has(f.id))].sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
 }
 // Pedir que un correo vuelva de la papelera (el script lo hace en su próxima vuelta, máximo 15 min)
 export async function recuperarCorreo(id) {
