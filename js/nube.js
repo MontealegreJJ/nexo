@@ -2,9 +2,11 @@
 // La dirección y la clave pública van aquí; la seguridad la pone la base (cada quien solo ve su fila).
 import * as S from './store.js';
 import { avisosTodos } from './tiempo.js';
+import { avisosModo } from './modo.js';
 import * as F from './finanzas.js';
 import { costumbres } from './memoria.js';
 import { paleta } from './temas.js';
+import { hoy } from './util.js';
 
 const URL_NUBE = 'https://dbrdygqbuwprosvalicd.supabase.co';
 const CLAVE_PUBLICA = 'sb_publishable_FycK_IPVktfaFldD2Ru6kg_wYQwmX6m';
@@ -537,7 +539,7 @@ export function resumenParaFuera(D) {
 async function subirAvisos(forzar = false) {
   if (!estado.usuario) return;
   const D = S.get();
-  const lista = avisosTodos(D);
+  const lista = [...avisosTodos(D), ...avisosModo(D, hoy())];
   const resumen = resumenParaFuera(D);
   const huella = S.canon(lista) + S.canon(resumen) + new Date().toISOString().slice(0, 10);
   // Aunque nada cambie, se vuelve a subir cada 30 min: "actualizado" le dice al widget del celular

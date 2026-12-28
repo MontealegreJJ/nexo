@@ -30,6 +30,7 @@ import * as ExV from './extractos-vista.js';
 import * as Co from './cobros.js';
 import * as Mando from './mando.js';
 import * as Uso from './uso.js';
+import { cambioDeModo, metasDe } from './modo.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -2009,13 +2010,12 @@ function formEvento(e = null) {
   });
 }
 
-const METAS_MODO = { vacaciones: { picap: 10, ejercicio: 4, estudio: 6, proyecto: 3, juego: 14 }, universidad: { picap: 0, ejercicio: 3, estudio: 12, proyecto: 2, juego: 6 } };
 function formAjustesSemana() {
   const A = T.ajustesTiempo(S.get());
   formulario({
     titulo: 'Metas y horas de la semana',
     campos: [
-      { k: 'modo', label: 'Ahora estás en', tipo: 'select', opciones: [['vacaciones', 'Vacaciones'], ['universidad', 'Universidad']], ayuda: 'Al cambiarlo te propongo metas para ese modo.' },
+      { k: 'modo', label: 'Ahora estás en', tipo: 'select', opciones: [['vacaciones', 'Vacaciones'], ['universidad', 'Universidad']], ayuda: 'Al cambiarlo te propongo metas para ese modo. Cuando empiezan o se acaban tus clases, Aria lo cambia sola.' },
       { html: '<h4 class="sep">Metas por semana</h4>' },
       { k: 'picap', label: 'Picap (horas)', tipo: 'numero', step: 0.5, min: 0 },
       { k: 'picapVentana', label: 'Horas buenas para Picap', ph: '06:00-10:00', ayuda: 'Puedes poner varias: 06:00-10:00, 17:00-19:00' },
@@ -2044,7 +2044,7 @@ function formAjustesSemana() {
     },
   });
   const sel = $('.hoja [name=modo]');
-  if (sel) sel.onchange = () => { for (const [k, n] of Object.entries(METAS_MODO[sel.value] || {})) { const i = $(`.hoja [name=${k}]`); if (i) i.value = n; } };
+  if (sel) sel.onchange = () => { for (const [k, n] of Object.entries(metasDe(S.get(), sel.value))) { const i = $(`.hoja [name=${k}]`); if (i) i.value = n; } };
 }
 
 // El color de la app: los de la lista o cualquiera con el selector
@@ -3556,6 +3556,17 @@ async function traerExtractos() {
   const r = ruta().r;
   if (r === 'extracto' || r === 'cobros' || r === 'correo' || (r === 'inicio' && cuantos() !== antes && !document.activeElement?.matches('input, textarea'))) render();
 }
+// Vacaciones ↔ universidad, según las clases de la agenda. Solo con lo recién bajado de la nube: los ajustes viajan juntos y uno viejo taparía los nuevos.
+function revisarModo() {
+  if (Nube.estado.ocupado || !Nube.estado.usuario || !S.tieneDatos() || Nube.ultimaVez() < Math.max(ABRIO, Date.now() - 1800000)) return;
+  const c = cambioDeModo(S.get(), hoy());
+  if (!c) return;
+  S.guardarAjustes(c.ajustes);
+  if (!c.a) return;
+  toast(c.a === 'universidad' ? 'Empezaron tus clases: tu semana ya está en modo universidad' : 'Se acabaron las clases: volviste a modo vacaciones');
+  if (ruta().r === 'semana' && !document.querySelector('.hoja-fondo')) render();
+}
+Nube.alEstado(() => { setTimeout(() => { try { revisarModo(); } catch (e) { console.error('modo', e); } }, 0); });
 // Solo en el programa del PC: la copia de los datos en su disco. Cada 6 horas, siempre con lo recién sincronizado; la del mismo día se reemplaza.
 let copiando = false;
 const ABRIO = Date.now();
