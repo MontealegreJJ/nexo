@@ -70,7 +70,7 @@ export function fusionar(memoria, nuevos, olvidados = [], ahora = Date.now(), to
 /** La charla para que Gemini aprenda: primero la del reloj y la burbuja, luego la de la app; recorta lo más viejo. */
 export function charla(vistaApp = [], vistaReloj = [], max = 6000) {
   const lineas = [...(vistaReloj || []), ...(vistaApp || [])]
-    .filter((x) => (x.de === 'yo' || x.de === 'aria') && x.texto)
+    .filter((x) => (x.de === 'yo' || x.de === 'aria') && x.texto && !x.solo) // `solo` no sale del aparato, y esto lo lee Gemini
     .map((x) => `${x.de === 'yo' ? 'Juan' : 'Aria'}: ${String(x.texto).replace(/\s+/g, ' ').trim()}`);
   const deJuan = lineas.filter((l) => l.startsWith('Juan:')).length;
   let texto = lineas.join('\n');

@@ -6,7 +6,7 @@ import * as Nube from './nube.js';
 import * as S from './store.js';
 
 // La versión que se ve en el pie de Ajustes y que va en cada reporte. Subirla en cada publicación.
-export const VERSION_APP = 95;
+export const VERSION_APP = 96;
 
 const LLAVE_ERR = 'nexo.errores';
 const LLAVE_REP = 'nexo.reportes';
@@ -68,7 +68,7 @@ export async function crear(texto, { chat = [] } = {}) {
     enLinea: navigator.onLine,
     hora: new Date().toString(),
     errores: errores().slice(-12).map((e) => ({ ...e, t: new Date(e.t).toISOString() })),
-    chat: chat.slice(-8).map((x) => ({ de: x.de, texto: String(x.texto || (x.accion ? `${x.accion.titulo}: ${x.accion.detalle || ''}` : '')).slice(0, 300) })),
+    chat: chat.filter((x) => !x.solo).slice(-8).map((x) => ({ de: x.de, texto: String(x.texto || (x.accion ? `${x.accion.titulo}: ${x.accion.detalle || ''}` : '')).slice(0, 300) })),
   };
   const fila = await Nube.crearReporte(texto, contexto);
   guardar([fila, ...guardados().filas.filter((r) => r.id !== fila.id)]);

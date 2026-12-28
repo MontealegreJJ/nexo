@@ -125,6 +125,10 @@ function limpio(D: Datos): any {
   return r;
 }
 const calc = <T,>(f: () => T) => enHoraCO(f);
+async function verCobros(c: Ctx): Promise<{ texto: string; guardar?: string }> {
+  const { data, error } = await sb.from('nexo_extractos').select('id,de,asunto,fecha,estado,datos').eq('user_id', c.user).order('fecha', { ascending: false }).limit(80);
+  return error ? { texto: 'No pude mirar tus extractos.' } : calc(() => U.decirCobros(limpio(c.D), data, { afuera: c.soy === 'telegram' }));
+}
 function buscarTarjeta(D: Datos, nombre: unknown) {
   const n = sinTildes(String(nombre || '')).trim();
   if (!n) return null;
@@ -835,12 +839,15 @@ Deno.serve(async (req) => {
   if (desp && directo?.nadie) directo = await EJECUTAR.prender_pc(c, {}); // "despierta", y el PC no contestó
   if (directo?.noEntendi) directo = null;
   if (!directo && U.pregunta(pide)) directo = { texto: U.responder(pide, aps)! };
+  // lo de los extractos no pasa por la IA ni por la voz de internet, y en la charla solo queda cuántos cobros hay
+  const cobros = !directo && U.pideCobros(pide) ? await verCobros(c) : null;
+  if (cobros) directo = cobros;
   if (!directo && calc(() => X.tocaSaludo(texto))) directo = { texto: await saludar(c) };
   if (directo) {
     const dice = directo.texto || directo.error || '';
-    decir('aria', dice);
+    decir('aria', cobros?.guardar || dice);
     await guardar();
-    return json({ texto: dice, acciones: directo.accion ? [directo.accion] : [], dicho: texto, voz, tema: c.resumen?.tema || null });
+    return json({ texto: dice, acciones: directo.accion ? [directo.accion] : [], dicho: texto, voz: cobros ? null : voz, tema: c.resumen?.tema || null });
   }
   const herramientas = [...HERRAMIENTAS, ABRIR_APP, CONTROLAR_PC, PRENDER_PC];
   const system = sistema(c.D, c.resumen as Record<string, unknown> | null, soy);

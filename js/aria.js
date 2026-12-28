@@ -4,6 +4,7 @@
 // conserva su razonamiento entre turnos y la caché sale barata.
 import { esSaludo } from './saludo.js';
 import * as Ap from './aparatos.js';
+import { pideCobros } from './cobros.js';
 import * as S from './store.js';
 import * as F from './finanzas.js';
 import * as T from './tiempo.js';
@@ -510,6 +511,7 @@ export function cuadrarBolsillos(v) {
 // Cada herramienta devuelve { texto (para Claude), accion? (tarjeta que se muestra en el chat) }
 export const EJECUTAR = {
   ver_aparatos: () => Nube.traerAparatos(),
+  ver_extractos: () => Nube.traerExtractos(), // solo lo usa el básico: no es una herramienta de la IA
   async controlar_pc(i) {
     if (enWidgetPC) return hacerPC(i);
     const r = await Nube.mandarOrden('pc', i);
@@ -917,13 +919,13 @@ async function unTurno(texto, { alPaso = () => {}, alEstado = () => {} } = {}) {
   const cer = cerebro();
   const dificil = cer === 'auto' && esDificil(texto), pide = completar(texto, conv.vista); // "apágalo", hablando del PC
   // básico, o automático con algo fácil: se intenta aquí mismo, gratis y al instante
-  if (cer === 'basico' || esRuta(texto) || ordenCasa(pide) || pidePrender(pide) || esSaludo(texto) || Ap.pregunta(pide) || (cer === 'auto' && !dificil && !paraIA(texto))) {
+  if (cer === 'basico' || esRuta(texto) || ordenCasa(pide) || pidePrender(pide) || esSaludo(texto) || Ap.pregunta(pide) || pideCobros(pide) || (cer === 'auto' && !dificil && !paraIA(texto))) {
     alEstado('pensando');
     let items;
     try { items = await responder(pide, EJECUTAR); } catch (e) { items = [{ de: 'error', texto: 'Algo falló: ' + (e.message || e) }]; }
     const noEntendio = items.length && items[items.length - 1].noEntendi;
     if (cer === 'basico' || !noEntendio || esRuta(texto)) {
-      const solo = esRuta(texto) || items.some((it) => it.accion?.tipo === 'mapa') ? { solo: 1 } : {}; // las direcciones de los clientes no salen de este aparato
+      const solo = esRuta(texto) || items.some((it) => it.accion?.tipo === 'mapa' || it.privado) ? { solo: 1 } : {}; // las direcciones de los clientes y lo de los extractos no salen de este aparato
       const { id: tu } = poner({ de: 'yo', texto, ...solo });
       for (const it of items) { if (cer === 'auto' && it.de === 'aria') it.por = 'basico'; poner(Object.assign(it, solo), tu); alPaso(it); }
       guardar();

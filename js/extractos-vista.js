@@ -2,17 +2,10 @@
 // (los botones llevan data-ex = qué hacer y data-k = cuál renglón); app.js hace lo que Juan toca.
 import { plata, fechaBonita, esc, sinTildes } from './util.js';
 import { ic } from './icons.js';
-import { comparar, deQuien, llave, bonito, resumenCuenta, desde, rarosDesde } from './extractos.js';
+import { comparar, llave, bonito, resumenCuenta, desde, rarosDesde } from './extractos.js';
+import { claveDe, esMio, tarjetaDe } from './quien.js';
+export { claveDe, esMio, tarjetaDe };
 
-export const tarjetaDe = (D, f) => D.tarjetas.find((t) => t.id === f.datos?.tarjetaId) || deQuien(D, f, f.datos?.banco);
-const MESES = /\b(?:de )?(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b/g;
-/** Con qué se recuerda la respuesta a "¿es tuyo?": banco + asunto sin fechas ni números + si decía el nombre */
-export const claveDe = (f) => `${String(f.de || '').toLowerCase().match(/@([\w.-]+)/)?.[1] || ''}|${sinTildes(f.asunto).replace(MESES, '').replace(/\d+/g, '').replace(/\s+/g, ' ').trim()}|${f.datos?.titular === false ? 'otro' : 'yo'}`;
-/** true = de Juan, false = de otra persona, null = hay que preguntarle */
-export function esMio(D, f) {
-  const r = D.ajustes?.extractosDe?.[claveDe(f)];
-  return r ? r === 'si' : f.datos?.titular === false ? null : true;
-}
 export function revisar(D, f) {
   const t = f?.estado === 'leido' && !f.datos?.otro && f.datos?.clase !== 'cuenta' && esMio(D, f) ? tarjetaDe(D, f) : null;
   return t ? { t, c: comparar(D, t, f.datos, f.descartados || []) } : null;

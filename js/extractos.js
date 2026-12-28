@@ -5,6 +5,8 @@ import { hoy, iso, sinTildes, diasEntre, sumarDias } from './util.js';
 import { cargosTarjeta } from './finanzas.js';
 import { CATEGORIAS_GASTO } from './store.js';
 import { interpretar } from './parser.js';
+import { bonito, deQuien } from './quien.js';
+export { bonito, deQuien };
 
 // ---------- plata y fechas como las escribe cada banco ----------
 /** "$1.204.500", "45,300", "9,120.50", "150.000-" → número; null si no hay */
@@ -282,12 +284,3 @@ export const paraAnotar = (D, t, m) => ({
 });
 
 /** De cuál tarjeta es el correo, por la dirección del banco. null = no se sabe. */
-const DOMINIOS = [[/bancodebogota/, 'bogota'], [/bbva/, 'bbva'], [/@(?:[\w.-]+\.)?nu\.com/, 'nu'], [/rappi/, 'rappi'], [/davivienda|daviplata/, 'davivienda'], [/codensa|enel|scotiabank|colpatria/, 'codensa']];
-export function deQuien(D, { de = '' }, banco = null) {
-  const k = banco || DOMINIOS.find(([re]) => re.test(String(de).toLowerCase()))?.[1];
-  if (!k) return null;
-  const es = new RegExp(`(?:^|[^a-z])${k}`);
-  return D.tarjetas.find((t) => es.test(sinTildes(`${t.nombre},${t.banco},${t.alias || ''}`))) || null;
-}
-/** "RAPPI*PRUEBA   BOGOTA CO" → "Rappi Prueba" */
-export const bonito = (d) => junta(String(d).replace(/[*_]+/g, ' ').replace(/\s+(?:bogota|medellin|cali)?(?:\s+d\.?c\.?)?\s*(?:\bcol?\b)?\s*$/i, '')).toLowerCase().replace(/(^|\s)(\p{L})/gu, (_, a, b) => a + b.toUpperCase()).slice(0, 60);

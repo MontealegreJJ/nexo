@@ -2507,7 +2507,7 @@ async function ariaEnviar(texto, { porVoz = false } = {}) {
   ariaAgregar(burbujaAria({ de: 'yo', texto }));
   const ESC = '<div class="msg ella escribiendo" id="aria-esc"><i></i><i></i><i></i></div>';
   ariaAgregar(ESC);
-  const dichos = [];
+  const dichos = []; let privado = false;
   await A.enviar(texto, {
     alEstado: (e) => ariaPoner(e),
     alPaso: (it) => {
@@ -2515,7 +2515,7 @@ async function ariaEnviar(texto, { porVoz = false } = {}) {
       const k = A.vista().indexOf(it);
       ariaAgregar(burbujaAria(it, k));
       if (it.de === 'aria') escribirAria(ariaZona()?.lastElementChild, it.texto);
-      if (it.de === 'aria') dichos.push(it.texto);
+      if (it.de === 'aria') { dichos.push(it.texto); privado ||= !!it.privado; }
       if (it.de === 'accion' || it.de === 'error') vibrar(20);
       ariaAgregar(ESC);
     },
@@ -2524,7 +2524,7 @@ async function ariaEnviar(texto, { porVoz = false } = {}) {
   ariaOcupada = false;
   refrescarUso(12000, 5000); // ya con lo que gastó esta respuesta y su audio
   if (dichos.length && (porVoz || A.vozActiva())) {
-    A.hablar(dichos.join(' '), { alEmpezar: () => ariaPoner('hablando'), alTerminar: () => ariaPoner('reposo') });
+    A.hablar(dichos.join(' '), { soloCelular: privado, alEmpezar: () => ariaPoner('hablando'), alTerminar: () => ariaPoner('reposo') });
   } else ariaPoner('reposo');
 }
 

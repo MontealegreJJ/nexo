@@ -2,6 +2,7 @@
 // Usa las mismas herramientas que el modo con Claude, así lo que anota es idéntico.
 import { pedirClima, saludoManana, tocaSaludo } from './saludo.js';
 import * as Ap from './aparatos.js';
+import { decirCobros, pideCobros } from './cobros.js';
 import * as S from './store.js';
 import * as F from './finanzas.js';
 import * as T from './tiempo.js';
@@ -281,6 +282,16 @@ export async function responder(textoOriginal, EJECUTAR) {
 
   // "¿cuánta carga tiene el reloj?", "¿dónde está mi celular?"
   if (Ap.pregunta(orig)) { di(Ap.responder(orig, (await EJECUTAR.ver_aparatos?.()) || [])); return out; }
+
+  // "¿me cobraron algo raro?": lo de los extractos nunca pasa por la IA ni por la voz de internet (privado)
+  if (pideCobros(orig)) {
+    let filas; try { filas = await EJECUTAR.ver_extractos(); } catch { di('No pude mirar tus extractos. Revisa el internet.'); return out; }
+    if (!filas) { di('Para mirar tus extractos necesito internet y tu cuenta abierta.'); return out; }
+    const r = decirCobros(D, filas);
+    out.push({ de: 'aria', texto: r.texto, privado: 1 });
+    if (r.n) out.push({ de: 'accion', accion: { tipo: 'abrir', titulo: 'Cobros para mirar', detalle: 'Uno por uno, con su extracto', url: '#cobros' } });
+    return out;
+  }
 
   // "buenos días": el saludo con todo lo de hoy
   if (tocaSaludo(orig)) { di(saludoManana(D, { clima: await pedirClima(U.lugarActual()) })); return out; }

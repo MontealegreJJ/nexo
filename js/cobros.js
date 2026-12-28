@@ -2,8 +2,7 @@
 // aparecen o suben. Puro: no guarda nada ni usa IA. Solo mira extractos de Juan (esMio) y nunca dice que algo ES un error: pregunta.
 import { plata, fechaBonita, esc, sinTildes, sumarDias, diasEntre, hoy } from './util.js';
 import { ic } from './icons.js';
-import { bonito } from './extractos.js';
-import { esMio, tarjetaDe } from './extractos-vista.js';
+import { bonito, esMio, tarjetaDe } from './quien.js';
 
 const SUBE = 500;       // pesos: menos que esto no se avisa
 const RECIENTE = 45;    // días: los extractos más viejos solo sirven para comparar
@@ -115,6 +114,21 @@ export function avisoCobros(xs, avisados = []) {
   const n = xs.filter((x) => !avisados.includes(x.id));
   if (!n.length) return null;
   return { titulo: n.length === 1 ? n[0].titulo : `Hay ${n.length} cobros para que mires`, texto: n.length === 1 ? n[0].texto : n.slice(0, 3).map((x) => x.titulo).join(' · '), url: '#cobros' };
+}
+const RE_COBROS = [/\bcobros? (?:muy |bien |como )?(?:rar[oa]s?|extran[oa]s?|repetid[oa]s?|dobles?|sospechos[oa]s?|indebid[oa]s?|desconocid[oa]s?|para (?:mirar|revisar))\b/, /\bcobros?\b.*\bpara (?:mirar|revisar)\b/, /\bcobros? que (?:yo )?no (?:re)?con(?:ozco|oces)/, /\bme (?:estan? cobrando|cobraron|han cobrado|cobro|cobran)\b.*\b(?:algo|rar[oa]|de mas|doble|dos veces|repetido)\b/, /\b(?:rar[oa]s?|extran[oa]s?)\b.*\b(?:extractos?|tarjetas?)\b/];
+/** "¿me cobraron algo raro?". Con una cifra es otra cosa (un gasto). */
+export function pideCobros(frase) { const n = sinTildes(frase); return !/\d|\bmil\b|\bpesos?\b/.test(n) && RE_COBROS.some((re) => re.test(n)); }
+/**
+ * Lo que Aria contesta, sin IA. { texto: lo que se muestra y se dice, guardar: lo que queda en la charla, n }
+ * `guardar` nunca trae nada del extracto, porque la charla la leen después Claude y Gemini. afuera = va para Telegram: solo cuántos hay.
+ */
+export function decirCobros(D, filas, { ahora = hoy(), afuera = false } = {}) {
+  const xs = cobrosRaros(D, filas, ahora), n = xs.length, leidos = (filas || []).filter((f) => f.estado === 'leido'), sin = leidos.filter((f) => !f.datos?.otro && esMio(D, f) === null).length;
+  const cuantos = n === 1 ? 'un cobro' : `${n} cobros`, duda = sin ? ` Me falta que me digas si ${sin === 1 ? 'un extracto' : `${sin} extractos`} es tuyo: está en Correo.`.replace(/s es tuyo: está/, 's son tuyos: están') : '';
+  const texto = !leidos.length ? 'Todavía no hay extractos leídos para revisar.' : !n ? 'No vi cobros repetidos, suscripciones nuevas ni cuotas que subieran en tus extractos recientes.'
+    : afuera ? `Tienes ${cuantos} para mirar. Lo de tus extractos no lo mando por aquí: ábrelo en https://montealegrejj.github.io/nexo/#cobros`
+      : n === 1 ? `Hay un cobro para que mires. ${xs[0].titulo}. ${xs[0].texto}` : `Hay ${n} cobros para que mires. ${xs.slice(0, 3).map((x) => x.titulo).join('. ')}.${n > 3 ? ` Y ${n - 3} más.` : ''} Los ves en Cobros para mirar.`;
+  return { n, texto: texto + duda, guardar: n ? `Te mostré ${cuantos} para mirar.` : 'Revisé tus extractos y no vi cobros raros.' };
 }
 export function cardInicio(xs) {
   return xs.length ? `<a class="card enlace" href="#cobros"><div class="fila"><h3>${ic('alerta')} Cobros para mirar</h3><span class="tag amarillo">${xs.length}</span></div><p class="chico">${esc(xs[0].titulo)}${xs.length > 1 ? ` y ${xs.length - 1} más` : ''}.</p></a>` : '';
