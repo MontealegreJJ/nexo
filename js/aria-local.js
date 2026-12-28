@@ -6,12 +6,12 @@ import * as S from './store.js';
 import * as F from './finanzas.js';
 import * as T from './tiempo.js';
 import { interpretar, numerosEnPalabras, leerMonto } from './parser.js';
-import { plata, hoy, sumarDias, fechaBonita, sinTildes, directa, ordenCasa, pideInternet } from './util.js';
+import { plata, hoy, sumarDias, fechaBonita, sinTildes, directa, ordenCasa, pideInternet, pidePrender } from './util.js';
 import * as Sa from './salud.js';
 import * as Rs from './resumen.js';
 import * as Dm from './domicilios.js';
 import * as U from './ubicacion.js';
-import { ordenPC, aparato, appCelular, RE_PRENDER } from './pc.js';
+import { ordenPC, aparato, appCelular } from './pc.js';
 import { enWidgetPC } from './voz.js';
 import { categoria } from './store.js';
 import * as Mo from './moto.js';
@@ -309,7 +309,7 @@ export async function responder(textoOriginal, EJECUTAR) {
   // en el PC: "abre YouTube", "cierra esa pestaña", "sube el volumen"
   // y desde cualquier lado: "abre YouTube en el PC", "abre WhatsApp en el celular", "prende el PC"
   const nd = directa(n);
-  if (RE_PRENDER.test(nd)) { const r = await EJECUTAR.prender_pc(); di(r.texto || r.error); return out; }
+  if (pidePrender(orig)) { const r = await EJECUTAR.prender_pc(); di(r.texto || r.error); return out; }
   const box = ordenCasa(orig); // "a descansar", "despierta el PhoneBox", "apaga el PC": desde cualquier aparato
   if (box) { const r = await EJECUTAR.controlar_pc(box); di(r.texto || r.error); return out; }
   const enCel = appCelular(nd);

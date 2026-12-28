@@ -58,7 +58,7 @@ export const sum = (arr, f = (x) => x) => arr.reduce((a, x) => a + (Number(f(x))
 // "¿Puedes abrirme YouTube?" → "abre YouTube": así una orden sencilla no tiene que pasar por la IA
 const VERBOS = { abrir: 'abre', abras: 'abre', cerrar: 'cierra', cierres: 'cierra', subir: 'sube', subas: 'sube', bajar: 'baja', bajes: 'baja', poner: 'pon', pongas: 'pon', buscar: 'busca', busques: 'busca', pausar: 'pausa', pauses: 'pausa', silenciar: 'silencia', minimizar: 'minimiza', maximizar: 'maximiza', bloquear: 'bloquea', prender: 'prende', apagar: 'apaga', apagues: 'apaga', prendas: 'prende', encender: 'enciende', mostrar: 'muestra', reproducir: 'reproduce' };
 export function directa(t) {
-  const s = String(t).trim().replace(/^[¿¡\s]*(?:pues|bueno)[\s,]+/i, '');
+  const s = String(t).trim().replace(/^[¿¡\s]*(?:(?:pues|bueno|a ver|listo|ok|dale|entonces)[\s,]+)+/i, '');
   const m = s.match(/^[¿¡\s]*((?:(?:oye|hola|hey)[\s,]+)?(?:aria\b[\s,.]*)?)[¿¡\s]*(?:por favor[\s,]+)?(?:me\s+)?(?:puedes|podr[ií]as|quiero que|necesito que)\s+(?:por favor\s+)?(?:me\s+)?([a-z]+?)(?:me|le|la|lo)?(?=[\s?!.,]|$)(.*)$/i);
   const v = m && VERBOS[m[2].toLowerCase()];
   return v ? (m[1] + v + m[3]).replace(/[\s?!]+$/, '') : s;
@@ -77,15 +77,18 @@ const DESCANSAR = new RegExp('^(?:' + [
   `(?:pon|deja)\\s+(?:el\\s+)?${BOX}\\s+en\\s+${AHORRO}`,
 ].join('|') + ')$');
 const DESPERTAR = new RegExp('^(?:' + [
-  `(?:ya\\s+)?despierta(?:te)?(?:\\s+(?:el\\s+|al\\s+)?${BOX})?`, `(?:prende|enciende)\\s+(?:la\\s+pantalla${DEL_BOX}|el\\s+${BOX})`, `quita(?:le)?\\s+(?:el\\s+)?${AHORRO}${DEL_BOX}`,
+  `(?:ya\\s+)?despierta(?:te)?\\s+(?:el\\s+|al\\s+)?${BOX}`, `(?:prende|enciende)\\s+(?:la\\s+pantalla${DEL_BOX}|el\\s+${BOX})`, `quita(?:le)?\\s+(?:el\\s+)?${AHORRO}${DEL_BOX}`,
 ].join('|') + ')$');
 const PAG_BOX = { inicio: 'home', principal: 'home', aria: 'aria', claude: 'claude', macros: 'macros', atajos: 'macros', botones: 'macros', pc: 'pc', computador: 'pc', discord: 'discord', obs: 'obs' };
 const RE_PAG_BOX = new RegExp(`^(?:abre|pon|ponme|muestra|muestrame|ve\\s+a|pasa\\s+a|cambia\\s+a)\\s+(?:(?:la\\s+)?pagina\\s+)?(?:del?\\s+)?(?:el\\s+|la\\s+|los\\s+|las\\s+)?([a-z]+)\\s+en\\s+(?:el\\s+)?${BOX}$`);
 const pelada = (t) => sinTildes(directa(t)).replace(/[¿?¡!.,]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^(?:(?:oye|hola|hey) )?(?:aria )?/, '').replace(/^(?:por favor|porfa) | (?:por favor|porfa)$/g, '');
+// Sin decir qué: despierta la pantalla del PhoneBox si el PC está prendido y, si está apagado, lo prende (pc: true)
+const DESPIERTA = /^(?:(?:ya )?(?:despierta(?:te)?|levantate)|arriba|a levantarse|wake up|(?:ya )?es hora de (?:despertar|levantar)(?:se|te)?|hora de (?:despertar|levantar)(?:se|te)?)(?: ya| ahora)?(?: aria)?$/;
 /** Frase → { accion: 'descansar' | 'despertar' | 'pagina', que? }, o null si no es para el PhoneBox. */
 export function ordenPhoneBox(frase) {
   const n = pelada(frase);
   if (DESCANSAR.test(n)) return { accion: 'descansar' };
+  if (DESPIERTA.test(n)) return { accion: 'despertar', pc: true };
   if (DESPERTAR.test(n)) return { accion: 'despertar' };
   const p = PAG_BOX[n.match(RE_PAG_BOX)?.[1]];
   return p ? { accion: 'pagina', que: p } : null;
@@ -110,6 +113,12 @@ export function ordenCasa(frase) {
   const n = pelada(frase);
   return NO_APAGAR.test(n) ? { accion: 'no_apagar' } : APAGAR.test(n) ? { accion: 'apagar' } : APAGAR_IA.test(n) ? { accion: 'apagar_ia' } : PRENDER_IA.test(n) ? { accion: 'prender_ia' } : ordenPhoneBox(frase);
 }
+
+// Prender el PC, dicho de muchas formas. Tiene que ser la frase completa: "recuérdame prender el PC" o "¿está prendido?" no lo prenden.
+const EL_PC = '(?:(?:el|mi|al|a mi|la) )?(?:pc|p c|computador|compu|computadora|ordenador|torre|cpu)(?: (?:de|en) (?:la |mi )?(?:casa|pieza|cuarto|habitacion|escritorio)| del cuarto)?';
+const PRENDER = /* @__PURE__ */ new RegExp(`^(?:me )?(?:(?:(?:quiero|necesito|toca|hay que|vamos a|vas a|voy a|se puede) (?:que )?(?:me )?)?(?:prend(?:e|er|es|as|a)|enc(?:ie|e)nd(?:e|er|es|as|a)|arran(?:ca|car|cas|que|ques)|inicia(?:r|s)?|activ(?:a|ar|as|e|es)|despierta|despertar|levant(?:a|ar|as|e|es)|(?:pon|poner|echa|echar)(?:me)? a (?:andar|funcionar|trabajar))(?:me|le)? ${EL_PC}|(?:necesito|quiero|voy a) (?:(?:usar|abrir|entrar a|tener) )?${EL_PC}(?: (?:prendid|encendid)[oa])?)(?: (?:ya|ahora|de una|rapido|mismo|aria|por favor|porfa))*$`);
+/** ¿Está pidiendo que se prenda el PC? */
+export const pidePrender = (frase) => PRENDER.test(pelada(frase));
 
 const ESO = /^(?:(?:pues|entonces|si|bueno|listo|dale|pero) )?(?:(apagalo)|(prendelo|enciendelo)|((?:ya )?(?:se apago|esta apagado|quedo apagado)))(?: ya| ahora| de una| del todo)?$/;
 /** "Apágalo", "préndelo" o "¿ya se apagó?" cuando lo último que se habló (vista: [{texto, t}]) fue del PC: la frase completa. Si no, la misma. */

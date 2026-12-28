@@ -32,7 +32,6 @@ export function appCelular(n) {
   const m = n.replace(/[\s,]+(?:(?:en|de) (?:el|mi)|del|en) (?:cel|celular|telefono|movil)\b/, '').replace(/[¿?¡!.]+/g, '').match(/^(?:(?:oye|hola|hey)[\s,]+)?(?:aria[\s,]+)?(?:por favor[\s,]+)?(?:abre|abreme|abrir)\s+(.+?)(?:\s+(?:por favor|porfa))?$/);
   return (m && m[1].split(/\s+/).length <= 4 && limpia(m[1])) || null;
 }
-export const RE_PRENDER = /^(?:(?:oye|hola|hey)[\s,]+)?(?:aria[\s,]+)?(?:prende(?:me)?|enciende(?:me)?) (?:el|mi) (?:pc|computador|compu|computadora)(?:[\s,]+(?:por favor|porfa))?[\s.!]*$/;
 /** Lo que llega de otro aparato: { frase } dicha, o la orden ya armada. */
 export function atender(o, pc) {
   const x = o.frase ? ordenCasa(o.frase) || ordenPC(sinTildes(directa(o.frase)).toLowerCase()) : o;

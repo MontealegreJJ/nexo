@@ -570,14 +570,13 @@ async function saludar(c: Ctx): Promise<string> {
   const [clima, { data }] = await Promise.all([X.pedirClima(KENNEDY), sb.from('nexo_salud').select('tipo,t,dato').eq('user_id', c.user).eq('tipo', 'sueno').gte('t', new Date(Date.now() - 36 * 3600e3).toISOString())]);
   return calc(() => X.saludoManana(X.conSueno(limpio(c.D), data), { clima }));
 }
-const PRENDER_PC: Herr = { name: 'prender_pc', description: 'Prende el computador de Juan (manda la señal por el wifi de la casa). Solo si él lo pide.', input_schema: { type: 'object', properties: {} } };
+const PRENDER_PC: Herr = { name: 'prender_pc', description: 'Prende el computador de Juan (manda la señal por el wifi de la casa). Solo si él lo pide, también con otras palabras: arranca, despierta o levanta el compu, la torre.', input_schema: { type: 'object', properties: {} } };
 const CONTROLAR_PC: Herr = { name: 'controlar_pc', description: 'Maneja el COMPUTADOR de Juan (tiene que estar prendido): abre y cierra programas, páginas y pestañas, busca en una página, volumen y música. Solo cuando él lo pida. Una llamada por acción.',
   input_schema: { type: 'object', properties: {
     accion: { type: 'string', enum: ['abrir', 'buscar', 'ir', 'cerrar', 'cerrar_pestana', 'minimizar', 'maximizar', 'que_hay', 'volumen', 'subir_volumen', 'bajar_volumen', 'silenciar', 'activar_sonido', 'pausa', 'siguiente', 'anterior', 'escritorio', 'bloquear', 'descansar', 'despertar', 'pagina', 'apagar_ia', 'prender_ia'], description: 'apagar_ia = modo juego: apaga la IA local del PC y libera la tarjeta de video, prender_ia = la vuelve a dejar (no eres tú: es la que lee los correos); descansar = apagar la pantalla del PhoneBox (celular del escritorio), despertar = prenderla, pagina = mostrar ahí "que" (home, aria, claude, macros, pc, discord, obs); buscar = "que" dentro de la página "en"; ir = pasar a algo ya abierto; que_hay = qué tiene abierto' },
     que: { type: 'string', description: 'Programa, página, ventana o pestaña, o lo que hay que buscar. Vacío = lo que está al frente' },
     en: { type: 'string', enum: ['youtube', 'google', 'maps', 'spotify', 'mercado libre', 'netflix'], description: 'Solo para buscar' },
     valor: { type: 'number', description: 'Solo para volumen: 0 a 100' } }, required: ['accion'] } };
-const RE_PRENDER = /^(?:(?:oye|hola|hey)[\s,]+)?(?:aria[\s,.]+)?(?:prende(?:me)?|pr[ée]ndeme|enciende|enci[ée]ndeme)\s+(?:el|mi)\s+(?:pc|computador|compu|computadora)(?:[\s,]+(?:por favor|porfa))?[\s.!]*$/i;
 const RE_EN_PC = /[\s,]+(?:(?:en|de)\s+(?:el|mi)|del|en)\s+(?:pc|computador|compu|computadora)\b/i;
 const RE_EN_CEL = /[\s,]+(?:(?:en|de)\s+(?:el|mi)|del|en)\s+(?:cel|celular|tel[ée]fono|m[óo]vil)\b/i;
 const HOLA = '^(?:(?:oye|hola|hey)[\\s,]+)?(?:aria[\\s,.]+)?(?:por favor[\\s,]+)?';
@@ -585,9 +584,9 @@ const RE_MANEJA = new RegExp(HOLA + '(?:abre|[áa]breme|abrir|cierra|ci[eé]rram
 const RE_PIDE = new RegExp(HOLA + '(?:pon(?:me|le)?|busca(?:me)?|b[uú]scame|reproduce|mu[eé]stra(?:me)?|ve a|cambia a|pasa a|siguiente|anterior)(?=[\\s,.!?]|$)', 'i');
 /** Órdenes para los aparatos que no necesitan IA. null = que la conteste Aria como siempre. Desde el PhoneBox, sin decir dónde, es para el PC. */
 export function paraAparato(t: string, soy: Soy): { pc?: string; app?: string; prender?: boolean } | null {
+  if (U.pidePrender(t)) return { prender: true };
   if (U.ordenCasa(t)) return { pc: t };
   t = U.directa(t);
-  if (RE_PRENDER.test(t)) return { prender: true };
   const enPC = RE_EN_PC.test(t), enCel = RE_EN_CEL.test(t);
   const sin = t.replace(RE_EN_PC, '').replace(RE_EN_CEL, '');
   if (enPC && !enCel && (RE_MANEJA.test(t) || RE_PIDE.test(t))) return { pc: sin };
@@ -690,7 +689,7 @@ async function mandar(user: string, para: 'pc' | 'celular' | 'casa', orden: Reco
 }
 async function aPC(user: string, orden: Record<string, unknown>) {
   const r = await mandar(user, 'pc', orden);
-  return r.nadie ? { error: 'El PC no me contestó: parece que está apagado. Si quieres, dime "prende el PC".' } : r;
+  return r.nadie ? { error: 'El PC no me contestó: parece que está apagado. Si quieres, dime "prende el PC".', nadie: true } : r;
 }
 
 // ---------- voz: Gemini pasa el audio a texto ----------
@@ -831,8 +830,9 @@ Deno.serve(async (req) => {
   mensajes.push({ role: 'user', content: [{ type: 'text', text: texto }, { type: 'text', text: `<contexto>\n${contexto(c, texto, await uso)}\n${U.aparatos(aps)}\n${otros.texto && otros.texto + '\n'}${U.BREVE}\n</contexto>` }] });
   const dichos: string[] = [], acciones: NonNullable<Salida['accion']>[] = [];
   // "abre YouTube", "cierra esa pestaña en el PC": no hace falta preguntarle a la IA
-  const pide = U.completar(texto, antes), ap = paraAparato(pide, soy); // "apágalo", hablando del PC
-  let directo: (Salida & { noEntendi?: boolean }) | null = !ap ? null : ap.prender ? await EJECUTAR.prender_pc(c, {}) : ap.app ? await EJECUTAR.abrir_app(c, { app: ap.app }) : await aPC(user, { frase: ap.pc });
+  const pide = U.completar(texto, antes), ap = paraAparato(pide, soy), desp = U.ordenCasa(pide)?.pc; // "apágalo", hablando del PC
+  let directo: (Salida & { noEntendi?: boolean; nadie?: boolean }) | null = !ap ? null : ap.prender || (desp && U.pcApagado(aps)) ? await EJECUTAR.prender_pc(c, {}) : ap.app ? await EJECUTAR.abrir_app(c, { app: ap.app }) : await aPC(user, { frase: ap.pc });
+  if (desp && directo?.nadie) directo = await EJECUTAR.prender_pc(c, {}); // "despierta", y el PC no contestó
   if (directo?.noEntendi) directo = null;
   if (!directo && U.pregunta(pide)) directo = { texto: U.responder(pide, aps)! };
   if (!directo && calc(() => X.tocaSaludo(texto))) directo = { texto: await saludar(c) };

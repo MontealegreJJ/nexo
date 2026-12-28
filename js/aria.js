@@ -9,7 +9,7 @@ import * as F from './finanzas.js';
 import * as T from './tiempo.js';
 import * as Nube from './nube.js';
 import { CATEGORIAS_GASTO, CATEGORIAS_INGRESO, categoria } from './store.js';
-import { plata, hoy, sumarDias, fechaBonita, sinTildes, diasEntre, moverPeriodo, completar, ordenCasa, paraDecir, partirVoz } from './util.js';
+import { plata, hoy, sumarDias, fechaBonita, sinTildes, diasEntre, moverPeriodo, completar, ordenCasa, pidePrender, paraDecir, partirVoz } from './util.js';
 export { partirVoz };
 import { responder, esRuta } from './aria-local.js';
 import * as Sb from './saber.js';
@@ -465,7 +465,7 @@ HERRAMIENTAS.push({
   input_schema: { type: 'object', properties: { que: { type: 'string', enum: Mo.COSAS.map((c) => c.id), description: 'Solo si pregunta por una cosa' } } },
 }, {
   name: 'prender_pc',
-  description: 'Prende el computador de Juan (un celular manda la señal por el wifi de la casa). Solo si él lo pide.',
+  description: 'Prende el computador de Juan (un celular manda la señal por el wifi de la casa). Solo si él lo pide. También si lo dice con otras palabras: arranca, despierta o levanta el compu, la torre.',
   input_schema: { type: 'object', properties: {} },
 });
 
@@ -513,6 +513,7 @@ export const EJECUTAR = {
   async controlar_pc(i) {
     if (enWidgetPC) return hacerPC(i);
     const r = await Nube.mandarOrden('pc', i);
+    if (r.nadie && i.accion === 'despertar' && i.pc) return EJECUTAR.prender_pc(); // "despierta", y el PC está apagado: lo prende
     return r.nadie ? { error: 'El PC no me contestó: parece que está apagado.' } : r;
   },
   async abrir_en_celular(i) {
@@ -916,7 +917,7 @@ async function unTurno(texto, { alPaso = () => {}, alEstado = () => {} } = {}) {
   const cer = cerebro();
   const dificil = cer === 'auto' && esDificil(texto), pide = completar(texto, conv.vista); // "apágalo", hablando del PC
   // básico, o automático con algo fácil: se intenta aquí mismo, gratis y al instante
-  if (cer === 'basico' || esRuta(texto) || ordenCasa(pide) || esSaludo(texto) || Ap.pregunta(pide) || (cer === 'auto' && !dificil && !paraIA(texto))) {
+  if (cer === 'basico' || esRuta(texto) || ordenCasa(pide) || pidePrender(pide) || esSaludo(texto) || Ap.pregunta(pide) || (cer === 'auto' && !dificil && !paraIA(texto))) {
     alEstado('pensando');
     let items;
     try { items = await responder(pide, EJECUTAR); } catch (e) { items = [{ de: 'error', texto: 'Algo falló: ' + (e.message || e) }]; }

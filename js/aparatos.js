@@ -49,6 +49,9 @@ export function responder(texto, filas, ahora = Date.now()) {
   }).join(' ');
 }
 
+/** ¿El PC está apagado? (se despidió, o no da señales). Sin datos: false. */
+export const pcApagado = (filas, ahora = Date.now()) => ['apagado', 'callado'].includes(estado(filas, ahora).find((x) => x.id === 'pc').estado);
+
 export const pregunta = (texto) => responder(texto, []) !== null;
 
 /** Un renglón para el contexto de la IA. */
