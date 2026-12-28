@@ -298,7 +298,7 @@ const COL_EXTRACTO = 'id,correo_id,de,asunto,fecha,nombre,estado,detalle,datos,d
 export async function traerExtractos() {
   if (!estado.usuario || navigator.onLine === false) return null;
   const c = await sb();
-  const { data, error } = await c.from('nexo_extractos').select(COL_EXTRACTO).order('fecha', { ascending: false }).limit(40);
+  const { data, error } = await c.from('nexo_extractos').select(COL_EXTRACTO).order('fecha', { ascending: false }).limit(80);
   if (error) throw new Error(error.message);
   return data;
 }

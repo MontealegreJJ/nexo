@@ -27,6 +27,7 @@ import * as U from './ubicacion.js';
 import * as Mo from './moto.js';
 import * as Ex from './extractos.js';
 import * as ExV from './extractos-vista.js';
+import * as Co from './cobros.js';
 import * as Mando from './mando.js';
 import * as Uso from './uso.js';
 
@@ -54,7 +55,7 @@ function ruta() {
 // hacia un lado y la nueva entra por el otro (como deslizar); hacia Aria se acerca desde el orbe.
 ponerTema(S.get().ajustes.tema); // antes de dibujar nada, para que no se vea el dorado un momento
 const cosmos = iniciarCosmos($('#cosmos'));
-const GRUPO = { tarjeta: 'tarjetas', deuda: 'deudas', ajustes: 'plan', nomina: 'plan', salida: 'plan', resumen: 'semana', correo: 'inicio', extracto: 'inicio', reportes: 'plan' };
+const GRUPO = { tarjeta: 'tarjetas', deuda: 'deudas', ajustes: 'plan', nomina: 'plan', salida: 'plan', resumen: 'semana', correo: 'inicio', extracto: 'inicio', cobros: 'inicio', reportes: 'plan' };
 const ORDEN = ['inicio', 'semana', 'domicilios', 'moto', 'salud', 'movimientos', 'tarjetas', 'deudas', 'plan', 'chat'];
 const ANIMS = ['sale', 'sale-izq', 'sale-der', 'aterriza', 'entra', 'entra-der', 'entra-izq'];
 let salto = null; // dónde tocaste (para que Aria se abra desde el orbe)
@@ -128,7 +129,7 @@ function pintar(viaje) {
   const { r, id, q } = ruta();
   if (r === 'aria' && q.get('t')) { const t = q.get('t'); history.replaceState(null, '', '#aria'); render(); ariaEnviar(t); return; }
   if (r === 'nuevo' || r === 'voz') { history.replaceState(null, '', '#inicio'); render(); hojaMovimiento({ linea: q.get('t') || '', voz: r === 'voz' }); return; }
-  const vistas = { inicio: vInicio, movimientos: vMovimientos, tarjetas: vTarjetas, tarjeta: vTarjeta, deudas: vDeudas, deuda: vDeuda, plan: vPlan, ajustes: vAjustes, nomina: vNomina, salida: vSalida, semana: vSemana, aria: vAria, chat: vChat, domicilios: vDomicilios, moto: vMoto, salud: vSalud, resumen: vResumen, correo: vCorreo, extracto: vExtracto, reportes: vReportes, tablero: vTablero };
+  const vistas = { inicio: vInicio, movimientos: vMovimientos, tarjetas: vTarjetas, tarjeta: vTarjeta, deudas: vDeudas, deuda: vDeuda, plan: vPlan, ajustes: vAjustes, nomina: vNomina, salida: vSalida, semana: vSemana, aria: vAria, chat: vChat, domicilios: vDomicilios, moto: vMoto, salud: vSalud, resumen: vResumen, correo: vCorreo, extracto: vExtracto, cobros: vCobros, reportes: vReportes, tablero: vTablero };
   const f = vistas[r] || vInicio;
   const nueva = r !== pintar.ultima || id !== pintar.ultimoId;
   const y = nueva ? 0 : window.scrollY;
@@ -765,7 +766,7 @@ function datosMando() {
     <p class="muted chico">Si tienes tu archivo de datos (nómina, tarjetas, gastos fijos y deudas), cárgalo aquí. Si no:</p>
     <ol><li><a href="#tarjetas">Agrega tus tarjetas</a> con su día de corte y de pago.</li>
     <li><a href="#nomina">Sube tu último desprendible</a> para saber tu sueldo, y <a href="#plan">pon tus gastos fijos</a> (arriendo, celular, suscripciones…).</li>
-    <li>Anota lo que gastes escribiéndole a Aria aquí mismo, o con el botón <b>+</b>.</li></ol></section>` : ''}${cardSugerencia()}${ExV.cardInicio(D, extractos.filas)}${vCorreoInicio()}${vReportesInicio()}${cardsInicioExtra(D)}`;
+    <li>Anota lo que gastes escribiéndole a Aria aquí mismo, o con el botón <b>+</b>.</li></ol></section>` : ''}${cardSugerencia()}${ExV.cardInicio(D, extractos.filas)}${Co.cardInicio(cobrosRaros())}${vCorreoInicio()}${vReportesInicio()}${cardsInicioExtra(D)}`;
   return { D, R, bols, caja, cons, al, proximos, pic, ya, meDeben, debo, porDia, avisos, colorPct,
     ultimos: ultimos.map(filaMov).join(''), tab: sessionStorage.getItem('aria.tab') || 'hoy',
     fecha: new Date().toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/[.,]/g, ''),
@@ -2868,7 +2869,7 @@ function pintarTablero() {
   if (!el) return;
   avisarPanel();
   ponerTema(S.get().ajustes.tema);
-  el.innerHTML = cardEntrar() + Tab.htmlDatos(S.get(), cardSugerencia() + ExV.cardInicio(S.get(), extractos.filas) + vCorreoInicio() + vReportesInicio());
+  el.innerHTML = cardEntrar() + Tab.htmlDatos(S.get(), cardSugerencia() + ExV.cardInicio(S.get(), extractos.filas) + Co.cardInicio(cobrosRaros()) + vCorreoInicio() + vReportesInicio());
   $('#tab-fecha').textContent = new Date().toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' });
 }
 montar.tablero = () => {
@@ -3536,9 +3537,9 @@ async function traerExtractos() {
   extractos.t = Date.now();
   const cuantos = () => (extractos.filas || []).filter((f) => !f.cerrado && f.estado === 'leido').length, antes = cuantos();
   try { extractos.filas = (await Nube.traerExtractos()) || extractos.filas; } catch (e) { console.error('extractos', e); }
-  if (enWidgetPC) { leerExtractos().catch((e) => { console.error('extractos', e); }); leerDescargas().catch((e) => console.error('descargas', e)); }
+  if (enWidgetPC) { leerExtractos().then(avisarCobros).catch((e) => { console.error('extractos', e); }); leerDescargas().catch((e) => console.error('descargas', e)); }
   const r = ruta().r;
-  if (r === 'extracto' || r === 'correo' || (r === 'inicio' && cuantos() !== antes && !document.activeElement?.matches('input, textarea'))) render();
+  if (r === 'extracto' || r === 'cobros' || r === 'correo' || (r === 'inicio' && cuantos() !== antes && !document.activeElement?.matches('input, textarea'))) render();
 }
 // Solo en el programa del PC: la copia de los datos en su disco. Cada 6 horas, siempre con lo recién sincronizado; la del mismo día se reemplaza.
 let copiando = false;
@@ -3575,6 +3576,31 @@ async function leerExtractos() {
     }
   } finally { extractos.leyendo = false; }
 }
+// ---------- cobros raros ----------
+const cobrosRaros = () => Co.cobrosRaros(S.get(), extractos.filas);
+const LLAVE_COBROS = 'nexo.cobros';
+/** Solo en el PC, que es el que lee los extractos: así el aviso llega una sola vez. */
+async function avisarCobros() {
+  if (!Nube.estado.usuario || Nube.ultimaVez() < ABRIO) return; // con lo que Juan ya contestó en el celular
+  let ya = []; try { ya = JSON.parse(localStorage.getItem(LLAVE_COBROS)) || []; } catch { /* vacío */ }
+  const xs = cobrosRaros(), a = Co.avisoCobros(xs, ya);
+  if (!a) return;
+  localStorage.setItem(LLAVE_COBROS, JSON.stringify([...ya, ...xs.map((x) => x.id)].slice(-200)));
+  await Nube.avisarme(a);
+}
+const vCobros = () => (extractos.filas || !Nube.estado.usuario ? Co.html(cobrosRaros(), !!extractos.filas?.length) : `<a class="volver" href="#correo">${ic('atras')} Correo</a><p class="muted centro">Cargando…</p>`);
+montar.cobros = () => {
+  if (Date.now() - extractos.t > 30000) traerExtractos();
+  $$('[data-cobro]').forEach((b) => { b.onclick = () => {
+    const x = cobrosRaros().find((y) => y.id === b.dataset.id), antes = S.get().ajustes.cobrosVistos || {};
+    if (!x) return render();
+    S.guardarAjustes({ cobrosVistos: { ...antes, [x.id]: hoy() } });
+    const rec = b.dataset.cobro === 'reclamar' ? S.guardarRecordatorio({ texto: Co.pendiente(x), fecha: sumarDias(hoy(), 1), hora: '10:00' }) : null;
+    Nube.sincronizar();
+    toast(rec ? 'Listo, te lo recuerdo mañana a las 10 a. m.' : 'Listo, no te vuelvo a preguntar', () => { S.guardarAjustes({ cobrosVistos: antes }); if (rec) S.borrarRecordatorio(rec.id); render(); }, 5000);
+    render();
+  }; });
+};
 // Solo en el PC: busca el desprendible entre los PDF recién descargados. El PDF no sale del PC; los demás se descartan.
 const LLAVE_DESCARGAS = 'nexo.descargas';
 let mirandoDescargas = false;
@@ -3606,10 +3632,10 @@ async function guardarNomina(lineas) {
   if (Date.now() - Date.parse(d.fechaPago) < 25 * 864e5) await Nube.avisarme({ ...N.avisoDesprendible(S.get(), d), url: '#nomina' });
 }
 if (enWidgetPC) alLeerNomina((t) => guardarNomina(N.renglones(t)).catch((e) => console.error('nomina', e)));
-if (enWidgetPC) alAgregarClave(() => { leerExtractos().catch((e) => console.error('extractos', e)); leerDescargas(true).catch((e) => console.error('descargas', e)); });
+if (enWidgetPC) alAgregarClave(() => { leerExtractos().then(avisarCobros).catch((e) => console.error('extractos', e)); leerDescargas(true).catch((e) => console.error('descargas', e)); });
 const vExtracto = (id) => (extractos.filas || !Nube.estado.usuario ? ExV.htmlExtracto(S.get(), (extractos.filas || []).find((f) => f.id === id)) : `<a class="volver" href="#correo">${ic('atras')} Correo</a><section class="card"><p class="muted">Cargando el extracto…</p></section>`);
 montar.extracto = (id) => {
-  if (!extractos.filas || Date.now() - extractos.t > 30000) traerExtractos(); // al llegar desde el aviso, lo que hay puede estar viejo
+  if (Date.now() - extractos.t > 30000) traerExtractos(); // al llegar desde el aviso, lo que hay puede estar viejo
   if (!extractos.filas) return;
   const f = extractos.filas.find((x) => x.id === id);
   if (!f) return;
