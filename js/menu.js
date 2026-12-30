@@ -17,6 +17,7 @@ export const SECCIONES = [
   { id: 'moto', nombre: 'Moto', icono: 'moto', grupo: 'Tiempo' },
   { id: 'salud', nombre: 'Salud', icono: 'corazon', grupo: 'Tiempo' },
   { id: 'chat', nombre: 'Chat', icono: 'chat', grupo: 'Aria' },
+  { id: 'camara', nombre: 'Cámara', icono: 'camara', grupo: 'Aria' },
   { id: 'correo', nombre: 'Correo', icono: 'correo', grupo: 'Aria' },
   { id: 'reportes', nombre: 'Reportes', icono: 'alerta', grupo: 'Aria' },
   { id: 'ajustes', nombre: 'Ajustes', icono: 'ajustes', grupo: 'Aria' },

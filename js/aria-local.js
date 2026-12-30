@@ -14,6 +14,8 @@ import * as Dm from './domicilios.js';
 import * as U from './ubicacion.js';
 import { ordenPC, aparato, appCelular } from './pc.js';
 import { enWidgetPC } from './voz.js';
+import { pideCamara } from './camara.js';
+import * as Cam from './camara-vista.js';
 import { categoria } from './store.js';
 import * as Mo from './moto.js';
 
@@ -320,6 +322,14 @@ export async function responder(textoOriginal, EJECUTAR) {
   // en el PC: "abre YouTube", "cierra esa pestaña", "sube el volumen"
   // y desde cualquier lado: "abre YouTube en el PC", "abre WhatsApp en el celular", "prende el PC"
   const nd = directa(n);
+  const cam = pideCamara(orig, Cam.sabe()); // "muéstrame la cámara", "mueve la cámara a la derecha"
+  if (cam) {
+    if (enWidgetPC) { const r = await EJECUTAR.controlar_pc({ accion: 'camara', ver: cam.ver }); di(r.texto || r.error); return out; }
+    di(cam.mover ? 'Listo, la muevo.' : cam.ir ? `Listo, apunto a ${cam.ir}.` : `Listo, te muestro ${cam.ver || 'la cámara'}.`);
+    Cam.pedir(cam);
+    setTimeout(() => { if (!location.hash.startsWith('#camara')) location.hash = '#camara'; }, 900);
+    return out;
+  }
   if (pidePrender(orig)) { const r = await EJECUTAR.prender_pc(); di(r.texto || r.error); return out; }
   const box = ordenCasa(orig); // "a descansar", "despierta el PhoneBox", "apaga el PC": desde cualquier aparato
   if (box) { const r = await EJECUTAR.controlar_pc(box); di(r.texto || r.error); return out; }

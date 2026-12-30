@@ -5,6 +5,8 @@
 import { esSaludo } from './saludo.js';
 import * as Ap from './aparatos.js';
 import { pideCobros } from './cobros.js';
+import { pideCamara } from './camara.js';
+import * as Cam from './camara-vista.js';
 import * as Ps from './pasos.js';
 import * as S from './store.js';
 import * as F from './finanzas.js';
@@ -920,7 +922,7 @@ async function unTurno(texto, { alPaso = () => {}, alEstado = () => {} } = {}) {
   const cer = cerebro();
   const dificil = cer === 'auto' && esDificil(texto), pide = completar(texto, conv.vista); // "apágalo", hablando del PC
   // básico, o automático con algo fácil: se intenta aquí mismo, gratis y al instante
-  if (cer === 'basico' || esRuta(texto) || ordenCasa(pide) || pidePrender(pide) || esSaludo(texto) || Ap.pregunta(pide) || pideCobros(pide) || (cer === 'auto' && !dificil && !paraIA(texto))) {
+  if (cer === 'basico' || esRuta(texto) || ordenCasa(pide) || pidePrender(pide) || esSaludo(texto) || Ap.pregunta(pide) || pideCobros(pide) || pideCamara(pide, Cam.sabe()) || (cer === 'auto' && !dificil && !paraIA(texto))) {
     alEstado('pensando');
     let items;
     try { items = await responder(pide, EJECUTAR); } catch (e) { items = [{ de: 'error', texto: 'Algo falló: ' + (e.message || e) }]; }

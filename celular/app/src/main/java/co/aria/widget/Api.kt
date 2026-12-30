@@ -30,6 +30,10 @@ object Api {
     fun ordenHecha(ctx: Context, id: Long, problema: String?): Respuesta =
         post(ctx, URL_RELOJ, JSONObject().put("accion", "hecho").put("id", id).apply { if (problema != null) put("error", problema) }, 15_000)
 
+    /** La mitad del saludo para que la app vea las cámaras (Puente.kt). Null = no se pudo. */
+    fun saludoCamara(ctx: Context, id: Long, respuesta: String?): Respuesta =
+        post(ctx, URL_WIDGET, JSONObject().put("accion", "camara").put("id", id).apply { if (respuesta != null) put("respuesta", respuesta) }, 15_000)
+
     class Respuesta(val codigo: Int, val json: JSONObject)
 
     fun prefs(ctx: Context) = ctx.getSharedPreferences("aria", Context.MODE_PRIVATE)

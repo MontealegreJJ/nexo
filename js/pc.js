@@ -109,6 +109,7 @@ export async function hacer(o, pc = pedir) {
   const que = String(o.que || '').trim();
   const r = async (accion, datos, texto) => { const x = await pc(accion, datos); return x.error ? { error: x.error } : { texto: typeof texto === 'function' ? texto(x) : texto }; };
   switch (o.accion) {
+    case 'camara': return r('web', { url: `${location.origin}${location.pathname}#camara${o.ver ? '/' + encodeURIComponent(o.ver) : ''}` }, 'Listo, te la abro.');
     case 'abrir': {
       if (!que) return { error: '¿Qué abro?' };
       const a = queAbrir(que, (await pc('apps')).apps || []);

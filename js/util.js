@@ -81,7 +81,7 @@ const DESPERTAR = new RegExp('^(?:' + [
 ].join('|') + ')$');
 const PAG_BOX = { inicio: 'home', principal: 'home', aria: 'aria', claude: 'claude', macros: 'macros', atajos: 'macros', botones: 'macros', pc: 'pc', computador: 'pc', discord: 'discord', obs: 'obs' };
 const RE_PAG_BOX = new RegExp(`^(?:abre|pon|ponme|muestra|muestrame|ve\\s+a|pasa\\s+a|cambia\\s+a)\\s+(?:(?:la\\s+)?pagina\\s+)?(?:del?\\s+)?(?:el\\s+|la\\s+|los\\s+|las\\s+)?([a-z]+)\\s+en\\s+(?:el\\s+)?${BOX}$`);
-const pelada = (t) => sinTildes(directa(t)).replace(/[¿?¡!.,]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^(?:(?:oye|hola|hey) )?(?:aria )?/, '').replace(/^(?:por favor|porfa) | (?:por favor|porfa)$/g, '');
+export const pelada = (t) => sinTildes(directa(t)).replace(/[¿?¡!.,]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^(?:(?:oye|hola|hey) )?(?:aria )?/, '').replace(/^(?:por favor|porfa) | (?:por favor|porfa)$/g, '');
 // Sin decir qué: despierta la pantalla del PhoneBox si el PC está prendido y, si está apagado, lo prende (pc: true)
 const DESPIERTA = /^(?:(?:ya )?(?:despierta(?:te)?|levantate)|arriba|a levantarse|wake up|(?:ya )?es hora de (?:despertar|levantar)(?:se|te)?|hora de (?:despertar|levantar)(?:se|te)?)(?: ya| ahora)?(?: aria)?$/;
 /** Frase → { accion: 'descansar' | 'despertar' | 'pagina', que? }, o null si no es para el PhoneBox. */

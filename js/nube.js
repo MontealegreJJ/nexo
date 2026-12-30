@@ -77,7 +77,7 @@ async function empezar(usuario) {
 
 // ---------- órdenes entre los aparatos ("abre YouTube en el PC" dicho desde el celular) ----------
 /** Le manda una orden a otro aparato ('pc', 'celular' o 'casa') y espera qué pasó. { nadie: true } = no la tomó. */
-export async function mandarOrden(para, orden) {
+export async function mandarOrden(para, orden, limpiar = false) {
   if (!estado.usuario) return { error: 'Para eso entra con tu cuenta en Ajustes → Celular y PC.' };
   const c = await sb();
   const { data: o, error } = await c.from('nexo_ordenes').insert({ para, orden }).select('id').single();
@@ -86,13 +86,15 @@ export async function mandarOrden(para, orden) {
   for (let tomada = false; Date.now() - t0 < (tomada ? 15000 : 5000);) {
     await new Promise((ok) => setTimeout(ok, 400));
     const { data: r } = await c.from('nexo_ordenes').select('tomado, resultado').eq('id', o.id).maybeSingle();
-    if (r?.resultado) return r.resultado;
+    if (r?.resultado) { if (limpiar) c.from('nexo_ordenes').update({ orden: { tipo: orden.tipo }, resultado: {} }).eq('id', o.id).then(() => {}); return r.resultado; }
     tomada = !!r?.tomado;
   }
   // que no se haga después, cuando ya nadie la espera
   const { data: q } = await c.from('nexo_ordenes').update({ tomado: new Date().toISOString() }).eq('id', o.id).is('tomado', null).select('id');
   return q?.length ? { nadie: true } : { error: 'Se demoró mucho en contestar: revisa si lo hizo.' };
 }
+/** El saludo con el Moto para ver las cámaras: trae direcciones de la red, así que se borra apenas llega la respuesta. */
+export const pedirCamara = (oferta) => mandarOrden('casa', { tipo: 'camara', oferta }, true);
 const atiende = new Set();
 /** Este aparato toma las órdenes que sean para él, las hace con `hacer(orden)` y deja el resultado. Cada `para` es una fila aparte. */
 export async function atenderOrdenes(para, hacer) {

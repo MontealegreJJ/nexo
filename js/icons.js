@@ -22,6 +22,7 @@ const P = {
   rayo: '<path d="M13 2 3 14h9l-1 8 10-12h-9z"/>',
   enviar: '<path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/>',
   moto: '<circle cx="5.5" cy="17" r="3"/><circle cx="18.5" cy="17" r="3"/><path d="M8.5 17h6l3-6h-4l-2-3H9M14.5 11 12 17"/>',
+  camara: '<path d="M4 5h13a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H4z"/><circle cx="14" cy="9.5" r="2"/><path d="M9 14v3a2 2 0 0 0 2 2h9M20 16v6"/>',
   billetera: '<path d="M20 7V5a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V6"/><circle cx="16.5" cy="13.5" r="1.2"/>',
   descargar: '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>',
   subir: '<path d="M12 21V9M7 14l5-5 5 5M4 3h16"/>',

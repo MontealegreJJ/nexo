@@ -30,6 +30,7 @@ import * as ExV from './extractos-vista.js';
 import * as Ba from './bancos.js';
 import * as Bv from './bancos-vista.js';
 import * as Co from './cobros.js';
+import * as Cam from './camara-vista.js';
 import * as Mando from './mando.js';
 import * as Uso from './uso.js';
 import { cambioDeModo, metasDe } from './modo.js';
@@ -60,7 +61,7 @@ function ruta() {
 // hacia un lado y la nueva entra por el otro (como deslizar); hacia Aria se acerca desde el orbe.
 ponerTema(S.get().ajustes.tema); // antes de dibujar nada, para que no se vea el dorado un momento
 const cosmos = iniciarCosmos($('#cosmos'));
-const GRUPO = { tarjeta: 'tarjetas', deuda: 'deudas', ajustes: 'plan', nomina: 'plan', salida: 'plan', resumen: 'semana', correo: 'inicio', extracto: 'inicio', cobros: 'inicio', movs: 'inicio', reportes: 'plan' };
+const GRUPO = { tarjeta: 'tarjetas', deuda: 'deudas', ajustes: 'plan', nomina: 'plan', salida: 'plan', resumen: 'semana', correo: 'inicio', extracto: 'inicio', cobros: 'inicio', movs: 'inicio', camara: 'inicio', reportes: 'plan' };
 const ORDEN = ['inicio', 'semana', 'domicilios', 'moto', 'salud', 'movimientos', 'tarjetas', 'deudas', 'plan', 'chat'];
 const ANIMS = ['sale', 'sale-izq', 'sale-der', 'aterriza', 'entra', 'entra-der', 'entra-izq'];
 let salto = null; // dónde tocaste (para que Aria se abra desde el orbe)
@@ -134,7 +135,7 @@ function pintar(viaje) {
   const { r, id, q } = ruta();
   if (r === 'aria' && q.get('t')) { const t = q.get('t'); history.replaceState(null, '', '#aria'); render(); ariaEnviar(t); return; }
   if (r === 'nuevo' || r === 'voz') { history.replaceState(null, '', '#inicio'); render(); hojaMovimiento({ linea: q.get('t') || '', voz: r === 'voz' }); return; }
-  const vistas = { inicio: vInicio, movimientos: vMovimientos, tarjetas: vTarjetas, tarjeta: vTarjeta, deudas: vDeudas, deuda: vDeuda, plan: vPlan, ajustes: vAjustes, nomina: vNomina, salida: vSalida, semana: vSemana, aria: vAria, chat: vChat, domicilios: vDomicilios, moto: vMoto, salud: vSalud, resumen: vResumen, correo: vCorreo, extracto: vExtracto, cobros: vCobros, movs: vMovs, reportes: vReportes, tablero: vTablero };
+  const vistas = { inicio: vInicio, camara: Cam.html, movimientos: vMovimientos, tarjetas: vTarjetas, tarjeta: vTarjeta, deudas: vDeudas, deuda: vDeuda, plan: vPlan, ajustes: vAjustes, nomina: vNomina, salida: vSalida, semana: vSemana, aria: vAria, chat: vChat, domicilios: vDomicilios, moto: vMoto, salud: vSalud, resumen: vResumen, correo: vCorreo, extracto: vExtracto, cobros: vCobros, movs: vMovs, reportes: vReportes, tablero: vTablero };
   const f = vistas[r] || vInicio;
   const nueva = r !== pintar.ultima || id !== pintar.ultimoId;
   const y = nueva ? 0 : window.scrollY;
@@ -170,6 +171,7 @@ function pintar(viaje) {
   contar();
   pintarMenu(r);
   if (!CON_CHARLA.includes(r)) ariaSalir();
+  if (r !== 'camara') Cam.soltar();
   if (!['aria', 'inicio'].includes(r)) ariaMicApagar();
   montar[r]?.(id);
 }
@@ -179,7 +181,7 @@ function pintar(viaje) {
 // Antes, deslizar un movimiento lo borraba: el 5 dic se borraron así dos compras de la Daviplata al
 // cambiar de sección. Ahora un movimiento solo se borra desde su hoja (tocarlo → Borrar).
 (() => {
-  const NO = 'input, textarea, select, .tabla-scroll, .hoja, .seg';
+  const NO = 'input, textarea, select, .tabla-scroll, .hoja, .seg, .cam-marco';
   let ini = null, recien = 0;
   const desplazableX = (el) => {
     for (; el && el !== view; el = el.parentElement) {
@@ -3689,6 +3691,13 @@ async function leerExtractos() {
     }
   } finally { extractos.leyendo = false; }
 }
+// ---------- cámaras de la casa ----------
+montar.camara = (id) => {
+  if (id) { Cam.pedir({ ver: id }); history.replaceState(null, '', '#camara'); pintar.ultimoId = undefined; }
+  Cam.montar(view, { pedir: Nube.pedirCamara, toast });
+};
+document.addEventListener('visibilitychange', () => { if (document.hidden) Cam.soltar(); else if (ruta().r === 'camara') montar.camara(); });
+
 // ---------- cobros raros ----------
 const cobrosRaros = () => Co.cobrosRaros(S.get(), extractos.filas);
 const LLAVE_COBROS = 'nexo.cobros';

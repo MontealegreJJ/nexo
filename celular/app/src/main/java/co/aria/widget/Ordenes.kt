@@ -51,9 +51,17 @@ class Ordenes(private val ctx: Context, private val escuchar: () -> Unit) {
             if (Tema.guardar(ctx, r.json.optJSONObject("tema"))) { AriaWidget.pintar(ctx); BurbujaServicio.repintar(ctx) } // cambió el color de la app
             val id = r.json.optLong("id")
             if (id == 0L) continue
+            // la app quiere ver las cámaras: se contesta con la otra mitad del saludo, no con un "Listo"
+            val oferta = leerOferta(r.json)
+            if (oferta != null) { thread(name = "camara-saludo") { camara(id, oferta) }; continue }
             val problema = try { hacer(r.json) } catch (e: Exception) { Log.w("Aria", "orden", e); "No pude hacerlo en el celular." }
             try { Api.ordenHecha(ctx, id, problema) } catch (e: Exception) { Log.w("Aria", "orden", e) }
         }
+    }
+
+    private fun camara(id: Long, oferta: String) {
+        val mia = try { if (casa) Puente.contestar(ctx, oferta) else null } catch (e: Throwable) { Log.w("Aria", "camara", e); null }
+        try { Api.saludoCamara(ctx, id, mia) } catch (e: Exception) { Log.w("Aria", "camara", e) }
     }
 
     /** null = quedó hecho; si no, qué pasó. */

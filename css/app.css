@@ -896,3 +896,17 @@ body.en-mando .nucleo { position: absolute; left: var(--mx, 50%); bottom: var(--
 .fila-paso { display: grid; grid-template-columns: 1fr 64px auto 36px; gap: 6px; align-items: center; margin-bottom: 6px; }
 .item.paso .txt b { white-space: normal; }
 .item.paso[aria-pressed="true"] .txt b { text-decoration: line-through; opacity: .6; }
+
+/* v100: cámaras de la casa */
+.cam-cuales { margin-bottom: 10px; } .cam-cuales h3 { margin: 0; }
+.cam-marco { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 12px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+.cam-lienzo { width: 100%; height: 100%; object-fit: contain; display: block; }
+.cam-marco:fullscreen { border-radius: 0; aspect-ratio: auto; }
+.cam-aviso { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; padding: 16px; text-align: center; background: rgba(0, 0, 0, .55); } .cam-aviso[hidden] { display: none; } .cam-aviso p { margin: 0; }
+.cam-flechas { position: absolute; right: 10px; bottom: 10px; display: grid; grid-template: repeat(3, 44px) / repeat(3, 44px); touch-action: none; } .cam-flechas[hidden] { display: none; }
+.cam-f { border: 1px solid rgba(var(--prgb), .55); border-radius: 50%; background: rgba(0, 0, 0, .45); color: var(--p1); padding: 0; display: grid; place-items: center; touch-action: none; } .cam-f:active { background: rgba(var(--prgb), .4); }
+.cam-f svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.f-arriba { grid-area: 1 / 2; } .f-izquierda { grid-area: 2 / 1; } .f-derecha { grid-area: 2 / 3; } .f-abajo { grid-area: 3 / 2; }
+.cam-pie { margin-top: 10px; align-items: center; flex-wrap: wrap; gap: 8px; } .cam-pie .botones { margin: 0; }
+.cam-vivo { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--p1); margin-right: 4px; }
+.cam-ps { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; } .cam-nueva { display: flex; gap: 8px; margin-bottom: 10px; } .cam-nueva input { flex: 1; min-width: 0; }

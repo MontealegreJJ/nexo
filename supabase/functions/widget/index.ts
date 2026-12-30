@@ -7,7 +7,8 @@
 // cuando Juan escribe en la app (Ajustes → Aria en el reloj y el widget) el código de 6 números.
 //
 // Acciones (POST JSON): { accion: 'pedir_codigo', nombre } · { accion: 'resumen' }
-//   · { accion: 'estado', aparato, bateria, cargando, lat, lon, hace, apagado } (cada aparato cuenta cómo está; supabase/aparatos.sql).
+//   · { accion: 'estado', aparato, bateria, cargando, lat, lon, hace, apagado } (cada aparato cuenta cómo está; supabase/aparatos.sql)
+//   · { accion: 'camara', id, respuesta } (el Moto contesta para mostrar las cámaras).
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 function llaveServicio() {
@@ -54,12 +55,20 @@ async function guardarEstado(user: string, b: Estado) {
   return error ? json({ error: 'No pude guardar el estado' }, 500) : json({ ok: true });
 }
 
+// La app pidió ver las cámaras (js/camara.js): el Moto deja aquí su mitad del saludo. El video no pasa por la nube.
+async function saludoCamara(user: string, b: { id?: number; respuesta?: string }) {
+  const bien = typeof b.respuesta === 'string' && b.respuesta.length > 0 && b.respuesta.length < 20000;
+  const { error } = await sb.from('nexo_ordenes').update({ resultado: bien ? { respuesta: b.respuesta } : { error: 'El Moto no pudo abrir la cámara.' } })
+    .eq('id', Number(b.id) || 0).eq('user_id', user).eq('para', 'casa').eq('orden->>tipo', 'camara').is('resultado', null);
+  return error ? json({ error: 'No pude guardar la respuesta' }, 500) : json({ ok: true });
+}
+
 type Turno = { id?: string; fecha?: string; ini?: string; fin?: string; tipo?: string };
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json({ ok: true, servicio: 'Aria widget' });
-  let body: { accion?: string; nombre?: string } & Estado;
+  let body: { accion?: string; nombre?: string; id?: number; respuesta?: string } & Estado;
   try { body = await req.json(); } catch { return json({ error: 'Petición mal formada' }, 400); }
   const llave = req.headers.get('x-aria-reloj') || '';
   if (llave.length < 32 || llave.length > 200) return json({ error: 'Falta la llave del aparato' }, 401);
@@ -83,6 +92,7 @@ Deno.serve(async (req) => {
   }
   if (!aparato?.user_id) return json({ vinculado: false, error: 'Este widget no está vinculado' }, 401);
   if (body.accion === 'estado') return guardarEstado(aparato.user_id, body);
+  if (body.accion === 'camara') return saludoCamara(aparato.user_id, body);
   if (body.accion !== 'resumen') return json({ error: 'Acción desconocida' }, 400);
 
   const user = aparato.user_id as string;

@@ -36,6 +36,7 @@ class MainActivity : Activity() {
     private lateinit var aplausos: Button
     private lateinit var nombre: Button
     private lateinit var donde: Button
+    private lateinit var camara: Button
     private var pidiendoPermiso = false
     private var revisando = false
 
@@ -50,6 +51,7 @@ class MainActivity : Activity() {
         aplausos = Button(this).apply { isAllCaps = false; textSize = 16f; visibility = View.GONE; setOnClickListener { tocarAplausos() } }
         nombre = Button(this).apply { isAllCaps = false; textSize = 16f; visibility = View.GONE; setOnClickListener { Api.prefs(this@MainActivity).edit().putBoolean("hola_aria", !Oido.conNombre(this@MainActivity)).apply(); pintarBurbuja() } }
         donde = Button(this).apply { isAllCaps = false; textSize = 16f; visibility = View.GONE; setOnClickListener { pedirLugar() } }
+        camara = Button(this).apply { isAllCaps = false; textSize = 16f; visibility = View.GONE; text = "Cámara de la casa"; setOnClickListener { startActivity(Intent(this@MainActivity, CamaraActivity::class.java)) } }
         fondo = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -59,7 +61,7 @@ class MainActivity : Activity() {
             addView(texto, LinearLayout.LayoutParams(-1, -2).apply { topMargin = (16 * dp).toInt() })
             addView(boton, LinearLayout.LayoutParams(-1, (52 * dp).toInt()).apply { topMargin = (28 * dp).toInt() })
             addView(burbuja, LinearLayout.LayoutParams(-1, (52 * dp).toInt()).apply { topMargin = (12 * dp).toInt() })
-            for (b in listOf(aplausos, nombre, donde)) addView(b, LinearLayout.LayoutParams(-1, (52 * dp).toInt()).apply { topMargin = (12 * dp).toInt() })
+            for (b in listOf(aplausos, nombre, donde, camara)) addView(b, LinearLayout.LayoutParams(-1, (52 * dp).toInt()).apply { topMargin = (12 * dp).toInt() })
         }
         setContentView(fondo)
     }
@@ -71,7 +73,7 @@ class MainActivity : Activity() {
         titulo.setTextColor(Tema.p1(this))
         codigo.setTextColor(Tema.claro(this))
         texto.setTextColor(Tema.texto(this))
-        for (b in listOf(boton, burbuja, aplausos, nombre, donde)) {
+        for (b in listOf(boton, burbuja, aplausos, nombre, donde, camara)) {
             b.setTextColor(Tema.claro(this))
             b.background = GradientDrawable().apply {
                 cornerRadius = 14 * dp
@@ -105,6 +107,7 @@ class MainActivity : Activity() {
         nombre.visibility = if (Api.esCasa(this) && Oido.puesto(this)) View.VISIBLE else View.GONE
         nombre.text = if (Oido.conNombre(this)) "Dejar de esperar “Hola Aria”" else "Que me escuche con “Hola Aria”"
         donde.visibility = if (Api.vinculado(this) && !Aparato.siempre(this)) View.VISIBLE else View.GONE
+        camara.visibility = if (Api.esCasa(this) && Api.vinculado(this)) View.VISIBLE else View.GONE
         donde.text = "Decirle a Aria dónde está"
     }
 
