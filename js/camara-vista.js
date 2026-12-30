@@ -1,7 +1,7 @@
 // Página Cámara: el video en vivo, las flechas para moverla y las posiciones guardadas. La conexión está en camara.js.
 import { esc } from './util.js';
 import { ic } from './icons.js';
-import { conectar, Pantalla } from './camara.js';
+import { conectar, Pantalla, alGirar } from './camara.js';
 
 const LLAVE = 'nexo.camaras'; // solo los nombres, para entender "muéstrame la sala" antes de conectarse
 export const sabe = () => { try { return JSON.parse(localStorage.getItem(LLAVE)) || {}; } catch { return {}; } };
@@ -11,6 +11,7 @@ const recordar = (x) => { try { localStorage.setItem(LLAVE, JSON.stringify({ ...
 const E = { con: null, turno: 0, nombre: '', estado: 'cerrada', texto: '', info: null, hd: true, girando: false, editando: false, yendo: '', pendiente: null, ultimo: 0, reintentos: 0 };
 let lienzo = null, pantalla = null, raiz = null, ayuda = {}, reloj = null, flecha = null;
 
+const giro = () => ayuda.giro?.(E.nombre) || 0; // cuánto se gira la imagen, si la cámara quedó montada de lado
 const posiciones = () => sabe().posiciones?.[E.nombre] || [];
 const FLECHAS = [['arriba', 'M6 15l6-6 6 6', 'Subir'], ['izquierda', 'M15 6l-6 6 6 6', 'Girar a la izquierda'], ['derecha', 'M9 6l6 6-6 6', 'Girar a la derecha'], ['abajo', 'M6 9l6 6 6-6', 'Bajar']];
 
@@ -20,7 +21,7 @@ export function html() {
     <div class="cam-marco" data-cam-marco><div class="cam-aviso" data-cam-aviso role="status"></div>
       <div class="cam-flechas" data-cam-flechas hidden>${FLECHAS.map(([l, d, t]) => `<button type="button" class="cam-f f-${l}" data-lado="${l}" aria-label="${t}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg></button>`).join('')}</div>
     </div>
-    <div class="fila cam-pie"><small class="muted" data-cam-datos></small><div class="botones"><button type="button" class="btn chico" data-cam-hd></button><button type="button" class="btn chico" data-cam-grande>Pantalla completa</button></div></div>
+    <div class="fila cam-pie"><small class="muted" data-cam-datos></small><div class="botones"><button type="button" class="btn chico" data-cam-hd title="La baja se ve menos nítida y gasta menos datos"></button><button type="button" class="btn chico" data-cam-girar>Girar imagen</button><button type="button" class="btn chico" data-cam-grande>Pantalla completa</button></div></div>
     <div data-cam-pos></div></section>`;
 }
 
@@ -33,7 +34,9 @@ function pintar() {
   a.innerHTML = `<p>${esc(E.girando ? 'Girando de punta a punta para aprender hasta dónde llega…' : E.texto)}</p>${E.estado === 'error' ? '<button type="button" class="btn primario" data-cam-otra>Probar otra vez</button>' : ''}`;
   q('[data-cam-flechas]').hidden = !viendo || !E.info?.mueve;
   q('[data-cam-datos]').innerHTML = viendo ? `<span class="cam-vivo"></span> ${E.yendo ? `Yendo a ${esc(E.yendo)}…` : 'En vivo'}` : '';
-  q('[data-cam-hd]').textContent = E.hd ? 'Gastar menos datos' : 'Mejor calidad';
+  q('[data-cam-hd]').textContent = E.hd ? 'Calidad: alta' : 'Calidad: baja';
+  if (pantalla) pantalla.giro = giro();
+  q('[data-cam-marco]').classList.toggle('de-lado', giro() % 180 !== 0);
   const f = q('[data-cam-pos]');
   if (!viendo || !E.info?.mueve) { f.innerHTML = ''; return; }
   if (f.contains(document.activeElement) && document.activeElement.matches('input')) return; // está escribiendo el nombre
@@ -93,7 +96,7 @@ async function abrir() {
   if (sabe().camaras?.length && E.estado === 'conectando') poner('buscando', 'Abriendo la cámara…');
 }
 
-function mover(lado) { parar(false); if (E.girando || E.yendo) { E.girando = false; E.yendo = ''; pintar(); } const va = () => E.con?.decir({ mover: lado }); va(); flecha = setInterval(va, 300); }
+function mover(lado) { parar(false); if (E.girando || E.yendo) { E.girando = false; E.yendo = ''; pintar(); } const va = () => E.con?.decir({ mover: alGirar(lado, giro()) }); va(); flecha = setInterval(va, 300); }
 function parar(avisar = true) { if (!flecha) return; clearInterval(flecha); flecha = null; if (avisar) E.con?.decir({ quieta: true }); }
 
 /** Desde la voz: { ver, ir, mover, ms }. Queda pendiente hasta que se vea el video. */
@@ -114,6 +117,7 @@ export function montar(el, opciones) {
     if (d.camVer) ver(d.camVer);
     else if ('camOtra' in d) { E.reintentos = 0; abrir(); }
     else if ('camHd' in d) { E.hd = !E.hd; if (E.con) ver(E.nombre); else pintar(); }
+    else if ('camGirar' in d) { ayuda.girar?.(E.nombre, (giro() + 90) % 360); pintar(); }
     else if ('camGrande' in d) { const m = raiz.querySelector('[data-cam-marco]'); if (document.fullscreenElement) document.exitFullscreen(); else m.requestFullscreen?.().catch(() => {}); }
     else if (d.camIr) ir(d.camIr);
     else if (d.camBorrar) { if (confirm(`¿Borrar la posición ${d.camBorrar}?`)) E.con?.decir({ borrar: d.camBorrar }); }

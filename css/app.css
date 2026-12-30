@@ -901,7 +901,8 @@ body.en-mando .nucleo { position: absolute; left: var(--mx, 50%); bottom: var(--
 .cam-cuales { margin-bottom: 10px; } .cam-cuales h3 { margin: 0; }
 .cam-marco { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 12px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
 .cam-lienzo { width: 100%; height: 100%; object-fit: contain; display: block; }
-.cam-marco:fullscreen { border-radius: 0; aspect-ratio: auto; }
+.cam-marco.de-lado { aspect-ratio: 9 / 16; width: min(100%, calc(74vh * 9 / 16)); margin-inline: auto; }
+.cam-marco:fullscreen { border-radius: 0; aspect-ratio: auto; width: 100%; }
 .cam-aviso { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; padding: 16px; text-align: center; background: rgba(0, 0, 0, .55); } .cam-aviso[hidden] { display: none; } .cam-aviso p { margin: 0; }
 .cam-flechas { position: absolute; right: 10px; bottom: 10px; display: grid; grid-template: repeat(3, 44px) / repeat(3, 44px); touch-action: none; } .cam-flechas[hidden] { display: none; }
 .cam-f { border: 1px solid rgba(var(--prgb), .55); border-radius: 50%; background: rgba(0, 0, 0, .45); color: var(--p1); padding: 0; display: grid; place-items: center; touch-action: none; } .cam-f:active { background: rgba(var(--prgb), .4); }

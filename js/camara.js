@@ -53,9 +53,13 @@ export function codecDe(d, h265) {
   return null;
 }
 
-/** Abre los cuadros y los pinta en un lienzo. `alPintar` avisa con cada uno. */
+const VUELTA = ['arriba', 'derecha', 'abajo', 'izquierda'];
+/** Con la imagen girada (90, 180 o 270 a la derecha), hacia dónde debe moverse la cámara para que en la imagen vaya hacia `lado`. */
+export const alGirar = (lado, giro = 0) => VUELTA[(VUELTA.indexOf(lado) - giro / 90 + 4) % 4];
+
+/** Abre los cuadros y los pinta en un lienzo, girados lo que diga `giro`. `alPintar` avisa con cada uno. */
 export class Pantalla {
-  constructor(lienzo, alPintar = () => {}) { this.lienzo = lienzo; this.alPintar = alPintar; this.espera = true; }
+  constructor(lienzo, alPintar = () => {}) { this.lienzo = lienzo; this.alPintar = alPintar; this.espera = true; this.giro = 0; }
   cuadro(q) {
     if (this.abre?.decodeQueueSize > 25) this.espera = true; // va atrasado: mejor saltar al próximo entero
     if (this.espera && !q.entero) return;
@@ -66,8 +70,7 @@ export class Pantalla {
         this.cerrar(); this.codec = codec;
         const este = new VideoDecoder({
           output: (f) => {
-            const l = this.lienzo;
-            if (this.abre === este) { if (l.width !== f.displayWidth || l.height !== f.displayHeight) { l.width = f.displayWidth; l.height = f.displayHeight; } l.getContext('2d').drawImage(f, 0, 0); this.alPintar(); }
+            if (this.abre === este) { this.pintar(f); this.alPintar(); }
             f.close();
           },
           error: (e) => { console.warn('cámara', e); if (this.abre === este) this.espera = true; },
@@ -78,6 +81,12 @@ export class Pantalla {
     }
     this.t = Math.max((this.t || 0) + 1, q.ms * 1000);
     try { this.abre.decode(new EncodedVideoChunk({ type: q.entero ? 'key' : 'delta', timestamp: this.t, data: q.datos })); } catch (e) { console.warn('cámara', e); this.espera = true; }
+  }
+  pintar(f) {
+    const l = this.lienzo, w = f.displayWidth, h = f.displayHeight, parada = this.giro % 180 !== 0, W = parada ? h : w, H = parada ? w : h;
+    if (l.width !== W || l.height !== H) { l.width = W; l.height = H; }
+    const g = l.getContext('2d');
+    g.setTransform(1, 0, 0, 1, W / 2, H / 2); g.rotate(this.giro * Math.PI / 180); g.drawImage(f, -w / 2, -h / 2);
   }
   cerrar() { try { if (this.abre && this.abre.state !== 'closed') this.abre.close(); } catch { /* ya */ } this.abre = null; this.espera = true; }
 }
