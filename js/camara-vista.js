@@ -8,7 +8,7 @@ export const sabe = () => { try { return JSON.parse(localStorage.getItem(LLAVE))
 const recordar = (x) => { try { localStorage.setItem(LLAVE, JSON.stringify({ ...sabe(), ...x })); } catch { /* sin espacio */ } };
 
 // Una sola conexión: la página se vuelve a pintar al sincronizar y el video no se puede cortar por eso
-const E = { con: null, turno: 0, nombre: '', estado: 'cerrada', texto: '', info: null, hd: true, girando: false, editando: false, pendiente: null, ultimo: 0, reintentos: 0 };
+const E = { con: null, turno: 0, nombre: '', estado: 'cerrada', texto: '', info: null, hd: true, girando: false, editando: false, yendo: '', pendiente: null, ultimo: 0, reintentos: 0 };
 let lienzo = null, pantalla = null, raiz = null, ayuda = {}, reloj = null, flecha = null;
 
 const posiciones = () => sabe().posiciones?.[E.nombre] || [];
@@ -32,7 +32,7 @@ function pintar() {
   a.hidden = viendo && !E.girando;
   a.innerHTML = `<p>${esc(E.girando ? 'Girando de punta a punta para aprender hasta dónde llega…' : E.texto)}</p>${E.estado === 'error' ? '<button type="button" class="btn primario" data-cam-otra>Probar otra vez</button>' : ''}`;
   q('[data-cam-flechas]').hidden = !viendo || !E.info?.mueve;
-  q('[data-cam-datos]').innerHTML = viendo ? '<span class="cam-vivo"></span> En vivo' : '';
+  q('[data-cam-datos]').innerHTML = viendo ? `<span class="cam-vivo"></span> ${E.yendo ? `Yendo a ${esc(E.yendo)}…` : 'En vivo'}` : '';
   q('[data-cam-hd]').textContent = E.hd ? 'Gastar menos datos' : 'Mejor calidad';
   const f = q('[data-cam-pos]');
   if (!viendo || !E.info?.mueve) { f.innerHTML = ''; return; }
@@ -51,8 +51,9 @@ function hacerPendiente() {
   const p = E.pendiente; E.pendiente = null;
   if (!p || !E.info) return;
   if (p.mover) { if (!E.info.mueve) return ayuda.toast('Esta cámara no se mueve'); mover(p.mover); setTimeout(parar, p.ms || 1300); }
-  else if (p.ir) E.con?.decir({ ir: p.ir });
+  else if (p.ir) ir(p.ir);
 }
+function ir(n) { E.yendo = n; E.con?.decir({ ir: n }); pintar(); }
 function mensaje(m) {
   if (m.camaras) {
     const ps = sabe().posiciones || {}; recordar({ camaras: m.camaras, posiciones: Object.fromEntries(m.camaras.filter((c) => ps[c]).map((c) => [c, ps[c]])) });
@@ -64,12 +65,13 @@ function mensaje(m) {
   if (m.abierta) { E.info = m; E.nombre = m.abierta; }
   if (m.posiciones) { recordar({ posiciones: { ...sabe().posiciones, [E.nombre]: m.posiciones } }); if (E.info) E.info.calibrada = !!m.calibrada; if (!m.abierta) E.girando = false; }
   if (m.error) { E.info = null; return poner('error', m.error); }
+  if (m.llego || m.aviso || m.falta) E.yendo = '';
   if (m.aviso) ayuda.toast(m.aviso);
   if (m.falta === 'calibrar') ayuda.toast('Primero toca “Preparar las posiciones”');
   pintar();
 }
 function ver(nombre) {
-  E.nombre = nombre; E.info = null; E.girando = false; E.ultimo = Date.now(); pantalla.cerrar();
+  E.nombre = nombre; E.info = null; E.girando = false; E.yendo = ''; E.ultimo = Date.now(); pantalla.cerrar();
   poner('buscando', `Abriendo ${nombre}…`); E.con?.decir({ ver: nombre, alta: E.hd });
 }
 
@@ -91,7 +93,7 @@ async function abrir() {
   if (sabe().camaras?.length && E.estado === 'conectando') poner('buscando', 'Abriendo la cámara…');
 }
 
-function mover(lado) { parar(false); E.girando = false; const va = () => E.con?.decir({ mover: lado }); va(); flecha = setInterval(va, 300); }
+function mover(lado) { parar(false); if (E.girando || E.yendo) { E.girando = false; E.yendo = ''; pintar(); } const va = () => E.con?.decir({ mover: lado }); va(); flecha = setInterval(va, 300); }
 function parar(avisar = true) { if (!flecha) return; clearInterval(flecha); flecha = null; if (avisar) E.con?.decir({ quieta: true }); }
 
 /** Desde la voz: { ver, ir, mover, ms }. Queda pendiente hasta que se vea el video. */
@@ -113,7 +115,7 @@ export function montar(el, opciones) {
     else if ('camOtra' in d) { E.reintentos = 0; abrir(); }
     else if ('camHd' in d) { E.hd = !E.hd; if (E.con) ver(E.nombre); else pintar(); }
     else if ('camGrande' in d) { const m = raiz.querySelector('[data-cam-marco]'); if (document.fullscreenElement) document.exitFullscreen(); else m.requestFullscreen?.().catch(() => {}); }
-    else if (d.camIr) E.con?.decir({ ir: d.camIr });
+    else if (d.camIr) ir(d.camIr);
     else if (d.camBorrar) { if (confirm(`¿Borrar la posición ${d.camBorrar}?`)) E.con?.decir({ borrar: d.camBorrar }); }
     else if ('camEditar' in d) { E.editando = !E.editando; pintar(); }
     else if ('camCalibrar' in d) { E.girando = true; E.con?.decir({ calibrar: true }); pintar(); }

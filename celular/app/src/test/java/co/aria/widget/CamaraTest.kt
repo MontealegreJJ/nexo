@@ -19,6 +19,7 @@ import kotlin.concurrent.thread
 private class CamaraFalsa(val clave: String, val cifra: Boolean = true, val respuesta: Int = 24, val usuario: String = "12345678", val control: Boolean = true, val mueve: Int = 1, val dura: Long = 300, val cuadros: List<Pair<Int, ByteArray>>) : AutoCloseable {
     val id = 12345678; val permiso = 0x11223344
     val ordenes = java.util.Collections.synchronizedList(mutableListOf<List<Int>>()); @Volatile var latidos = 0
+        val horas: MutableList<Long> = java.util.Collections.synchronizedList(mutableListOf<Long>()) // cuándo llegó cada orden
     private val s = ServerSocket(0); val puerto = s.localPort
     init { thread(isDaemon = true) { try { while (true) { val c = s.accept(); thread(isDaemon = true) { try { c.use { atender(DataInputStream(it.getInputStream()), it.getOutputStream()) } } catch (_: Exception) {} } } } catch (_: Exception) {} } }
     private fun aes(modo: Int, k: ByteArray, d: ByteArray) = Cipher.getInstance("AES/ECB/NoPadding").run { init(modo, SecretKeySpec(k, "AES")); doFinal(d) }
@@ -46,7 +47,7 @@ private class CamaraFalsa(val clave: String, val cifra: Boolean = true, val resp
                 if (!bien) return
                 e.readFully(ByteArray(256)); o.write(ByteArray(8)); o.flush()
                 val k = le(16).putInt(permiso).put(byteArrayOf(0x5c, 0x79, 0x14, 0x2c, 0x46, 0x23, 0x81.toByte(), 0x61, 0xf0.toByte(), 0x0d, 0x80.toByte(), 0x82.toByte())).array()
-                thread(isDaemon = true) { try { while (true) { val q = ByteArray(16).also { e.readFully(it) }; val x = ByteBuffer.wrap(q).order(ByteOrder.LITTLE_ENDIAN); if (q[0] == 0xaa.toByte()) ordenes += listOf(x.getShort(8).toInt(), x.getShort(10).toInt()) } } catch (_: Exception) {} }
+                thread(isDaemon = true) { try { while (true) { val q = ByteArray(16).also { e.readFully(it) }; val x = ByteBuffer.wrap(q).order(ByteOrder.LITTLE_ENDIAN); if (q[0] == 0xaa.toByte()) horas += System.nanoTime(); if (q[0] == 0xaa.toByte()) ordenes += listOf(x.getShort(8).toInt(), x.getShort(10).toInt()) } } catch (_: Exception) {} }
                 cuadros.forEachIndexed { i, (tipo, video) ->
                     val v = video.copyOf()
                     if (cifra) { var x = 0; while (x + 64 <= v.size) { aes(Cipher.ENCRYPT_MODE, k, v.copyOfRange(x, x + 64)).copyInto(v, x); x += 80 } }
@@ -112,6 +113,12 @@ class CamaraTest {
         val cuello = Cuello(10, 5, 90, 40); val cam = Camara("127.0.0.1", c.id, "x", c.puerto, cuello); var n = 0; var llego = false
         try { cam.ver(true, {}) { if (n++ == 0) { cam.seguir(cuello.ruta(Lugarcito(60, 5))) { llego = true }; Thread.sleep(300) } else cam.quieta(); true } } catch (_: CamaraError) {}
         assertFalse(llego); assertTrue(c.ordenes.size < 8)
+    }
+    @Test fun `un tramo largo dura lo justo, porque el motor va por tiempo y no espera`() = CamaraFalsa("x", dura = 4_000, cuadros = listOf(0 to clave1)).use { c ->
+        val cam = Camara("127.0.0.1", c.id, "x", c.puerto, Cuello(0, 5, 90, 20))
+        try { cam.ver(true, {}) { cam.seguir(listOf(Tramo(Lado.DERECHA, 30))); true } } catch (_: CamaraError) {}
+        val ms = (c.horas[30] - c.horas[0]) / 1_000_000 // de la primera orden a la que la frena
+        assertTrue("30 pasos deben durar 3 segundos y duraron $ms ms", ms in 2_950..3_050)
     }
     @Test fun `quieto deja de moverla de una`() = CamaraFalsa("x", dura = 700, cuadros = listOf(0 to clave1, 1 to sigue)).use { c ->
         val cam = Camara("127.0.0.1", c.id, "x", c.puerto); var n = 0

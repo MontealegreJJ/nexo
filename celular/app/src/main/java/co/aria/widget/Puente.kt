@@ -83,7 +83,7 @@ object Puente {
         @Volatile private var camara: Camara? = null
         @Volatile private var viendo = 0
         @Volatile private var turno = 0
-        @Volatile private var visto = System.currentTimeMillis()
+        @Volatile private var visto = System.currentTimeMillis() + 30_000 // para saludarse tiene más tiempo
         @Volatile private var cerrada = false
 
         fun saludar(f: PeerConnectionFactory, oferta: String): String? {

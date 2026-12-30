@@ -105,7 +105,8 @@ class Camara(private val ip: String, private val id: Int, private val clave: Str
 
     /** Mientras se ve el video: cada 100 ms manda el movimiento que haya, y cada 3 s avisa que sigue ahí. */
     private fun mandar(sale: java.io.OutputStream, control: Socket?, vivo: () -> Boolean) = thread(name = "camara-mandar", isDaemon = true) {
-        var seMueve = false; var latido = 0L; var mio: Plan? = null; var cual = 0; var van = 0; var descanso = 0
+        var antes: Lado? = null; var seMueve = false; var latido = 0L; var mio: Plan? = null; var cual = 0; var van = 0; var descanso = 0
+        var toca = System.nanoTime() // a qué hora va la próxima: el motor va por tiempo, así que un atraso no se puede ir sumando
         try {
             while (vivo()) {
                 val ya = System.nanoTime(); val p = plan
@@ -120,10 +121,12 @@ class Camara(private val ip: String, private val id: Int, private val clave: Str
                     } else { lado = t.lado; van++ }
                 }
                 if (lado != null || seMueve) { sale.write(le(16).apply { put(0, 0xaa.toByte()); putShort(4, 1000); putShort(6, 1000); putShort(8, (lado?.gira ?: 1000).toShort()); putShort(10, (lado?.sube ?: 1000).toShort()) }.array()); sale.flush() }
-                if (lado != null) cuello.paso(lado)
+                if (lado != null) { if (lado != antes) cuello.arranco(); cuello.paso(lado) }
+                antes = lado
                 seMueve = lado != null
                 if (control != null && ya - latido > 3_000_000_000) { control.getOutputStream().apply { write(ByteArray(16).also { it[0] = 0xbc.toByte() }); flush() }; latido = ya }
-                Thread.sleep(100)
+                toca += 100_000_000; val falta = toca - System.nanoTime()
+                if (falta > 0) Thread.sleep(falta / 1_000_000, (falta % 1_000_000).toInt()) else if (falta < -500_000_000) toca = System.nanoTime() // se quedó pegado: empieza de nuevo
             }
         } catch (_: IOException) {} catch (_: InterruptedException) {}
     }
