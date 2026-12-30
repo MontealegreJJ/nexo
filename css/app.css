@@ -911,3 +911,4 @@ body.en-mando .nucleo { position: absolute; left: var(--mx, 50%); bottom: var(--
 .cam-pie { margin-top: 10px; align-items: center; flex-wrap: wrap; gap: 8px; } .cam-pie .botones { margin: 0; }
 .cam-vivo { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--p1); margin-right: 4px; }
 .cam-ps { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; } .cam-nueva { display: flex; gap: 8px; margin-bottom: 10px; } .cam-nueva input { flex: 1; min-width: 0; }
+.cam-ps .btn.on { border-color: var(--p1); color: var(--p1); }

@@ -19,14 +19,15 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /** Lo que pide la app mientras mira. */
-class Pide(val ver: String?, val alta: Boolean, val mover: Lado?, val quieta: Boolean, val ir: String?, val guardar: String?, val borrar: String?, val calibrar: Boolean)
+class Pide(val ver: String?, val alta: Boolean, val mover: Lado?, val quieta: Boolean, val ir: Int?, val guardar: Int?, val llamar: Int?, val nombre: String)
 fun leerPide(t: String): Pide? = try {
-    val j = JSONObject(t)
+    val j = JSONObject(t); val puesto = { k: String -> j.optInt(k, -1).takeIf { it >= 0 } }
     Pide(j.optString("ver").ifEmpty { null }, j.optBoolean("alta", true), Lado.entries.firstOrNull { it.name == j.optString("mover").uppercase() }, j.optBoolean("quieta"),
-        j.nombre("ir"), j.nombre("guardar"), j.nombre("borrar"), j.optBoolean("calibrar"))
+        puesto("ir"), puesto("guardar"), puesto("llamar"), j.optString("nombre").trim().take(30))
 } catch (_: Exception) { null }
 
-private fun JSONObject.nombre(k: String) = optString(k).trim().take(30).ifEmpty { null }
+/** Los nombres de los puestos con [nombre] en el [n]. Vacío = sin nombre. Si otro ya se llamaba así, lo pierde. */
+fun ponerNombre(xs: List<String>, n: Int, nombre: String) = if (n !in xs.indices) xs else xs.mapIndexed { i, x -> if (i == n) nombre else if (x.equals(nombre, true)) "" else x }
 
 /** La app quiere ver las cámaras: su mitad del saludo entre los dos aparatos. */
 fun leerOferta(j: JSONObject?): String? {
@@ -81,7 +82,7 @@ object Puente {
         private var pc: PeerConnection? = null
         @Volatile private var canal: DataChannel? = null
         @Volatile private var camara: Camara? = null
-        @Volatile private var viendo = 0
+        @Volatile private var viendo = 0; private var cuantos = 0
         @Volatile private var turno = 0
         @Volatile private var visto = System.currentTimeMillis() + 30_000 // para saludarse tiene más tiempo
         @Volatile private var cerrada = false
@@ -121,9 +122,9 @@ object Puente {
                     val g = Camaras.lista(ctx).firstOrNull { it.nombre.equals(nombre, true) } ?: throw CamaraError("No conozco la cámara $nombre.")
                     val clave = Camaras.clave(ctx, g.id) ?: throw CamaraError("Falta la clave de $nombre: escríbela en el Moto.", clave = true)
                     val donde = Camara.buscar(g.id) ?: throw CamaraError("No encuentro la cámara $nombre en el wifi.")
-                    val cuello = Camaras.cuello(g.id, ctx); val cam = Camara(donde.ip, g.id, clave, cuello = cuello); val freno = Freno(1_500_000)
+                    val cam = Camara(donde.ip, g.id, clave); val freno = Freno(1_500_000)
                     cam.ver(alta, { v ->
-                        if (aqui()) { camara = cam; viendo = g.id; decir(JSONObject().put("abierta", g.nombre).put("ancho", v.ancho).put("alto", v.alto).put("mueve", v.mueve).put("calibrada", cuello.sabe).put("posiciones", JSONArray(Camaras.posiciones(ctx, g.id).keys))) }
+                        if (aqui()) { camara = cam; viendo = g.id; cuantos = v.puestos; decir(puestos(JSONObject().put("abierta", g.nombre).put("ancho", v.ancho).put("alto", v.alto).put("mueve", v.mueve))) }
                     }) { q ->
                         if (freno.pasa(q.entero, canal?.bufferedAmount() ?: 0)) for (t in trozos(q)) if (!mandar(t, true)) break
                         aqui()
@@ -132,7 +133,6 @@ object Puente {
                     Log.i("Aria", "camara para la app: ${e.message}")
                     if (aqui()) decir(JSONObject().put("error", e.message))
                 } catch (e: Exception) { Log.w("Aria", "camara para la app", e); if (aqui()) decir(JSONObject().put("error", "El Moto no pudo pasar el video.")) }
-                finally { Camaras.recordarCuello(ctx) }
             }
         }
 
@@ -153,16 +153,14 @@ object Puente {
             p.ver?.let { ver(it, p.alta) }
             p.mover?.let { camara?.mover(it) }
             if (p.quieta) camara?.quieta()
-            val cam = camara ?: return; val id = viendo; val c = Camaras.cuello(id, ctx)
-            val lista = { decir(JSONObject().put("posiciones", JSONArray(Camaras.posiciones(ctx, id).keys)).put("calibrada", c.sabe)) }
-            if (p.calibrar) cam.seguir(Cuello.CALIBRAR) { Log.i("Aria", "camara calibrada: ${c.maxX} x ${c.maxY} pasos"); Camaras.recordarCuello(ctx); lista() }
-            p.guardar?.let { n -> val aqui = c.aqui(); if (aqui != null) { Camaras.ponerPosicion(ctx, id, n, aqui); lista() } else decir(JSONObject().put("falta", "calibrar")) }
-            p.borrar?.let { Camaras.ponerPosicion(ctx, id, it, null); lista() }
-            p.ir?.let { n ->
-                val a = Camaras.posiciones(ctx, id).entries.firstOrNull { it.key.equals(n, true) }
-                if (a == null) decir(JSONObject().put("aviso", "No tengo la posición $n.")) else if (!c.sabe) decir(JSONObject().put("falta", "calibrar"))
-                else cam.seguir(c.ruta(a.value)) { decir(JSONObject().put("llego", a.key)) }
-            }
+            val cam = camara ?: return
+            p.ir?.let { cam.irA(it) }
+            p.guardar?.let { cam.guardarEn(it) }
+            p.llamar?.let { Camaras.llamar(ctx, viendo, cuantos, it, p.nombre); decir(puestos()) }
+        }
+        private fun puestos(j: JSONObject = JSONObject()): JSONObject {
+            val xs = Camaras.puestos(ctx, viendo, cuantos)
+            return j.put("puestos", JSONArray(xs)).put("sueltos", JSONArray(Camaras.nombresViejos(ctx, viendo).filter { v -> xs.none { it.equals(v, true) } }))
         }
         override fun onBufferedAmountChange(antes: Long) {}
         override fun onIceConnectionChange(s: PeerConnection.IceConnectionState?) { if (s == PeerConnection.IceConnectionState.FAILED || s == PeerConnection.IceConnectionState.CLOSED) cerrar() }

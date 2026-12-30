@@ -135,7 +135,7 @@ class CamaraActivity : Activity(), SurfaceHolder.Callback {
                 decir(mio, "Buscando ${una.nombre}…")
                 val c = Camara.buscar(una.id) ?: throw CamaraError("No encuentro ${una.nombre} en el wifi.")
                 lateinit var v: Video; var n = 0; var bytes = 0L; var desde = System.currentTimeMillis()
-                val cam = Camara(c.ip, c.id, clave, cuello = Camaras.cuello(c.id, this))
+                val cam = Camara(c.ip, c.id, clave)
                 cam.ver(true, { v = it; camara = cam; Log.i("Aria", "camara abierta, motor: ${it.mueve}"); runOnUiThread { if (mio == turno) flechas.visibility = View.VISIBLE } }) { q ->
                     if (mio != turno || !lista) return@ver false
                     val k = codec ?: MediaCodec.createDecoderByType(if (q.h265) "video/hevc" else "video/avc").also {
@@ -159,7 +159,7 @@ class CamaraActivity : Activity(), SurfaceHolder.Callback {
                 if (e.clave) runOnUiThread { if (mio == turno) pedir(una.id, una.nombre, e.message!!) } else decir(mio, e.message ?: "No pude ver la cámara.")
             } catch (e: Exception) {
                 Log.w("Aria", "camara", e); decir(mio, "La cámara contestó, pero este celular no pudo mostrar el video.")
-            } finally { Camaras.recordarCuello(this); if (mio == turno) camara = null; try { codec?.stop() } catch (_: Exception) {}; codec?.release() }
+            } finally { if (mio == turno) camara = null; try { codec?.stop() } catch (_: Exception) {}; codec?.release() }
         }
     }
 }

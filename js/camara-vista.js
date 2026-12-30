@@ -8,11 +8,10 @@ export const sabe = () => { try { return JSON.parse(localStorage.getItem(LLAVE))
 const recordar = (x) => { try { localStorage.setItem(LLAVE, JSON.stringify({ ...sabe(), ...x })); } catch { /* sin espacio */ } };
 
 // Una sola conexión: la página se vuelve a pintar al sincronizar y el video no se puede cortar por eso
-const E = { con: null, turno: 0, nombre: '', estado: 'cerrada', texto: '', info: null, hd: true, girando: false, editando: false, yendo: '', pendiente: null, ultimo: 0, reintentos: 0 };
+const E = { con: null, turno: 0, nombre: '', estado: 'cerrada', texto: '', info: null, hd: true, puesto: -1, guardando: false, nombrando: false, pendiente: null, ultimo: 0, reintentos: 0 };
 let lienzo = null, pantalla = null, raiz = null, ayuda = {}, reloj = null, flecha = null;
 
 const giro = () => ayuda.giro?.(E.nombre) || 0; // cuánto se gira la imagen, si la cámara quedó montada de lado
-const posiciones = () => sabe().posiciones?.[E.nombre] || [];
 const FLECHAS = [['arriba', 'M6 15l6-6 6 6', 'Subir'], ['izquierda', 'M15 6l-6 6 6 6', 'Girar a la izquierda'], ['derecha', 'M9 6l6 6-6 6', 'Girar a la derecha'], ['abajo', 'M6 9l6 6 6-6', 'Bajar']];
 
 export function html() {
@@ -30,23 +29,24 @@ function pintar() {
   const q = (s) => raiz.querySelector(s), viendo = E.estado === 'viendo', cams = sabe().camaras || [];
   q('[data-cam-cuales]').innerHTML = cams.length > 1 ? `<div class="seg">${cams.map((c) => `<button type="button" data-cam-ver="${esc(c)}" class="${c === E.nombre ? 'on' : ''}" aria-pressed="${c === E.nombre}">${esc(c)}</button>`).join('')}</div>` : `<h3>${esc(E.nombre || cams[0] || 'Cámara')}</h3>`;
   const a = q('[data-cam-aviso]');
-  a.hidden = viendo && !E.girando;
-  a.innerHTML = `<p>${esc(E.girando ? 'Girando de punta a punta para aprender hasta dónde llega…' : E.texto)}</p>${E.estado === 'error' ? '<button type="button" class="btn primario" data-cam-otra>Probar otra vez</button>' : ''}`;
+  a.hidden = viendo;
+  a.innerHTML = `<p>${esc(E.texto)}</p>${E.estado === 'error' ? '<button type="button" class="btn primario" data-cam-otra>Probar otra vez</button>' : ''}`;
   q('[data-cam-flechas]').hidden = !viendo || !E.info?.mueve;
-  q('[data-cam-datos]').innerHTML = viendo ? `<span class="cam-vivo"></span> ${E.yendo ? `Yendo a ${esc(E.yendo)}…` : 'En vivo'}` : '';
+  q('[data-cam-datos]').innerHTML = viendo ? '<span class="cam-vivo"></span> En vivo' : '';
   q('[data-cam-hd]').textContent = E.hd ? 'Calidad: alta' : 'Calidad: baja';
   if (pantalla) pantalla.giro = giro();
   q('[data-cam-marco]').classList.toggle('de-lado', giro() % 180 !== 0);
   const f = q('[data-cam-pos]');
   if (!viendo || !E.info?.mueve) { f.innerHTML = ''; return; }
   if (f.contains(document.activeElement) && document.activeElement.matches('input')) return; // está escribiendo el nombre
-  const ps = posiciones();
-  f.innerHTML = `<h4>Posiciones</h4>${!E.info.calibrada
-    ? '<p class="muted chico">Para guardar posiciones, primero la cámara gira de punta a punta. Se demora menos de un minuto y es una sola vez.</p><button type="button" class="btn" data-cam-calibrar>Preparar las posiciones</button>'
-    : `<div class="cam-ps">${ps.map((p) => `<button type="button" class="btn chico" data-${E.editando ? 'cam-borrar' : 'cam-ir'}="${esc(p)}">${esc(p)}${E.editando ? ' ×' : ''}</button>`).join('') || '<p class="muted chico">Apunta la cámara con las flechas y guárdala con un nombre: puerta, ventana, cama…</p>'}</div>
-      <form class="cam-nueva" data-cam-nueva><input name="n" maxlength="30" placeholder="Nombre de esta posición" autocomplete="off" aria-label="Nombre de esta posición"><button class="btn chico primario">Guardar</button></form>
-      <div class="botones">${ps.length ? `<button type="button" class="btn chico" data-cam-editar>${E.editando ? 'Listo' : 'Borrar alguna'}</button>` : ''}<button type="button" class="btn chico" data-cam-calibrar>Volver a preparar</button></div>
-      <p class="muted chico">Si no llega bien al sitio, porque la moviste con V380 Pro o se fue la luz, toca “Volver a preparar”.</p>`}`;
+  const ps = E.info.puestos || [], n = E.puesto, suyo = ps[n];
+  f.innerHTML = !ps.length ? '' : `<h4>Posiciones</h4>
+    <div class="cam-ps">${ps.map((p, i) => `<button type="button" class="btn chico${i === n && !E.guardando ? ' on' : ''}" data-cam-puesto="${i}">${esc(p || `Puesto ${i + 1}`)}</button>`).join('')}</div>
+    ${E.guardando ? '<p class="chico">Toca el puesto donde la guardo. Lo que haya en ese puesto se reemplaza.</p>'
+    : suyo !== undefined && (!suyo || E.nombrando) ? `<form class="cam-nueva" data-cam-nueva><input name="n" maxlength="30" placeholder="¿Cómo se llama?" value="${esc(suyo)}" autocomplete="off" aria-label="Nombre de esta posición"><button class="btn chico primario">Ponerle nombre</button></form>
+      ${E.info.sueltos?.length ? `<div class="cam-ps">${E.info.sueltos.map((x) => `<button type="button" class="btn chico" data-cam-suelto="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : ''}` : ''}
+    <div class="botones"><button type="button" class="btn chico" data-cam-guardar>${E.guardando ? 'Cancelar' : 'Guardar lo que se ve'}</button>${suyo && !E.nombrando && !E.guardando ? '<button type="button" class="btn chico" data-cam-nombrar>Cambiar nombre</button>' : ''}</div>
+    <p class="muted chico">Son las mismas de V380 Pro. Si tocas un puesto y la cámara no se mueve, está vacío.</p>`;
 }
 const poner = (estado, texto = '') => { E.estado = estado; E.texto = texto; pintar(); };
 
@@ -54,9 +54,11 @@ function hacerPendiente() {
   const p = E.pendiente; E.pendiente = null;
   if (!p || !E.info) return;
   if (p.mover) { if (!E.info.mueve) return ayuda.toast('Esta cámara no se mueve'); mover(p.mover); setTimeout(parar, p.ms || 1300); }
-  else if (p.ir) ir(p.ir);
+  else if (p.ir) irPorNombre(p.ir);
 }
-function ir(n) { E.yendo = n; E.con?.decir({ ir: n }); pintar(); }
+function ir(i) { E.puesto = i; E.nombrando = false; E.con?.decir({ ir: i }); pintar(); }
+function irPorNombre(n) { const i = (E.info.puestos || []).findIndex((x) => x.toLowerCase() === n.toLowerCase()); if (i < 0) ayuda.toast(`No tengo la posición ${n}`); else ir(i); }
+function llamar(nombre) { E.nombrando = false; E.con?.decir({ llamar: E.puesto, nombre }); }
 function mensaje(m) {
   if (m.camaras) {
     const ps = sabe().posiciones || {}; recordar({ camaras: m.camaras, posiciones: Object.fromEntries(m.camaras.filter((c) => ps[c]).map((c) => [c, ps[c]])) });
@@ -66,21 +68,18 @@ function mensaje(m) {
     return ver(E.nombre);
   }
   if (m.abierta) { E.info = m; E.nombre = m.abierta; }
-  if (m.posiciones) { recordar({ posiciones: { ...sabe().posiciones, [E.nombre]: m.posiciones } }); if (E.info) E.info.calibrada = !!m.calibrada; if (!m.abierta) E.girando = false; }
+  if (m.puestos) { E.info = { ...E.info, puestos: m.puestos, sueltos: m.sueltos }; recordar({ posiciones: { ...sabe().posiciones, [E.nombre]: m.puestos.filter(Boolean) } }); }
   if (m.error) { E.info = null; return poner('error', m.error); }
-  if (m.llego || m.aviso || m.falta) E.yendo = '';
-  if (m.aviso) ayuda.toast(m.aviso);
-  if (m.falta === 'calibrar') ayuda.toast('Primero toca “Preparar las posiciones”');
   pintar();
 }
 function ver(nombre) {
-  E.nombre = nombre; E.info = null; E.girando = false; E.yendo = ''; E.ultimo = Date.now(); pantalla.cerrar();
+  E.nombre = nombre; E.info = null; E.puesto = -1; E.guardando = E.nombrando = false; E.ultimo = Date.now(); pantalla.cerrar();
   poner('buscando', `Abriendo ${nombre}…`); E.con?.decir({ ver: nombre, alta: E.hd });
 }
 
 async function abrir() {
   const mio = ++E.turno;
-  E.con?.cerrar(); E.con = null; E.info = null; E.girando = false;
+  E.con?.cerrar(); E.con = null; E.info = null;
   if (!('VideoDecoder' in window) || !('RTCPeerConnection' in window)) return poner('error', 'Este navegador no sabe mostrar el video. Actualiza Chrome.');
   lienzo ||= Object.assign(document.createElement('canvas'), { className: 'cam-lienzo' });
   pantalla ||= new Pantalla(lienzo, () => { E.ultimo = Date.now(); if (E.estado === 'buscando' && E.info) { E.reintentos = 0; poner('viendo'); hacerPendiente(); } });
@@ -96,7 +95,7 @@ async function abrir() {
   if (sabe().camaras?.length && E.estado === 'conectando') poner('buscando', 'Abriendo la cámara…');
 }
 
-function mover(lado) { parar(false); if (E.girando || E.yendo) { E.girando = false; E.yendo = ''; pintar(); } const va = () => E.con?.decir({ mover: alGirar(lado, giro()) }); va(); flecha = setInterval(va, 300); }
+function mover(lado) { parar(false); if (E.puesto >= 0) { E.puesto = -1; pintar(); } const va = () => E.con?.decir({ mover: alGirar(lado, giro()) }); va(); flecha = setInterval(va, 300); }
 function parar(avisar = true) { if (!flecha) return; clearInterval(flecha); flecha = null; if (avisar) E.con?.decir({ quieta: true }); }
 
 /** Desde la voz: { ver, ir, mover, ms }. Queda pendiente hasta que se vea el video. */
@@ -119,12 +118,12 @@ export function montar(el, opciones) {
     else if ('camHd' in d) { E.hd = !E.hd; if (E.con) ver(E.nombre); else pintar(); }
     else if ('camGirar' in d) { ayuda.girar?.(E.nombre, (giro() + 90) % 360); pintar(); }
     else if ('camGrande' in d) { const m = raiz.querySelector('[data-cam-marco]'); if (document.fullscreenElement) document.exitFullscreen(); else m.requestFullscreen?.().catch(() => {}); }
-    else if (d.camIr) ir(d.camIr);
-    else if (d.camBorrar) { if (confirm(`¿Borrar la posición ${d.camBorrar}?`)) E.con?.decir({ borrar: d.camBorrar }); }
-    else if ('camEditar' in d) { E.editando = !E.editando; pintar(); }
-    else if ('camCalibrar' in d) { E.girando = true; E.con?.decir({ calibrar: true }); pintar(); }
+    else if (d.camPuesto) { const i = +d.camPuesto; if (E.guardando) { E.guardando = false; E.puesto = i; E.nombrando = false; E.con?.decir({ guardar: i }); ayuda.toast('Guardada'); pintar(); } else ir(i); }
+    else if (d.camSuelto) llamar(d.camSuelto);
+    else if ('camGuardar' in d) { E.guardando = !E.guardando; pintar(); }
+    else if ('camNombrar' in d) { E.nombrando = true; pintar(); raiz.querySelector('[data-cam-nueva] input').focus(); }
   };
-  raiz.onsubmit = (e) => { e.preventDefault(); const i = e.target.elements.n, n = i.value.trim(); if (!n) return i.focus(); i.value = ''; i.blur(); E.con?.decir({ guardar: n }); };
+  raiz.onsubmit = (e) => { e.preventDefault(); const i = e.target.elements.n, n = i.value.trim(); if (!n) return i.focus(); i.blur(); llamar(n); };
   const fl = raiz.querySelector('[data-cam-flechas]');
   fl.onpointerdown = (e) => { const l = e.target.closest('[data-lado]')?.dataset.lado; if (l) { e.preventDefault(); try { fl.setPointerCapture(e.pointerId); } catch { /* nada */ } mover(l); } };
   fl.onpointerup = fl.onpointercancel = () => parar();
@@ -137,7 +136,7 @@ export function montar(el, opciones) {
 /** Al salir de la página o esconder la app se suelta la cámara: no queda nada prendido ni gastando datos. */
 export function soltar() {
   if (E.estado === 'cerrada') return;
-  E.turno++; parar(); E.con?.cerrar(); E.con = null; E.info = null; E.girando = false; E.estado = 'cerrada'; pantalla?.cerrar();
+  E.turno++; parar(); E.con?.cerrar(); E.con = null; E.info = null; E.estado = 'cerrada'; pantalla?.cerrar();
   if (lienzo) { lienzo.width = lienzo.width; lienzo.remove(); }
   clearInterval(reloj); reloj = null;
 }

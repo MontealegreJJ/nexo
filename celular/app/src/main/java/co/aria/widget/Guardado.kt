@@ -47,20 +47,14 @@ object Camaras {
     fun poner(ctx: Context, id: Int, nombre: String, clave: String) = guardar(ctx, filas(ctx).filter { it.getInt("id") != id } + JSONObject().put("id", id).put("nombre", nombre).put("clave", Caja.cerrar(clave)))
     fun quitar(ctx: Context, id: Int) = guardar(ctx, filas(ctx).filter { it.getInt("id") != id })
 
-    // ---------- hacia dónde mira cada una y sus posiciones con nombre ----------
-    private val cuellos = java.util.concurrent.ConcurrentHashMap<Int, Cuello>()
-    /** Uno solo por cámara: la cuenta de pasos vale para todos los que la estén viendo. */
-    fun cuello(id: Int, ctx: Context) = cuellos.getOrPut(id) { Cuello.de(Api.prefs(ctx).getString("cuello_$id", null)) }
-    fun recordarCuello(ctx: Context) { val e = Api.prefs(ctx).edit(); for ((id, c) in cuellos) e.putString("cuello_$id", c.texto()); e.apply() }
-
-    private fun sitios(ctx: Context, id: Int) = try { JSONObject(Api.prefs(ctx).getString("posiciones_$id", "{}")!!) } catch (_: Exception) { JSONObject() }
-    fun posiciones(ctx: Context, id: Int): Map<String, Lugarcito> = sitios(ctx, id).let { j -> j.keys().asSequence().toList().associateWith { k -> j.getJSONArray(k).let { Lugarcito(it.getInt(0), it.getInt(1)) } } }
-    /** [donde] null = borrarla. */
-    fun ponerPosicion(ctx: Context, id: Int, nombre: String, donde: Lugarcito?) {
-        val j = sitios(ctx, id); j.keys().asSequence().toList().filter { it.equals(nombre, true) }.forEach { j.remove(it) }
-        if (donde != null) j.put(nombre, JSONArray(listOf(donde.x, donde.y)))
-        Api.prefs(ctx).edit().putString("posiciones_$id", j.toString()).apply()
+    // ---------- cómo se llama cada puesto de la cámara (el sitio lo recuerda ella) ----------
+    fun puestos(ctx: Context, id: Int, cuantos: Int): List<String> {
+        val a = try { JSONArray(Api.prefs(ctx).getString("puestos_$id", "[]")) } catch (_: Exception) { JSONArray() }
+        return List(cuantos) { a.optString(it) }
     }
+    fun llamar(ctx: Context, id: Int, cuantos: Int, n: Int, nombre: String) = Api.prefs(ctx).edit().putString("puestos_$id", JSONArray(ponerNombre(puestos(ctx, id, cuantos), n, nombre)).toString()).apply()
+    /** Los de cuando se contaban pasos: el sitio ya no sirve, pero el nombre se le puede poner a un puesto. */
+    fun nombresViejos(ctx: Context, id: Int): List<String> = try { JSONObject(Api.prefs(ctx).getString("posiciones_$id", "{}")!!).keys().asSequence().toList() } catch (_: Exception) { emptyList() }
 
     /** La primera cámara se guardó antes de que hubiera varias, sin número ni nombre: es la del estudio. */
     fun pasarVieja(ctx: Context, id: Int) {

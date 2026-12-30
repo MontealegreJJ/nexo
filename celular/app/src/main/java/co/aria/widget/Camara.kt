@@ -18,7 +18,7 @@ import kotlin.concurrent.thread
 /** Un cuadro del video tal como lo comprimió la cámara. [entero] = se puede ver sin los anteriores. */
 class Cuadro(val datos: ByteArray, val entero: Boolean, val ms: Long, val h265: Boolean)
 /** [mueve] = la cámara dice que tiene motor. */
-class Video(val ancho: Int, val alto: Int, val mueve: Boolean)
+class Video(val ancho: Int, val alto: Int, val mueve: Boolean, val puestos: Int = 0)
 /** Hacia dónde moverla, con los números que usa la cámara. */
 enum class Lado(val gira: Int, val sube: Int) { IZQUIERDA(1001, 1000), DERECHA(1002, 1000), ARRIBA(1000, 1003), ABAJO(1000, 1004) }
 data class Encontrada(val ip: String, val id: Int)
@@ -38,20 +38,21 @@ fun leerCamara(t: String): Encontrada? {
  * obedezca (moverse), y por la tercera llega el video.
  * La forma de los mensajes sale de prsyahmi/v380 y aqibshabbirdev/v380-cctv (los dos con licencia MIT).
  */
-class Camara(private val ip: String, private val id: Int, private val clave: String, private val puerto: Int = 8800, private val cuello: Cuello = Cuello()) {
-    private class Permiso(val numero: Int, val version: Int, val mueve: Boolean)
+class Camara(private val ip: String, private val id: Int, private val clave: String, private val puerto: Int = 8800) {
+    private class Permiso(val numero: Int, val version: Int, val mueve: Boolean, val puestos: Int)
     private class Orden(val lado: Lado, val hasta: Long)
     @Volatile private var orden: Orden? = null
 
     /** Mueve la cámara un ratico: hay que repetirlo mientras se quiera seguir. Si quien la mueve se queda sin internet, se frena sola. */
-    fun mover(l: Lado) { plan = null; orden = Orden(l, System.nanoTime() + 700_000_000) }
-    fun quieta() { orden = null; plan = null }
+    fun mover(l: Lado) { orden = Orden(l, System.nanoTime() + 700_000_000) }
+    fun quieta() { orden = null }
 
-    private class Plan(val tramos: List<Tramo>, val alTerminar: () -> Unit)
-    @Volatile private var plan: Plan? = null
-    @Volatile private var quietud = Quietud()
-    /** Hace los tramos uno por uno. Si mientras tanto alguien la mueve o la para, los deja ([alTerminar] no se llama). */
-    fun seguir(tramos: List<Tramo>, alTerminar: () -> Unit = {}) { orden = null; plan = Plan(tramos, alTerminar) }
+    // La cámara guarda ella misma sus posiciones en unos pocos puestos numerados desde 0 y vuelve sola, exacta. Son los mismos de V380 Pro.
+    private val recados = java.util.concurrent.ConcurrentLinkedQueue<ByteArray>()
+    private fun puesto(que: Int, n: Int) { orden = null; recados += le(16).apply { putInt(0, 171); putInt(4, que); putInt(8, n) }.array() }
+    /** Guarda en el puesto [n] lo que está mirando; reemplaza lo que hubiera. */
+    fun guardarEn(n: Int) = puesto(102, n)
+    fun irA(n: Int) = puesto(103, n)
     private class OtroUsuario : IOException()
 
     private fun abrir(): Socket = Socket().apply {
@@ -76,7 +77,7 @@ class Camara(private val ip: String, private val id: Int, private val clave: Str
         val r = ByteArray(256); DataInputStream(s.getInputStream()).readFully(r)
         val b = ByteBuffer.wrap(r).order(ByteOrder.LITTLE_ENDIAN)
         when (val como = b.getInt(4)) {
-            1001 -> Permiso(b.getInt(13), r[12].toInt() and 0xff, r[67].toInt() != 0)
+            1001 -> Permiso(b.getInt(13), r[12].toInt() and 0xff, r[67].toInt() != 0, r[70].toInt().coerceIn(0, 9))
             1012 -> throw CamaraError("La clave de la cámara no es esa.", clave = true)
             1011 -> throw OtroUsuario()
             else -> throw CamaraError("La cámara no me dejó entrar ($como).")
@@ -105,28 +106,15 @@ class Camara(private val ip: String, private val id: Int, private val clave: Str
 
     /** Mientras se ve el video: cada 100 ms manda el movimiento que haya, y cada 3 s avisa que sigue ahí. */
     private fun mandar(sale: java.io.OutputStream, control: Socket?, vivo: () -> Boolean) = thread(name = "camara-mandar", isDaemon = true) {
-        var antes: Lado? = null; var seMueve = false; var latido = 0L; var mio: Plan? = null; var cual = 0; var van = 0; var descanso = 0
-        var toca = System.nanoTime() // a qué hora va la próxima: el motor va por tiempo, así que un atraso no se puede ir sumando
+        var seMueve = false; var latido = 0L
         try {
             while (vivo()) {
-                val ya = System.nanoTime(); val p = plan
-                if (p !== mio) { mio = p; cual = 0; van = 0; descanso = 0; quietud = Quietud() }
-                val t = p?.tramos?.getOrNull(cual); var lado = orden?.takeIf { it.hasta > ya }?.lado
-                if (p != null && lado == null) {
-                    if (t == null) { plan = null; mio = null; p.alTerminar() }
-                    else if (descanso > 0) { if (--descanso == 0) quietud = Quietud() } // entre un lado y otro se deja quieta un momento
-                    else if (van >= t.pasos || (t.hastaTope && quietud.paro())) {
-                        if (t.hastaTope) cuello.enTope(t.lado, if (van >= t.pasos) van else maxOf(1, van - DEMORA))
-                        cual++; van = 0; descanso = 5
-                    } else { lado = t.lado; van++ }
-                }
+                val ya = System.nanoTime(); val lado = orden?.takeIf { it.hasta > ya }?.lado
                 if (lado != null || seMueve) { sale.write(le(16).apply { put(0, 0xaa.toByte()); putShort(4, 1000); putShort(6, 1000); putShort(8, (lado?.gira ?: 1000).toShort()); putShort(10, (lado?.sube ?: 1000).toShort()) }.array()); sale.flush() }
-                if (lado != null) { if (lado != antes) cuello.arranco(); cuello.paso(lado) }
-                antes = lado
                 seMueve = lado != null
+                if (!seMueve) recados.poll()?.let { sale.write(it); sale.flush() }
                 if (control != null && ya - latido > 3_000_000_000) { control.getOutputStream().apply { write(ByteArray(16).also { it[0] = 0xbc.toByte() }); flush() }; latido = ya }
-                toca += 100_000_000; val falta = toca - System.nanoTime()
-                if (falta > 0) Thread.sleep(falta / 1_000_000, (falta % 1_000_000).toInt()) else if (falta < -500_000_000) toca = System.nanoTime() // se quedó pegado: empieza de nuevo
+                Thread.sleep(100)
             }
         } catch (_: IOException) {} catch (_: InterruptedException) {}
     }
@@ -138,7 +126,7 @@ class Camara(private val ip: String, private val id: Int, private val clave: Str
         val como = b.getInt(4)
         if (b.getInt(0) != 401 || como !in ACEPTA) throw CamaraError("La cámara no quiso dar el video ($como).")
         val cifrado = permiso.version > 30 && b.getShort(8).toInt() != 21
-        alAbrir(Video(b.getInt(10), b.getInt(14), permiso.mueve))
+        alAbrir(Video(b.getInt(10), b.getInt(14), permiso.mueve, permiso.puestos))
         sale.write(le(256).apply { putInt(0, 303); putShort(4, 0x3001) }.array()); sale.flush()
 
         val abre = Cipher.getInstance("AES/ECB/NoPadding").apply { init(Cipher.DECRYPT_MODE, SecretKeySpec(le(16).putInt(permiso.numero).put(COLA).array(), "AES")) }
@@ -157,7 +145,6 @@ class Camara(private val ip: String, private val id: Int, private val clave: Str
                     if (va == total - 1 && toca == total) {
                         val entero = tipo == 0x00 || tipo == 0x28
                         val q = armar(junta.toByteArray(), if (cifrado) abre else null, entero, tipo >= 0x28)
-                        if (!entero) quietud.cuadro(junta.size())
                         if (q != null) { empezo = empezo || entero; if (empezo && !alCuadro(q)) return }
                     }
                 }
@@ -179,7 +166,6 @@ class Camara(private val ip: String, private val id: Int, private val clave: Str
         private const val LETRAS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
         private val FIJA = "macrovideo+*#!^@".toByteArray()
         private val COLA = byteArrayOf(0x5c, 0x79, 0x14, 0x2c, 0x46, 0x23, 0x81.toByte(), 0x61, 0xf0.toByte(), 0x0d, 0x80.toByte(), 0x82.toByte())
-        private const val DEMORA = 13 // pasos que alcanza a mandar antes de darse cuenta de que ya llegó
         private val VIDEO = setOf(0x00, 0x01, 0x28, 0x29)
         private val ACEPTA = setOf(402, 1001, 0, -11, -12)
 

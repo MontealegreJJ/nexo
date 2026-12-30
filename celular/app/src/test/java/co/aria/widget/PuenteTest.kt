@@ -29,8 +29,14 @@ class PuenteTest {
         assertTrue(leerPide("""{"quieta":true}""")!!.quieta)
     }
     @Test fun `entiende lo de las posiciones`() {
-        assertEquals("Puerta", leerPide("""{"ir":"Puerta"}""")!!.ir); assertEquals("La cama", leerPide("""{"guardar":" La cama "}""")!!.guardar)
-        assertEquals("Puerta", leerPide("""{"borrar":"Puerta"}""")!!.borrar); assertTrue(leerPide("""{"calibrar":true}""")!!.calibrar); assertNull(leerPide("""{"ir":""}""")!!.ir)
+        assertEquals(0, leerPide("""{"ir":0}""")!!.ir); assertEquals(3, leerPide("""{"guardar":3}""")!!.guardar); assertNull(leerPide("""{"mover":"arriba"}""")!!.ir)
+        leerPide("""{"llamar":2,"nombre":" La cama "}""")!!.let { assertEquals(2, it.llamar); assertEquals("La cama", it.nombre) }
+        assertNull("un número que no es", leerPide("""{"ir":-4}""")!!.ir)
+    }
+    @Test fun `un nombre queda en un solo puesto`() {
+        val xs = listOf("Puerta", "", "Silla")
+        assertEquals(listOf("Puerta", "Cama", "Silla"), ponerNombre(xs, 1, "Cama")); assertEquals(listOf("", "puerta", "Silla"), ponerNombre(xs, 1, "puerta"))
+        assertEquals(listOf("", "", "Silla"), ponerNombre(xs, 0, "")); assertEquals(xs, ponerNombre(xs, 9, "x"))
     }
     @Test fun `lo que no entiende no daña nada`() { assertNull(leerPide("hola")); assertNull(leerPide("""{"mover":"atrás"}""")!!.mover); assertNull(leerPide("{}")!!.ver) }
     @Test fun `reconoce la orden de abrir la cámara`() {
