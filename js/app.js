@@ -3694,8 +3694,10 @@ async function leerExtractos() {
 // ---------- cámaras de la casa ----------
 montar.camara = (id) => {
   if (id) { Cam.pedir({ ver: id }); history.replaceState(null, '', '#camara'); pintar.ultimoId = undefined; }
-  const guardado = () => S.get().ajustes.camaras || {}; // { estudio: { giro: 90 } }, igual en todos los aparatos
-  Cam.montar(view, { pedir: Nube.pedirCamara, toast, giro: (n) => guardado()[n.toLowerCase()]?.giro, girar: (n, giro) => { const c = guardado(), k = n.toLowerCase(); S.guardarAjustes({ camaras: { ...c, [k]: { ...c[k], giro } } }); } });
+  const guardado = () => S.get().ajustes.camaras || {}; // { estudio: { giro: 90, ocultos: [5] } }, igual en todos los aparatos
+  const poner = (n, x) => { const c = guardado(), k = n.toLowerCase(); S.guardarAjustes({ camaras: { ...c, [k]: { ...c[k], ...x } } }); };
+  Cam.montar(view, { pedir: Nube.pedirCamara, toast, giro: (n) => guardado()[n.toLowerCase()]?.giro, girar: (n, giro) => poner(n, { giro }),
+    ocultos: (n) => guardado()[n.toLowerCase()]?.ocultos, ocultar: (n, ocultos) => poner(n, { ocultos }) });
 };
 document.addEventListener('visibilitychange', () => { if (document.hidden) Cam.soltar(); else if (ruta().r === 'camara') montar.camara(); });
 

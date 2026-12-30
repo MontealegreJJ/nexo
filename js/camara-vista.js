@@ -12,6 +12,7 @@ const E = { con: null, turno: 0, nombre: '', estado: 'cerrada', texto: '', info:
 let lienzo = null, pantalla = null, raiz = null, ayuda = {}, reloj = null, flecha = null;
 
 const giro = () => ayuda.giro?.(E.nombre) || 0; // cuánto se gira la imagen, si la cámara quedó montada de lado
+const ocultos = () => ayuda.ocultos?.(E.nombre) || []; // los puestos que sobran: solo salen al guardar otra posición
 const FLECHAS = [['arriba', 'M6 15l6-6 6 6', 'Subir'], ['izquierda', 'M15 6l-6 6 6 6', 'Girar a la izquierda'], ['derecha', 'M9 6l6 6-6 6', 'Girar a la derecha'], ['abajo', 'M6 9l6 6 6-6', 'Bajar']];
 
 export function html() {
@@ -41,11 +42,11 @@ function pintar() {
   if (f.contains(document.activeElement) && document.activeElement.matches('input')) return; // está escribiendo el nombre
   const ps = E.info.puestos || [], n = E.puesto, suyo = ps[n];
   f.innerHTML = !ps.length ? '' : `<h4>Posiciones</h4>
-    <div class="cam-ps">${ps.map((p, i) => `<button type="button" class="btn chico${i === n && !E.guardando ? ' on' : ''}" data-cam-puesto="${i}">${esc(p || `Puesto ${i + 1}`)}</button>`).join('')}</div>
+    <div class="cam-ps">${ps.map((p, i) => (!E.guardando && ocultos().includes(i) ? '' : `<button type="button" class="btn chico${i === n && !E.guardando ? ' on' : ''}" data-cam-puesto="${i}">${esc(p || `Puesto ${i + 1}`)}</button>`)).join('')}</div>
     ${E.guardando ? '<p class="chico">Toca el puesto donde la guardo. Lo que haya en ese puesto se reemplaza.</p>'
     : suyo !== undefined && (!suyo || E.nombrando) ? `<form class="cam-nueva" data-cam-nueva><input name="n" maxlength="30" placeholder="¿Cómo se llama?" value="${esc(suyo)}" autocomplete="off" aria-label="Nombre de esta posición"><button class="btn chico primario">Ponerle nombre</button></form>
       ${E.info.sueltos?.length ? `<div class="cam-ps">${E.info.sueltos.map((x) => `<button type="button" class="btn chico" data-cam-suelto="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : ''}` : ''}
-    <div class="botones"><button type="button" class="btn chico" data-cam-guardar>${E.guardando ? 'Cancelar' : 'Guardar lo que se ve'}</button>${suyo && !E.nombrando && !E.guardando ? '<button type="button" class="btn chico" data-cam-nombrar>Cambiar nombre</button>' : ''}</div>
+    <div class="botones"><button type="button" class="btn chico" data-cam-guardar>${E.guardando ? 'Cancelar' : 'Guardar lo que se ve'}</button>${suyo && !E.nombrando && !E.guardando ? '<button type="button" class="btn chico" data-cam-nombrar>Cambiar nombre</button>' : ''}${suyo !== undefined && !E.guardando ? '<button type="button" class="btn chico" data-cam-quitar>Quitar</button>' : ''}</div>
     <p class="muted chico">Son las mismas de V380 Pro. Si tocas un puesto y la cámara no se mueve, está vacío.</p>`;
 }
 const poner = (estado, texto = '') => { E.estado = estado; E.texto = texto; pintar(); };
@@ -58,6 +59,12 @@ function hacerPendiente() {
 }
 function ir(i) { E.puesto = i; E.nombrando = false; E.con?.decir({ ir: i }); pintar(); }
 function irPorNombre(n) { const i = (E.info.puestos || []).findIndex((x) => x.toLowerCase() === n.toLowerCase()); if (i < 0) ayuda.toast(`No tengo la posición ${n}`); else ir(i); }
+function quitar() {
+  const i = E.puesto, nombre = E.info.puestos[i];
+  if (!confirm(`¿Quitar ${nombre || `el puesto ${i + 1}`} de la lista?`)) return;
+  if (nombre) llamar('');
+  E.puesto = -1; ayuda.ocultar?.(E.nombre, [...ocultos().filter((x) => x !== i), i]); pintar();
+}
 function llamar(nombre) { E.nombrando = false; E.con?.decir({ llamar: E.puesto, nombre }); }
 function mensaje(m) {
   if (m.camaras) {
@@ -118,9 +125,10 @@ export function montar(el, opciones) {
     else if ('camHd' in d) { E.hd = !E.hd; if (E.con) ver(E.nombre); else pintar(); }
     else if ('camGirar' in d) { ayuda.girar?.(E.nombre, (giro() + 90) % 360); pintar(); }
     else if ('camGrande' in d) { const m = raiz.querySelector('[data-cam-marco]'); if (document.fullscreenElement) document.exitFullscreen(); else m.requestFullscreen?.().catch(() => {}); }
-    else if (d.camPuesto) { const i = +d.camPuesto; if (E.guardando) { E.guardando = false; E.puesto = i; E.nombrando = false; E.con?.decir({ guardar: i }); ayuda.toast('Guardada'); pintar(); } else ir(i); }
+    else if (d.camPuesto) { const i = +d.camPuesto; if (E.guardando) { E.guardando = false; E.puesto = i; E.nombrando = false; E.con?.decir({ guardar: i }); if (ocultos().includes(i)) ayuda.ocultar?.(E.nombre, ocultos().filter((x) => x !== i)); ayuda.toast('Guardada'); pintar(); } else ir(i); }
     else if (d.camSuelto) llamar(d.camSuelto);
     else if ('camGuardar' in d) { E.guardando = !E.guardando; pintar(); }
+    else if ('camQuitar' in d) quitar();
     else if ('camNombrar' in d) { E.nombrando = true; pintar(); raiz.querySelector('[data-cam-nueva] input').focus(); }
   };
   raiz.onsubmit = (e) => { e.preventDefault(); const i = e.target.elements.n, n = i.value.trim(); if (!n) return i.focus(); i.blur(); llamar(n); };
