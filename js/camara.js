@@ -84,6 +84,11 @@ export class Pantalla {
 
 const aviso = (o, que, ms) => new Promise((ok) => { const t = setTimeout(ok, ms, false); que(() => { clearTimeout(t); ok(true); }); });
 
+/** El Moto contestó pero no se encontraron. Desde Android 17 Chrome necesita permiso para hablar con aparatos del mismo wifi, y la página no puede saber si lo tiene. */
+export const noConecto = (ua) => /Android/.test(ua)
+  ? 'No pude conectar con el Moto. Si estás en el wifi de la casa, falta un permiso: Ajustes del celular → Aplicaciones → Chrome → Permisos → Dispositivos cercanos → Permitir. Si estás por fuera, prueba con otro internet.'
+  : 'Este internet no dejó conectar directo con la casa. Prueba con otro.';
+
 /** Se conecta con el Moto. `pedir(oferta)` le lleva el saludo y trae la respuesta. Devuelve { decir, cerrar } o { error }. */
 export async function conectar(pedir, { alMensaje, alCuadro, alCerrar }) {
   const pc = new RTCPeerConnection({ iceServers: [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }] });
@@ -102,7 +107,7 @@ export async function conectar(pedir, { alMensaje, alCuadro, alCerrar }) {
   if (!r?.respuesta) { cerrar(); return { error: r?.nadie ? 'El Moto no contesta: mira que esté prendido y con wifi.' : r?.error || 'El Moto no pudo abrir la cámara.' }; }
   const abierto = aviso(canal, (ok) => { canal.onopen = ok; }, 15000);
   await pc.setRemoteDescription({ type: 'answer', sdp: r.respuesta });
-  if (!(await abierto)) { cerrar(); return { error: 'Este internet no dejó conectar directo con la casa. Prueba con otro wifi o con datos.' }; }
+  if (!(await abierto)) { cerrar(); return { error: noConecto(navigator.userAgent) }; }
   canal.onclose = seFue;
   pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') seFue(); };
   const decir = (o) => { if (vivo && canal.readyState === 'open') canal.send(JSON.stringify(o)); };

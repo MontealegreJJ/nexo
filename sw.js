@@ -1,5 +1,5 @@
 // Cache para que la app abra sin internet. Subir la versión en cada publicación.
-const VERSION = 'nx-v100';
+const VERSION = 'nx-v101';
 const ARCHIVOS = ['./', './index.html', './css/app.css?v=3', './js/app.js?v=3', './js/store.js', './js/util.js', './js/finanzas.js', './js/parser.js', './js/icons.js', './js/voz.js', './js/nomina.js', './js/horas.js', './js/quien.js', './js/camara.js', './js/camara-vista.js', './js/pasos.js', './js/modo.js', './js/saludo.js', './js/habla.js', './js/aparatos.js', './js/archivos.js', './js/nube.js', './js/tiempo.js', './js/aria.js', './js/charla.js', './js/aria-local.js', './js/cosmos.js', './js/domicilios.js', './js/salud.js', './js/resumen.js', './js/ubicacion.js', './js/reportes.js', './js/memoria.js', './js/gastos.js', './js/menu.js', './js/agenda.js', './js/tablero.js', './js/temas.js', './js/pc.js', './js/moto.js', './js/extractos.js', './js/extractos-vista.js', './js/cobros.js', './js/bancos.js', './js/bancos-vista.js', './js/mando.js', './js/uso.js', './js/saber.js', './icon.svg', './icon-192.png', './badge-96.png', './manifest.webmanifest'];
 
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(VERSION).then((c) => c.addAll(ARCHIVOS.map((u) => new Request(u, { cache: 'reload' }))))); self.skipWaiting(); });
