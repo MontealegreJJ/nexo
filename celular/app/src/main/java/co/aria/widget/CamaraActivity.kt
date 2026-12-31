@@ -32,7 +32,8 @@ class CamaraActivity : Activity(), SurfaceHolder.Callback {
     private var nueva: Int? = null
     private lateinit var boton: Button
     private lateinit var flechas: LinearLayout
-    @Volatile private var camara: Camara? = null
+    @Volatile private var camara: Lector? = null
+    private var sinClave = false // las nuevas pueden no tener
     @Volatile private var turno = 0
     @Volatile private var lista = false
 
@@ -78,8 +79,8 @@ class CamaraActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun formulario(si: Boolean) { for (x in listOf(nombre, campo, boton)) x.visibility = if (si) View.VISIBLE else View.GONE; if (!si) nueva = null }
-    private fun pedir(id: Int, n: String, t: String) { turno++; nueva = id; nombre.setText(n); campo.text.clear(); formulario(true); texto.text = t }
-    private fun cambiar(c: Camaras.Una) = pedir(c.id, c.nombre, "Cambia el nombre o la clave de ${c.nombre}.")
+    private fun pedir(id: Int, n: String, t: String, sin: Boolean = false) { turno++; nueva = id; sinClave = sin; nombre.setText(n); campo.text.clear(); formulario(true); texto.text = t }
+    private fun cambiar(c: Camaras.Una) = pedir(c.id, c.nombre, "Cambia el nombre o la clave de ${c.nombre}. Si dejas la clave vacía, sigue la que tenía.")
     private fun agregar() {
         val mio = ++turno; formulario(false); texto.text = "Buscando cámaras en el wifi…"
         thread {
@@ -87,6 +88,7 @@ class CamaraActivity : Activity(), SurfaceHolder.Callback {
             runOnUiThread {
                 if (mio != turno) return@runOnUiThread
                 if (otra == null) texto.text = if (hay.isEmpty()) "No veo ninguna cámara V380 en el wifi." else "Las cámaras que veo ya están agregadas."
+                else if (otra.red) pedir(otra.id, "", "Encontré una cámara nueva. Ponle un nombre. Si en V380 Pro le pusiste clave para ONVIF, escríbela; si no, deja ese espacio vacío.", true)
                 else pedir(otra.id, "", "Encontré una cámara nueva. Ponle un nombre y escribe la clave que tiene en V380 Pro. La clave queda cifrada en este celular.")
             }
         }
@@ -94,9 +96,11 @@ class CamaraActivity : Activity(), SurfaceHolder.Callback {
 
     private fun tocar() {
         val id = nueva ?: return; val n = nombre.text.trim().toString()
-        val falta = when { n.isEmpty() -> "Falta el nombre."; campo.text.isEmpty() -> "Falta la clave."; Camaras.lista(this).any { it.id != id && it.nombre.equals(n, true) } -> "Ya hay una cámara con ese nombre."; else -> null }
+        val tenia = Camaras.clave(this, id)
+        val clave = campo.text.toString().ifEmpty { tenia ?: if (sinClave) "" else null }
+        val falta = when { n.isEmpty() -> "Falta el nombre."; clave == null -> "Falta la clave."; Camaras.lista(this).any { it.id != id && it.nombre.equals(n, true) } -> "Ya hay una cámara con ese nombre."; else -> null }
         if (falta != null) { texto.text = falta; return }
-        Camaras.poner(this, id, n, campo.text.toString()); campo.text.clear(); formulario(false); elegir()
+        Camaras.poner(this, id, n, clave!!); campo.text.clear(); formulario(false); elegir()
         empezar(Camaras.Una(id, n))
     }
 
@@ -135,8 +139,8 @@ class CamaraActivity : Activity(), SurfaceHolder.Callback {
                 decir(mio, "Buscando ${una.nombre}…")
                 val c = Camara.buscar(una.id) ?: throw CamaraError("No encuentro ${una.nombre} en el wifi.")
                 lateinit var v: Video; var n = 0; var bytes = 0L; var desde = System.currentTimeMillis()
-                val cam = Camara(c.ip, c.id, clave)
-                cam.ver(true, { v = it; camara = cam; Log.i("Aria", "camara abierta, motor: ${it.mueve}"); runOnUiThread { if (mio == turno) flechas.visibility = View.VISIBLE } }) { q ->
+                val cam = lector(c, clave)
+                cam.ver(true, { v = it; camara = cam; Log.i("Aria", "camara abierta, motor: ${it.mueve}"); runOnUiThread { if (mio == turno) flechas.visibility = if (it.mueve) View.VISIBLE else View.GONE } }) { q ->
                     if (mio != turno || !lista) return@ver false
                     val k = codec ?: MediaCodec.createDecoderByType(if (q.h265) "video/hevc" else "video/avc").also {
                         it.configure(MediaFormat.createVideoFormat(if (q.h265) "video/hevc" else "video/avc", v.ancho.coerceIn(160, 4096), v.alto.coerceIn(120, 4096)).apply { setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 2_000_000) }, vista.holder.surface, null, 0)

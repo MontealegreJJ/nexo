@@ -21,7 +21,8 @@ class Cuadro(val datos: ByteArray, val entero: Boolean, val ms: Long, val h265: 
 class Video(val ancho: Int, val alto: Int, val mueve: Boolean, val puestos: Int = 0)
 /** Hacia dónde moverla, con los números que usa la cámara. */
 enum class Lado(val gira: Int, val sube: Int) { IZQUIERDA(1001, 1000), DERECHA(1002, 1000), ARRIBA(1000, 1003), ABAJO(1000, 1004) }
-data class Encontrada(val ip: String, val id: Int)
+/** [red] = es de las nuevas: no abre el puerto de siempre y da el video por RTSP. */
+data class Encontrada(val ip: String, val id: Int, val red: Boolean = false)
 /** [clave] = la cámara contestó, pero no aceptó la clave: insistir no sirve. */
 class CamaraError(m: String, val clave: Boolean = false) : IOException(m)
 
@@ -29,8 +30,22 @@ class CamaraError(m: String, val clave: Boolean = false) : IOException(m)
 fun leerCamara(t: String): Encontrada? {
     val p = t.split("^")
     if (p.size < 13 || p[0] != "NVDEVRESULT") return null
-    return Encontrada(p[3], p[12].toIntOrNull() ?: return null)
+    return Encontrada(p[3], p[12].toIntOrNull() ?: return null, p[9] == "0")
 }
+
+/** Quien sabe leer una cámara, sea de las que sean. */
+interface Lector {
+    /** Entrega el video cuadro por cuadro hasta que [alCuadro] diga false. Bloquea. */
+    fun ver(alta: Boolean, alAbrir: (Video) -> Unit, alCuadro: (Cuadro) -> Boolean)
+    /** Mueve la cámara un ratico: hay que repetirlo mientras se quiera seguir. Si quien la mueve se queda sin internet, se frena sola. */
+    fun mover(l: Lado)
+    fun quieta()
+    /** Guarda en el puesto [n] lo que está mirando; reemplaza lo que hubiera. */
+    fun guardarEn(n: Int)
+    fun irA(n: Int)
+}
+/** El que le toca a la cámara [e]. */
+fun lector(e: Encontrada, clave: String): Lector = if (e.red) CamaraRed(e.ip, clave) else Camara(e.ip, e.id, clave)
 
 /**
  * Lee una cámara V380 directo por el wifi de la casa, sin la nube de V380.
@@ -38,21 +53,19 @@ fun leerCamara(t: String): Encontrada? {
  * obedezca (moverse), y por la tercera llega el video.
  * La forma de los mensajes sale de prsyahmi/v380 y aqibshabbirdev/v380-cctv (los dos con licencia MIT).
  */
-class Camara(private val ip: String, private val id: Int, private val clave: String, private val puerto: Int = 8800) {
+class Camara(private val ip: String, private val id: Int, private val clave: String, private val puerto: Int = 8800) : Lector {
     private class Permiso(val numero: Int, val version: Int, val mueve: Boolean, val puestos: Int)
     private class Orden(val lado: Lado, val hasta: Long)
     @Volatile private var orden: Orden? = null
 
-    /** Mueve la cámara un ratico: hay que repetirlo mientras se quiera seguir. Si quien la mueve se queda sin internet, se frena sola. */
-    fun mover(l: Lado) { orden = Orden(l, System.nanoTime() + 700_000_000) }
-    fun quieta() { orden = null }
+    override fun mover(l: Lado) { orden = Orden(l, System.nanoTime() + 700_000_000) }
+    override fun quieta() { orden = null }
 
     // La cámara guarda ella misma sus posiciones en unos pocos puestos numerados desde 0 y vuelve sola, exacta. Son los mismos de V380 Pro.
     private val recados = java.util.concurrent.ConcurrentLinkedQueue<ByteArray>()
     private fun puesto(que: Int, n: Int) { orden = null; recados += le(16).apply { putInt(0, 171); putInt(4, que); putInt(8, n) }.array() }
-    /** Guarda en el puesto [n] lo que está mirando; reemplaza lo que hubiera. */
-    fun guardarEn(n: Int) = puesto(102, n)
-    fun irA(n: Int) = puesto(103, n)
+    override fun guardarEn(n: Int) = puesto(102, n)
+    override fun irA(n: Int) = puesto(103, n)
     private class OtroUsuario : IOException()
 
     private fun abrir(): Socket = Socket().apply {
@@ -84,8 +97,7 @@ class Camara(private val ip: String, private val id: Int, private val clave: Str
         }
     }
 
-    /** Pide el video y lo entrega cuadro por cuadro hasta que [alCuadro] diga false. Bloquea. */
-    fun ver(alta: Boolean, alAbrir: (Video) -> Unit, alCuadro: (Cuadro) -> Boolean) = try {
+    override fun ver(alta: Boolean, alAbrir: (Video) -> Unit, alCuadro: (Cuadro) -> Boolean) = try {
         val permiso = entrar()
         val control = controlar(permiso)
         try { abrir().use { s -> leer(s, control, permiso, alta, alAbrir, alCuadro) } } finally { control?.close() }

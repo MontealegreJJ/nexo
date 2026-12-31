@@ -81,7 +81,7 @@ object Puente {
         private val juntos = CountDownLatch(1)
         private var pc: PeerConnection? = null
         @Volatile private var canal: DataChannel? = null
-        @Volatile private var camara: Camara? = null
+        @Volatile private var camara: Lector? = null
         @Volatile private var viendo = 0; private var cuantos = 0
         @Volatile private var turno = 0
         @Volatile private var visto = System.currentTimeMillis() + 30_000 // para saludarse tiene más tiempo
@@ -122,7 +122,7 @@ object Puente {
                     val g = Camaras.lista(ctx).firstOrNull { it.nombre.equals(nombre, true) } ?: throw CamaraError("No conozco la cámara $nombre.")
                     val clave = Camaras.clave(ctx, g.id) ?: throw CamaraError("Falta la clave de $nombre: escríbela en el Moto.", clave = true)
                     val donde = Camara.buscar(g.id) ?: throw CamaraError("No encuentro la cámara $nombre en el wifi.")
-                    val cam = Camara(donde.ip, g.id, clave); val freno = Freno(1_500_000)
+                    val cam = lector(donde, clave); val freno = Freno(1_500_000)
                     cam.ver(alta, { v ->
                         if (aqui()) { camara = cam; viendo = g.id; cuantos = v.puestos; decir(puestos(JSONObject().put("abierta", g.nombre).put("ancho", v.ancho).put("alto", v.alto).put("mueve", v.mueve))) }
                     }) { q ->
